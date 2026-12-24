@@ -473,6 +473,15 @@ De nodes stonden op één pc. **Internetvertraging is dus niet gemeten.** Dat ka
 
 Niet getest: nodes op verschillende computers en in verschillende landen, maandenlang draaien, en aanvallen op het vinden van andere nodes (eclipse-aanvallen) bij een klein netwerk. Er is ook geen onafhankelijke audit.
 
+### Fase 6: publiek testnet (bezig)
+
+**Website en explorer** (`contrib/vigilum/web`): klaar, alleen lokaal.
+
+- Eén klein programma in standaard-Python. Het leest blokken van een node en houdt per adres bij welke munten er zijn. Het kent geen sleutels.
+- De site is er in het Nederlands en het Engels. Ze gebruikt geen cookies, volgt niemand en laadt niets van andere websites.
+- De browserextensie kan dezelfde explorer gebruiken om munten op te zoeken en betalingen te versturen. De explorer ziet dan wel welke adressen bij elkaar horen.
+- Voor internet hoort er een webserver met HTTPS voor die ook het aantal aanvragen beperkt.
+
 ## Bronnen
 
 - Bitcoin Core: [releases](https://github.com/bitcoin/bitcoin/releases), [levenscyclus](https://bitcoincore.org/en/lifecycle/)

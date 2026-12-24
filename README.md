@@ -11,13 +11,14 @@ its own genesis block. No Bitcoin balances are carried over and there is no prem
 Status
 ------
 
-Phase 5 of 6: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and a command-line wallet, tested with many nodes, full blocks, fuzzing and attacks, on local networks only.
+Phase 5 of 6 is done, and phase 6 (public testnet) has started: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and a command-line wallet, tested with many nodes, full blocks, fuzzing and attacks, on local networks only.
 
 | Part | Now | Planned |
 |---|---|---|
 | Mining | RandomX v2 on CPUs, with Vigilum's own configuration (**v2 has no known independent audit**) | simple miner, phase 6 |
 | Difficulty | ASERT, adjusted at every block, 3 hours half-life | done |
 | Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | public testnet, phase 6 |
+| Website and explorer | [contrib/vigilum/web](contrib/vigilum/web), on this computer only | public, phase 6 |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |
 | Airdrop | Claims in years 55-59, with `claimairdrop` in the wallet | done |

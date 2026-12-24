@@ -1,0 +1,99 @@
+"use strict";
+{
+  const view = document.getElementById("view");
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(c => c !== null && c !== undefined)); // text is never read as HTML
+    return node;
+  };
+  const link = (kind, id, text) => el("a", { href: `#/${kind}/${id}`, className: "id" }, text || id);
+  const short = id => id.slice(0, 10) + "…" + id.slice(-6);
+  const when = seconds => new Date(seconds * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB");
+  const ago = seconds => {
+    const s = Math.max(0, Math.round(Date.now() / 1000 - seconds));
+    if (s < 90) return t(`${s} s geleden`, `${s} s ago`);
+    if (s < 5400) return t(`${Math.round(s / 60)} min geleden`, `${Math.round(s / 60)} min ago`);
+    return when(seconds);
+  };
+  const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+  const table = (heads, rows) => el("div", { className: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, ...heads.map(([text, cls]) => el("th", { className: cls || "" }, text)))),
+    el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map((c, i) => el("td", { className: heads[i][1] || "" }, c)))))));
+  const change = units => el("span", { className: units < 0 ? "minus" : "plus" }, (units > 0 ? "+" : "") + coins(units));
+  const more = (text, href) => el("p", {}, el("a", { href, className: "go" }, text));
+
+  // Nodes that are online never replace more than 60 blocks by themselves.
+  const state = n => n === 0 ? t("Gezien, wacht op een blok (gemiddeld 1 minuut)", "Seen, waiting for a block (1 minute on average)")
+    : number(n) + (n === 1 ? t(" bevestiging", " confirmation") : t(" bevestigingen", " confirmations")) + (n > 60 ? t(": ook veilig voor grote bedragen", ": also safe for large amounts") : n >= 3 ? t(": genoeg voor kleine bedragen", ": enough for small amounts") : t(": wacht nog even", ": wait a little longer"));
+
+  async function home(before) {
+    const [s, list] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : ""))]);
+    const facts = el("dl", { className: "facts" }, ...[
+      [t("Laatste blok", "Latest block"), number(s.height)],
+      [t("Uitgegeven", "Issued"), coins(s.issued, true)],
+      [t("Rekenkracht", "Computing power"), number(s.hashrate, s.hashrate < 100 ? 1 : 0) + " H/s"],
+      [t("Wachtende betalingen", "Waiting payments"), number(s.mempool)],
+    ].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
+    const rows = list.blocks.map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs), number(b.size / 1000, 1) + " kB", link("block", b.hash, short(b.hash))]);
+    const last = list.blocks.at(-1);
+    return [el("h1", {}, "Explorer"), before ? null : facts, el("h2", { className: "gap" }, t("Blokken", "Blocks")),
+      table([[t("Hoogte", "Height")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"], [t("Grootte", "Size"), "num wide"], ["Hash", "wide"]], rows),
+      last && last.height > 0 ? more(t("Oudere blokken", "Older blocks"), "#/before/" + last.height) : null];
+  }
+  async function block(id, page) {
+    const b = await api(`block/${id}?page=${page}`);
+    return [el("h1", {}, t("Blok ", "Block ") + number(b.height)), info([
+      ["Hash", el("span", { className: "id" }, b.hash)], [t("Tijd", "Time"), when(b.time)], [t("Bevestigingen", "Confirmations"), number(b.confirmations)],
+      [t("Grootte", "Size"), number(b.size) + " bytes"], [t("Vorig blok", "Previous block"), b.previous ? link("block", b.previous) : t("geen (eerste blok)", "none (first block)")]]),
+      el("h2", {}, t("Betalingen: ", "Payments: ") + number(b.txs)),
+      table([[t("Betaling", "Payment")], [t("Bedrag", "Amount"), "num"]], b.transactions.map(x => [el("span", {}, link("tx", x.txid, short(x.txid)), x.coinbase ? t(" (beloning voor de miner)", " (reward for the miner)") : ""), coins(x.value)])),
+      (page + 1) * 25 < b.txs && b.height > 0 ? more(t("Volgende", "Next"), `#/block/${id}/${page + 1}`) : null];
+  }
+  async function tx(id) {
+    const x = await api("tx/" + id);
+    const place = i => i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : t("Betaling", "Payment")), info([
+      ["ID", el("span", { className: "id" }, x.txid)],
+      [t("Status", "Status"), state(x.confirmations)],
+      ...(x.height !== null ? [[t("Blok", "Block"), link("block", x.height, number(x.height))], [t("Tijd", "Time"), when(x.time)]] : []),
+      [t("Grootte", "Size"), number(x.size) + " bytes"], ...(x.fee !== null && !x.inputs[0].coinbase ? [[t("Kost", "Fee"), coins(x.fee)]] : [])]),
+      el("h2", {}, t("Van", "From")), table([[t("Adres", "Address")], [t("Bedrag", "Amount"), "num"]], x.inputs.map(i => i.coinbase ? [t("Nieuwe munten en tips voor de miner", "New coins and tips for the miner"), ""] : [place(i), i.value === null ? "?" : coins(i.value)])),
+      el("h2", { className: "gap" }, t("Naar", "To")), table([[t("Adres", "Address")], [t("Bedrag", "Amount"), "num"], [t("Uitgegeven", "Spent"), "wide"]], x.outputs.map(o => [place(o), coins(o.value), o.spent_by ? link("tx", o.spent_by, short(o.spent_by)) : o.address ? t("nee", "no") : ""]))];
+  }
+  async function address(id, page) {
+    const a = await api(`address/${id}?page=${page}`);
+    const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), change(p.change)])),
+      ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), change(x.change)])];
+    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], [t("Ooit ontvangen", "Ever received"), coins(a.received)]]),
+      el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
+      rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
+      a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
+  }
+  let turn = 0;
+  async function show() {
+    const mine = ++turn;
+    const [, kind, id, page] = location.hash.split("/");
+    let parts;
+    try {
+      parts = kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : 0);
+    } catch (e) {
+      parts = [el("h1", {}, t("Niet gevonden", "Not found")), el("p", {}, e.message === "not found" || e.message === "bad request" ? t("Dit blok, deze betaling of dit adres bestaat niet op deze keten.", "This block, payment or address does not exist on this chain.") : t("De node antwoordt nu niet. Probeer het zo opnieuw.", "The node does not answer right now. Try again soon.")), more(t("Naar de laatste blokken", "To the latest blocks"), "#/")];
+    }
+    if (mine === turn) view.replaceChildren(...parts.filter(Boolean));
+  }
+  document.getElementById("search").addEventListener("submit", async event => {
+    event.preventDefault();
+    const text = document.getElementById("query").value.trim();
+    if (!text) return;
+    try {
+      const found = await api("search?q=" + encodeURIComponent(text));
+      location.hash = `#/${found.type}/${found.id}`;
+    } catch {
+      location.hash = "#/block/x";
+    }
+  });
+  addEventListener("hashchange", () => { scrollTo(0, 0); show(); });
+  document.addEventListener("language", show);
+  setInterval(() => { if (!location.hash.split("/")[1]) show(); }, 10000);
+  show();
+}

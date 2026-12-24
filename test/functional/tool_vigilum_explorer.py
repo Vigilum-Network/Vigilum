@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026-present The Vigilum Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Test the block explorer against the coins of a node: payments, claims of peers, reorgs and bad requests."""
+import http.client
+import json
+import os
+import subprocess
+import sys
+
+from test_framework.messages import COIN
+from test_framework.test_framework import BitcoinTestFramework
+from test_framework.util import assert_equal, p2p_port, rpc_port
+
+HONEST = "raw(0020" + "11" * 32 + ")"
+
+
+class ExplorerTest(BitcoinTestFramework):
+    def set_test_params(self):
+        self.setup_clean_chain = True
+        self.num_nodes = 2
+        self.wallet_names = []
+        self.extra_args = [["-testmldsa", "-testblocksperyear=1000", "-keypool=20"]] * 2
+
+    def skip_test_if_missing_module(self):
+        self.skip_if_no_wallet()
+
+    def ask(self, path, body=None, code=200):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        connection.request("POST" if body is not None else "GET", path, body)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        assert_equal((path, response.status), (path, code))
+        return json.loads(data) if path.startswith("/api/") else data
+
+    def wait_for_tip(self):
+        self.wait_until(lambda: self.ask("/api/blocks")["blocks"][:1] and self.ask("/api/blocks")["blocks"][0]["hash"] == self.nodes[0].getbestblockhash())
+
+    def check_all_coins(self):
+        """The index has exactly the coins of the node."""
+        import sqlite3
+        db = sqlite3.connect(self.database)
+        coins, total = db.execute("SELECT COUNT(*), SUM(value) FROM coins WHERE spent_txid IS NULL").fetchone()
+        db.close()
+        info = self.nodes[0].gettxoutsetinfo("none")
+        assert_equal((coins, total), (info["txouts"], int(info["total_amount"] * COIN)))
+
+    def run_test(self):
+        node = self.nodes[0]
+        self.port = p2p_port(5)
+        self.database = os.path.join(self.options.tmpdir, "explorer.sqlite")
+        server = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py")
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+                                        "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
+        try:
+            self.run_explorer(node)
+        finally:
+            self.server.terminate()
+            self.server.wait()
+
+    def run_explorer(self, node):
+        def ready():
+            try:
+                return self.ask("/api/status")
+            except OSError:
+                return False
+        self.wait_until(ready)
+        node.createwallet("w")
+        w = node.get_wallet_rpc("w")
+        address = w.getnewaddress()
+        self.generatetoaddress(node, 3, address)
+        self.generatetodescriptor(node, 100, HONEST)
+        self.wait_for_tip()
+        self.check_all_coins()
+
+        self.log.info("Status, blocks and search")
+        status, supply = self.ask("/api/status"), node.getsupplyinfo()
+        assert_equal(status["height"], 103)
+        assert_equal(status["issued"], int(supply["issued"] * COIN))
+        assert_equal([b["height"] for b in self.ask("/api/blocks?before=50")["blocks"]], list(range(49, 24, -1)))
+        assert_equal(self.ask("/api/search?q=7"), {"type": "block", "id": "7"})
+        assert_equal(self.ask(f"/api/search?q={address.upper()}")["type"], "address")
+        assert_equal(self.ask("/api/block/0")["transactions"], [])
+
+        self.log.info("A payment, before and after its block")
+        target = w.getnewaddress()
+        before = self.ask(f"/api/address/{address}")
+        assert_equal(before["balance"], sum(int(node.getblock(node.getblockhash(h), 2)["tx"][0]["vout"][0]["value"] * COIN) for h in (1, 2, 3)))
+        assert_equal(len(self.ask(f"/api/address/{address}/coins")["coins"]), 3)
+        raw = w.signrawtransactionwithwallet(w.fundrawtransaction(w.createrawtransaction([], [{target: 1.5}]))["hex"])["hex"]
+        txid = self.ask("/api/tx", body=raw)["txid"]
+        assert txid in node.getrawmempool()
+        tx = self.ask(f"/api/tx/{txid}")
+        assert_equal((tx["confirmations"], tx["height"]), (0, None))
+        assert_equal(tx["fee"], int(-w.gettransaction(txid)["fee"] * COIN))
+        assert_equal(self.ask(f"/api/address/{target}")["pending"], [{"txid": txid, "change": 150_000_000}])
+        assert_equal(self.ask(f"/api/address/{target}/coins")["coins"][0]["height"], None)
+        assert_equal(len(self.ask(f"/api/address/{address}/coins")["coins"]), 3 - len(tx["inputs"]))
+        self.generatetodescriptor(node, 1, HONEST)
+        self.wait_for_tip()
+        assert_equal(self.ask(f"/api/tx/{txid}")["confirmations"], 1)
+        answer = self.ask(f"/api/address/{target}")
+        assert_equal((answer["balance"], answer["pending"], len(answer["transactions"])), (150_000_000, [], 1))
+        assert_equal(self.ask(f"/api/search?q={txid}")["type"], "tx")
+        self.check_all_coins()
+
+        self.log.info("Blocks that are replaced disappear")
+        tip = node.getbestblockhash()
+        node.invalidateblock(node.getblockhash(100))
+        self.generatetodescriptor(node, 8, "raw(0020" + "22" * 32 + ")", sync_fun=self.no_op)
+        self.wait_for_tip()
+        self.ask(f"/api/block/{tip}", code=404)
+        self.check_all_coins()
+
+        self.log.info("Bad requests")
+        for path in ("/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):
+            self.ask(path, code=404)
+        self.ask("/api/blocks?before=x", code=400)
+        self.ask("/api/address/%27%20OR%201=1--", code=404)
+        for path in ("/../server.py", "/server.py", "/%2e%2e/server.py", "/static/../../server.py"):
+            self.ask(path, code=404)
+        for body in ("", "zz", raw[:-2], "00" * 600_000):
+            try:
+                self.ask("/api/tx", body=body, code=400)
+            except (BrokenPipeError, ConnectionResetError):
+                assert len(body) > 1_000_000 # refused before it was sent
+        assert b"<html" in self.ask("/")
+
+
+if __name__ == '__main__':
+    ExplorerTest(__file__).main()

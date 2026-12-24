@@ -119,6 +119,7 @@ BASE_SCRIPTS = [
     'feature_maxuploadtarget.py',
     'feature_assumeutxo.py',
     'feature_vigilum_attacks.py',
+    'tool_vigilum_explorer.py',
     'feature_vigilum_economy.py',
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',

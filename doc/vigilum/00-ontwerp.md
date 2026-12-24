@@ -482,6 +482,14 @@ Niet getest: nodes op verschillende computers en in verschillende landen, maande
 - De browserextensie kan dezelfde explorer gebruiken om munten op te zoeken en betalingen te versturen. De explorer ziet dan wel welke adressen bij elkaar horen.
 - Voor internet hoort er een webserver met HTTPS voor die ook het aantal aanvragen beperkt.
 
+**Miner**: klaar en getest op Linux, gebouwd maar niet getest op Windows.
+
+- Een eigen simpele miner staat in `src/vigilum-miner.cpp`, zie [03-minen.md](03-minen.md). Hij gebruikt per computer één keer 2,1 GB geheugen in plaats van 256 MB en is daardoor sneller dan de ingebouwde `generatetoaddress`.
+
+**Browserextensie**: klaar en getest in Chrome, zie [04-extensie.md](04-extensie.md). Ze staat nog niet in een winkel.
+
+**Nog te doen:** het netwerk, de explorer en de website publiek online zetten.
+
 ## Bronnen
 
 - Bitcoin Core: [releases](https://github.com/bitcoin/bitcoin/releases), [levenscyclus](https://bitcoincore.org/en/lifecycle/)

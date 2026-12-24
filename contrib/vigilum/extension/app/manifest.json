@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Vigilum wallet (testnet, not audited)",
+  "short_name": "Vigilum",
+  "version": "0.1.0",
+  "description": "Wallet for the Vigilum testnet. Your keys stay encrypted on your own device. Vigilum has not been audited.",
+  "icons": { "16": "logo16.png", "32": "logo32.png", "48": "logo48.png", "128": "logo128.png" },
+  "action": { "default_popup": "popup.html", "default_icon": { "16": "logo16.png", "32": "logo32.png" } },
+  "permissions": ["storage"],
+  "incognito": "not_allowed",
+  "minimum_chrome_version": "116",
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "browser_specific_settings": { "gecko": { "id": "wallet@vigilum.network", "strict_min_version": "128.0", "data_collection_permissions": { "required": ["none"] } } }
+}

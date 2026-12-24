@@ -164,10 +164,16 @@ class Explorer:
         when, answer = self.status_cache
         if time.time() - when < 2:
             return answer
+        db = self.connect()
+        try:
+            # The last block in the index, not that of the node: answers about addresses must fit with it.
+            height = db.execute("SELECT MAX(height) FROM blocks").fetchone()[0]
+        finally:
+            db.close()
         chain, supply, mining = self.rpc("getblockchaininfo"), self.rpc("getsupplyinfo"), self.rpc("getmininginfo")
         answer = {
             "network": {"main": "mainnet", "testnet4": "testnet"}.get(chain["chain"], chain["chain"]),
-            "height": chain["blocks"], "time": chain["time"], "syncing": chain["initialblockdownload"],
+            "height": height or 0, "time": chain["time"], "syncing": chain["initialblockdownload"],
             "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool),
             "year": supply["year"], "min_fee_rate": 10,
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},
@@ -233,11 +239,13 @@ class Explorer:
                 "confirmations": tip - row["height"] + 1 if row else 0, "inputs": inputs, "outputs": outputs,
                 "fee": sum(i["value"] for i in inputs) - sum(o["value"] for o in outputs) if known and not claim else None}
 
-    def pending(self, address):
+    def pending(self, db, address):
         """Unconfirmed coins of an address, and the coins that unconfirmed transactions spend."""
         spent = {(vin["txid"], vin["vout"]): txid for txid, tx in self.mempool.items() for vin in tx["vin"] if "txid" in vin}
+        # Just after a new block the mempool can still have transactions that are in that block.
         coins = [{"txid": txid, "n": out["n"], "value": units(out["value"]), "height": None, "coinbase": False}
-                 for txid, tx in self.mempool.items() for out in tx["vout"] if out["scriptPubKey"].get("address") == address and (txid, out["n"]) not in spent]
+                 for txid, tx in self.mempool.items() for out in tx["vout"] if out["scriptPubKey"].get("address") == address and (txid, out["n"]) not in spent
+                 and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (txid,)).fetchone()]
         return coins, spent
 
     def address(self, address, page):
@@ -248,7 +256,7 @@ class Explorer:
                 SELECT txid, height, value AS change FROM coins WHERE address = :a
                 UNION ALL SELECT spent_txid, spent_height, -value FROM coins WHERE address = :a AND spent_txid IS NOT NULL)
                 GROUP BY txid, height ORDER BY height DESC, txid LIMIT :l OFFSET :o""", {"a": address, "l": PAGE, "o": page * PAGE}).fetchall()
-            new, spent = self.pending(address)
+            new, spent = self.pending(db, address)
             waiting = {}
             for coin in new:
                 waiting[coin["txid"]] = waiting.get(coin["txid"], 0) + coin["value"]
@@ -265,9 +273,9 @@ class Explorer:
         db = self.connect()
         try:
             rows = db.execute("SELECT txid, n, value, height, coinbase FROM coins WHERE address = ? AND spent_txid IS NULL ORDER BY height LIMIT ?", (address, MAX_COINS)).fetchall()
+            new, spent = self.pending(db, address)
         finally:
             db.close()
-        new, spent = self.pending(address)
         return {"coins": [{**dict(row), "coinbase": bool(row["coinbase"])} for row in rows if (row["txid"], row["n"]) not in spent] + new}
 
     def search(self, text):

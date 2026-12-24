@@ -99,6 +99,14 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal(self.ask(f"/api/address/{target}/coins")["coins"][0]["height"], None)
         assert_equal(len(self.ask(f"/api/address/{address}/coins")["coins"]), 3 - len(tx["inputs"]))
         self.generatetodescriptor(node, 1, HONEST)
+        # A payment is never missing or counted twice while the new block is processed.
+        for _ in range(200):
+            height = self.ask("/api/status")["height"]
+            answer = self.ask(f"/api/address/{target}")
+            assert_equal(answer["balance"] + sum(p["change"] for p in answer["pending"]), 150_000_000)
+            assert_equal(len(self.ask(f"/api/address/{target}/coins")["coins"]), 1)
+            if height == 104:
+                assert_equal(answer["balance"], 150_000_000)
         self.wait_for_tip()
         assert_equal(self.ask(f"/api/tx/{txid}")["confirmations"], 1)
         answer = self.ask(f"/api/address/{target}")

@@ -1,0 +1,81 @@
+// Copyright (c) 2026-present The Vigilum Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+// Tests of the extension without a browser: node test.mjs <folder made by build.sh>
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+const folder = path.resolve(process.argv[2]);
+const core = await import(pathToFileURL(path.join(folder, "core.js")));
+await core.loadLibrary(await readFile(path.join(folder, "mldsa.wasm")));
+const zero = new Uint8Array(32);
+
+test("words: official BIP39 vectors and mistakes", async () => {
+  const zeros = "abandon ".repeat(23);
+  for (const [seed, words] of [["00".repeat(32), zeros + "art"],
+    ["7f".repeat(32), "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title"],
+    ["f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f", "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"]]) {
+    assert.equal(await core.seedToWords(core.fromHex(seed)), words);
+    assert.equal(core.toHex(await core.wordsToSeed("  " + words.toUpperCase().replace(" ", " \n "))), seed);
+  }
+  for (const bad of [zeros + "abandon", zeros, zeros + "art art", zeros + "vigilum", ""]) assert.equal(await core.wordsToSeed(bad), null);
+});
+test("keys and addresses are those of the node (src/test/vigilum_mldsa_tests.cpp)", async () => {
+  assert.equal(core.toHex(await core.deriveSeed(zero, false, 0)), "a05d8be75e9af0ddd48fd683cc5ce4a74970d739194e7fd6c0a97a39ebc131cd");
+  assert.equal(await core.deriveAddress(zero, false, 0, "vglm"), "vglm1qykmufsvyfxyl89uv8ty0kv5g38483qgyyvt2s6r7hkfewhekfw6q6uy4l9");
+  assert.equal(await core.deriveAddress(zero, false, 1, "vglm"), "vglm1qy6eq49zmwldfw7lekeyddxruwymdj0swt3swl7r44nqmgxcgvyksfct073");
+  assert.equal(await core.deriveAddress(zero, true, 0, "vglm"), "vglm1q5kea2ujrsda9uv9a7khx7staaga2xh8fpw9m732xyxav5cd6fmnqsgs62z");
+});
+test("addresses: every wrong letter is noticed", async () => {
+  const address = await core.deriveAddress(zero, false, 0);
+  assert.equal(core.encodeAddress(core.decodeAddress(address)), address);
+  assert.ok(core.decodeAddress(address.toUpperCase()));
+  for (let i = 0; i < address.length; ++i) {
+    for (const letter of "qp7l1") if (letter !== address[i]) assert.equal(core.decodeAddress(address.slice(0, i) + letter + address.slice(i + 1)), null);
+  }
+  for (const bad of ["", "tvglm1", address.slice(1), address + "q", "T" + address.slice(1), "vglm1qykmufsvyfxyl89uv8ty0kv5g38483qgyyvt2s6r7hkfewhekfw6q6uy4l9"]) assert.equal(core.decodeAddress(bad), null);
+});
+test("password: only the right one opens the seed, and damage is noticed", async () => {
+  const seed = crypto.getRandomValues(new Uint8Array(32));
+  const vault = await core.lock(seed, "correct horse");
+  assert.ok(!JSON.stringify(vault).includes(core.toHex(seed)));
+  assert.deepEqual(await core.unlock(vault, "correct horse"), seed);
+  assert.equal(await core.unlock(vault, "Correct horse"), null);
+  assert.equal(await core.unlock({ ...vault, data: "00" + vault.data.slice(2) }, "correct horse"), null);
+  await assert.rejects(core.lock(seed, "short"), /short-password/);
+});
+test("amounts", () => {
+  for (const [text, units] of [["1", 100000000n], ["1,5", 150000000n], ["0.00000001", 1n], [" 54000000 ", 5400000000000000n]]) assert.equal(core.parseAmount(text), units);
+  for (const bad of ["", "0", "-1", "1e3", "1.123456789", "54000000.1", "1.000,5", "abc", "1,"]) assert.equal(core.parseAmount(bad), null);
+});
+test("choosing coins: nothing is lost and the fee is at least the minimum", () => {
+  const coin = value => ({ value: BigInt(value) });
+  for (let round = 0; round < 2000; ++round) {
+    const coins = Array.from({ length: 1 + Math.floor(Math.random() * 30) }, () => coin(12000 + Math.floor(Math.random() * 10 ** (4 + Math.random() * 6))));
+    const amount = BigInt(12000 + Math.floor(Math.random() * 1e10));
+    const all = round % 3 === 0;
+    let plan;
+    try { plan = core.choose(coins, amount, all); } catch (e) { assert.match(e.message, /^(not-enough|too-many-coins)$/); continue; }
+    const fee = core.minimumFee(plan.chosen.length, plan.change ? 2 : 1);
+    assert.equal(plan.chosen.reduce((sum, c) => sum + c.value, 0n), plan.amount + plan.fee + plan.change);
+    assert.ok(plan.fee >= fee && plan.fee < fee + core.DUST + 430n && plan.chosen.length <= core.MAX_INPUTS);
+    assert.ok(plan.change === 0n || plan.change >= core.DUST);
+    if (!all) assert.equal(plan.amount, amount);
+  }
+  assert.throws(() => core.choose([], 0n, true), /not-enough/);
+  assert.throws(() => core.choose([coin(1e9)], 11999n), /too-small/);
+});
+test("transactions: size, fresh randomness, and never a coin of someone else", async () => {
+  const seed = await core.deriveSeed(zero, false, 0), address = await core.deriveAddress(zero, false, 0);
+  const input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed };
+  const outputs = [{ address: await core.deriveAddress(zero, false, 1), value: 5n }];
+  const [first, second] = [await core.makeTransaction([input], outputs), await core.makeTransaction([input], outputs)];
+  assert.equal(first.hex.length / 2, core.txSize(1, 1));
+  assert.equal(first.txid, second.txid);
+  assert.notEqual(first.hex, second.hex);
+  await assert.rejects(core.makeTransaction([{ ...input, address: outputs[0].address }], outputs), /another key/);
+});

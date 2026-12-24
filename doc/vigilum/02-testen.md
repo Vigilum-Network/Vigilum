@@ -56,3 +56,7 @@ Het tweede getal is de duur in seconden. Eén bewaarde invoer herhalen: `FUZZ=<t
 | `vigilum_asert` | De moeilijkheid blijft binnen haar grenzen en daalt nooit doordat een blok sneller kwam |
 
 Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest gebruiken met de handtekeningregels van Vigilum. Zonder die instelling gelden de regels van Bitcoin.
+
+## Bekende storing door de klok van WSL
+
+`interface_bitcoin_cli.py` meet een wachttijd met de gewone klok. In WSL2 kan die klok terugspringen; op 24 december 2026 was dat elke 32 seconden ongeveer 1,56 seconde. De test faalt dan soms met `AssertionError: ... < ...`, zonder dat er iets mis is. Stop ook een lokaal testnet voordat je alle tests draait: het gebruikt poorten die de tests nodig hebben.

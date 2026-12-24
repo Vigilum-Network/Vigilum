@@ -56,3 +56,21 @@ main.explorer{min-height:70vh}
 h2.gap{margin-top:44px}
 #state{margin:20px 0 0}
 .code{overflow-x:auto;background:#041226;border-radius:8px;padding:14px;font:14px/1.6 Consolas,ui-monospace,monospace}
+.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 40px;margin-top:44px}
+.chart h3{margin-bottom:.3em}.chart p{margin:0}
+.chart .big{font:700 30px/1.2 Bahnschrift,"DIN Alternate","Segoe UI",sans-serif}
+.chart .small{color:var(--mist);font-size:15px;line-height:1.4;min-height:2.8em}
+.chart .what{color:var(--mist);font-size:15px;line-height:1.45;margin-top:8px}
+.plot{position:relative;min-height:190px;margin-top:34px}
+.plot svg{display:block;touch-action:pan-y}
+.plot text{fill:var(--mist);font-size:12px;font-variant-numeric:tabular-nums}.plot .name{fill:var(--ice);paint-order:stroke;stroke:var(--deep);stroke-width:4px}
+.grid,.axis{stroke:var(--line)}.axis{stroke:#3c6590}.hair{stroke:var(--mist)}
+.target{stroke:var(--mist);stroke-width:1.5;stroke-dasharray:6 4}
+.bar{fill:#1f93cf}.bar.on{fill:var(--cyan)}
+.line{fill:none;stroke:#1f93cf;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.area{fill:#1f93cf;opacity:.12}
+.dot{fill:#1f93cf;stroke:var(--deep);stroke-width:2}
+.tip{position:absolute;bottom:100%;margin-bottom:-8px;background:#041226;border:1px solid #3c6590;border-radius:8px;padding:5px 10px;font-size:14px;line-height:1.35;pointer-events:none;max-width:100%}
+.tip b,.tip span{display:block}.tip span{color:var(--mist)}
+.chart summary{cursor:pointer;color:var(--cyan);padding:10px 0;font-size:15px}.chart .scroll{max-height:260px;overflow:auto}
+@media(max-width:980px){.charts{grid-template-columns:minmax(0,1fr)}.chart .small{min-height:0}}
+.chart .note{font-size:15px;line-height:1.45;margin-top:8px}.note:empty{display:none}

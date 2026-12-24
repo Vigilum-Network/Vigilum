@@ -39,7 +39,13 @@ CREATE TABLE IF NOT EXISTS coins (txid TEXT NOT NULL, n INTEGER NOT NULL, addres
 CREATE INDEX IF NOT EXISTS coins_address ON coins (address, height);
 CREATE INDEX IF NOT EXISTS coins_height ON coins (height);
 CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
+CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL);
 """
+VERSION = 2 # an index of another version is made again
+TARGET = 60 # seconds between blocks
+CHART_BLOCKS = 60
+CHART_POINTS = 240
+RATE_BLOCKS = 30
 
 
 class RPCError(Exception):
@@ -79,9 +85,15 @@ class Explorer:
         self.database = str(database)
         self.lock = threading.Lock() # one writer
         self.mempool = {}
+        self.arrived = {} # when the node saw each waiting payment
+        self.stats_cache = (0, None)
         self.status_cache = (0, None)
         self.supply = None # at the last block in the index
         with self.connect() as db:
+            if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+                for table in ("blocks", "txs", "coins", "stats"):
+                    db.execute(f"DROP TABLE IF EXISTS {table}")
+                db.execute(f"PRAGMA user_version = {VERSION}")
             db.executescript(SCHEMA)
 
     def connect(self):
@@ -117,6 +129,8 @@ class Explorer:
                         continue
                     with db:
                         self.add_block(db, block)
+                        waits = [max(0, time.time() - self.arrived[tx["txid"]]) for tx in block["tx"] if tx["txid"] in self.arrived]
+                        db.execute("INSERT INTO stats VALUES (?, ?, ?, ?)", (height, block["chainwork"], sum(waits), len(waits)))
                 self.sync_mempool()
             finally:
                 db.close()
@@ -124,7 +138,7 @@ class Explorer:
     @staticmethod
     def disconnect(db, height):
         db.execute("UPDATE coins SET spent_txid = NULL, spent_height = NULL WHERE spent_height = ?", (height,))
-        for table in ("coins", "txs", "blocks"):
+        for table in ("coins", "txs", "blocks", "stats"):
             db.execute(f"DELETE FROM {table} WHERE height = ?", (height,))
 
     @staticmethod
@@ -147,13 +161,14 @@ class Explorer:
     def sync_mempool(self):
         txids = self.rpc("getrawmempool")[:MAX_MEMPOOL]
         known = self.mempool
-        fresh = {}
+        fresh, arrived = {}, {}
         for txid in txids:
             try:
+                arrived[txid] = self.arrived.get(txid) or self.rpc("getmempoolentry", txid)["time"]
                 fresh[txid] = known.get(txid) or self.rpc("getrawtransaction", txid, 1)
             except RPCError:
                 pass # mined or replaced in the meantime
-        self.mempool = fresh
+        self.mempool, self.arrived = fresh, arrived
 
     def follow(self, seconds):
         while True:
@@ -182,6 +197,28 @@ class Explorer:
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},
         }
         self.status_cache = (time.time(), answer)
+        return answer
+
+    def stats(self):
+        """The numbers of the charts: seconds per block, how long payments waited, and hashes per second."""
+        when, answer = self.stats_cache
+        if time.time() - when < 2:
+            return answer
+        db = self.connect()
+        try:
+            rows = db.execute("SELECT height, time, work FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT ?", (CHART_POINTS + RATE_BLOCKS,)).fetchall()[::-1]
+            paid = db.execute("SELECT height, waited / measured AS seconds, measured AS count FROM stats WHERE measured > 0 ORDER BY height DESC LIMIT ?", (CHART_BLOCKS,)).fetchall()[::-1]
+        finally:
+            db.close()
+        rates = []
+        for i in range(max(1, len(rows) - CHART_POINTS), len(rows)):
+            first, last = rows[max(0, i - RATE_BLOCKS)], rows[i]
+            work = int(last["work"], 16) - int(first["work"], 16)
+            rates.append({"height": last["height"], "rate": work / max(1, last["time"] - first["time"])})
+        # Miners write the time in their block, so a block can seem older than the one before it.
+        intervals = [{"height": b["height"], "seconds": max(0, b["time"] - a["time"])} for a, b in zip(rows, rows[1:])][-CHART_BLOCKS:]
+        answer = {"target": TARGET, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates}
+        self.stats_cache = (time.time(), answer)
         return answer
 
     def blocks(self, before):
@@ -311,6 +348,8 @@ class Explorer:
         match parts:
             case ["status"]:
                 return self.status()
+            case ["stats"]:
+                return self.stats()
             case ["blocks"]:
                 return self.blocks(int(query.get("before", ["1000000000"])[0][:10]))
             case ["block", key] if HASH.fullmatch(key) or HEIGHT.fullmatch(key):

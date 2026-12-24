@@ -66,3 +66,11 @@ Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest
 `contrib/vigilum/testnet.sh` start drie nodes, de website (http://localhost:8054) en de miner. Ctrl+C, het venster sluiten of `testnet.sh stop` stopt alles netjes. Met `VIGILUM_THREADS=0` mint hij niet. Alles luistert alleen op je eigen computer. `testnet.sh give` vraagt een adres en stuurt er 25 testmunten naartoe.
 
 Staat het testnet een tijd uit, dan komen er in die tijd geen blokken bij. Na een lange pauze is minen eerst makkelijker, tot de achterstand is ingehaald.
+
+## Grafieken op de website
+
+De startpagina toont drie grafieken uit `/api/stats`:
+
+- **Tijd per blok:** het verschil tussen de tijden in twee opeenvolgende blokken, voor de laatste 60 blokken. Een nieuw netwerk begint makkelijk, dus blokken komen eerst veel te snel. De moeilijkheid verdubbelt telkens als de keten 3 uur voorloopt, tot een blok gemiddeld 1 minuut duurt.
+- **Snelheid van betalingen:** de tijd tussen het moment waarop de node een betaling zag en het moment waarop de explorer het blok zag. Betalingen die tussen twee controles al in een blok zitten, worden niet gemeten. Het gemiddelde is daardoor iets te hoog als blokken erg snel komen.
+- **Rekenkracht:** het werk van de laatste 30 blokken gedeeld door hun tijd. Het is een schatting, die ook door toeval op en neer gaat.

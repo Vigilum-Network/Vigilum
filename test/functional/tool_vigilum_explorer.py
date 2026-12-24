@@ -11,7 +11,7 @@ import sys
 
 from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, p2p_port, rpc_port
+from test_framework.util import assert_approx, assert_equal, p2p_port, rpc_port
 
 HONEST = "raw(0020" + "11" * 32 + ")"
 
@@ -46,6 +46,16 @@ class ExplorerTest(BitcoinTestFramework):
         db.close()
         info = self.nodes[0].gettxoutsetinfo("none")
         assert_equal((coins, total), (info["txouts"], int(info["total_amount"] * COIN)))
+
+    def check_stats(self, node):
+        stats = self.ask("/api/stats")
+        tip = node.getblockcount()
+        assert_equal([b["height"] for b in stats["intervals"]], list(range(tip - 59, tip + 1)))
+        times = {h: node.getblockheader(node.getblockhash(h))["time"] for h in range(1, tip + 1)}
+        assert_equal([b["seconds"] for b in stats["intervals"]], [max(0, times[b["height"]] - times[b["height"] - 1]) for b in stats["intervals"]])
+        assert_equal([b["height"] for b in stats["hashrate"]], list(range(2, tip + 1)))
+        for b in stats["hashrate"][29:]:
+            assert_approx(b["rate"], float(node.getnetworkhashps(30, b["height"])), 0.001)
 
     def run_test(self):
         node = self.nodes[0]
@@ -118,12 +128,21 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal(self.ask(f"/api/search?q={txid}")["type"], "tx")
         self.check_all_coins()
 
+        self.log.info("The numbers of the charts")
+        self.wait_until(lambda: self.ask("/api/stats")["intervals"][-1]["height"] == 104) # kept for two seconds
+        self.check_stats(node)
+        paid = self.ask("/api/stats")["payments"]
+        assert_equal([(p["height"], p["count"]) for p in paid], [(104, 1)])
+        assert 0 <= paid[0]["seconds"] < 60
+
         self.log.info("Blocks that are replaced disappear")
         tip = node.getbestblockhash()
         node.invalidateblock(node.getblockhash(100))
         self.generatetodescriptor(node, 8, "raw(0020" + "22" * 32 + ")", sync_fun=self.no_op)
         self.wait_for_tip()
         self.ask(f"/api/block/{tip}", code=404)
+        self.wait_until(lambda: self.ask("/api/stats")["intervals"][-1]["height"] == 107)
+        self.check_stats(node)
         self.check_all_coins()
 
         self.log.info("Bad requests")

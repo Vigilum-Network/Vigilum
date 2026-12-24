@@ -1989,6 +1989,70 @@ static inline bool SetHasKeys(const std::set<T>& set, const Tk& key, const Args&
 // outpoint (needed for the utxo index) + nHeight|fCoinBase
 static constexpr size_t PER_UTXO_OVERHEAD = sizeof(COutPoint) + sizeof(uint32_t);
 
+static RPCMethod getsupplyinfo()
+{
+    return RPCMethod{
+        "getsupplyinfo",
+        "Returns how many coins exist and what the fee pot holds after a block.\n"
+        "Always: circulating + pot = issued.\n",
+        {
+            {"hash_or_height", RPCArg::Type::NUM, RPCArg::DefaultHint{"the current best block"}, "The block hash or height of a block in the active chain",
+             RPCArgOptions{
+                 .skip_type_check = true,
+                 .type_str = {"", "string or numeric"},
+             }},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The block height"},
+                {RPCResult::Type::STR_HEX, "blockhash", "The block hash"},
+                {RPCResult::Type::NUM, "year", "Year of this block, counted in blocks from the first block"},
+                {RPCResult::Type::STR_AMOUNT, "max_supply", "The largest number of coins that can ever exist"},
+                {RPCResult::Type::STR_AMOUNT, "issued", "New coins up to and including this block"},
+                {RPCResult::Type::STR_AMOUNT, "pot", "Coins locked in the fee pot"},
+                {RPCResult::Type::STR_AMOUNT, "pot_miners", "Part of the pot that miners receive in years 55-108"},
+                {RPCResult::Type::STR_AMOUNT, "pot_airdrop", "Part of the pot that can still be claimed (years 55-59)"},
+                {RPCResult::Type::STR_AMOUNT, "circulating", "Issued coins outside the pot, including coins with lost keys"},
+                {RPCResult::Type::STR_AMOUNT, "next_reward", "New coins in the next block"},
+                {RPCResult::Type::STR_AMOUNT, "next_payout", "What the miner of the next block receives from the pot"},
+                {RPCResult::Type::BOOL, "next_can_claim", "Whether the airdrop can be claimed in the next block"},
+            }},
+        RPCExamples{
+            HelpExampleCli("getsupplyinfo", "") +
+            HelpExampleRpc("getsupplyinfo", "1000")
+        },
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    const auto& issuance{chainman.GetConsensus().issuance};
+    if (!issuance.Enabled()) throw JSONRPCError(RPC_MISC_ERROR, "Vigilum's money rules are off on this chain. Use -testblocksperyear on regtest.");
+
+    LOCK(::cs_main);
+    const CBlockIndex* index{!request.params[0].isNull() ? ParseHashOrHeight(request.params[0], chainman) : CHECK_NONFATAL(chainman.ActiveChain().Tip())};
+    if (!chainman.ActiveChain().Contains(*index)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Block is not in the active chain");
+
+    const int height{index->nHeight};
+    const Consensus::FeePot& pot{index->m_fee_pot};
+    const CAmount issued{issuance.IssuedUntil(height)};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("height", height);
+    result.pushKV("blockhash", index->GetBlockHash().GetHex());
+    result.pushKV("year", issuance.Year(height));
+    result.pushKV("max_supply", ValueFromAmount(MAX_MONEY));
+    result.pushKV("issued", ValueFromAmount(issued));
+    result.pushKV("pot", ValueFromAmount(pot.Total()));
+    result.pushKV("pot_miners", ValueFromAmount(pot.miners));
+    result.pushKV("pot_airdrop", ValueFromAmount(pot.airdrop));
+    result.pushKV("circulating", ValueFromAmount(issued - pot.Total()));
+    result.pushKV("next_reward", ValueFromAmount(issuance.Reward(height + 1)));
+    result.pushKV("next_payout", ValueFromAmount(CHECK_NONFATAL(Consensus::UpdateFeePot(issuance, height + 1, pot, /*locked_fees=*/0, /*claimed=*/0))->payout));
+    result.pushKV("next_can_claim", Consensus::GetFeeRules(issuance, height + 1, pot).claim.has_value());
+    return result;
+},
+    };
+}
+
 static RPCMethod getblockstats()
 {
     return RPCMethod{
@@ -2087,6 +2151,7 @@ static RPCMethod getblockstats()
 
     CAmount maxfee = 0;
     CAmount maxfeerate = 0;
+    const auto fee_rules{Consensus::GetFeeRules(chainman.GetConsensus().issuance, pindex.nHeight, pindex.pprev ? pindex.pprev->m_fee_pot : Consensus::FeePot{})};
     CAmount minfee = MAX_MONEY;
     CAmount minfeerate = MAX_MONEY;
     CAmount total_out = 0;
@@ -2168,6 +2233,9 @@ static RPCMethod getblockstats()
                 const CTxOut& prevoutput = coin.out;
 
                 tx_total_in += prevoutput.nValue;
+                if (fee_rules.claim && tx->version == Consensus::CLAIM_TX_VERSION) {
+                    tx_total_in += Consensus::GetAirdropBonus(prevoutput.nValue, coin.nHeight, *fee_rules.claim);
+                }
                 uint64_t prevout_size{GetSerializeSize(prevoutput) + PER_UTXO_OVERHEAD};
                 utxo_size_inc -= prevout_size;
                 utxo_size_inc_actual -= prevout_size;
@@ -3670,6 +3738,7 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &getblockchaininfo},
         {"blockchain", &getchaintxstats},
         {"blockchain", &getblockstats},
+        {"blockchain", &getsupplyinfo},
         {"blockchain", &getbestblockhash},
         {"blockchain", &getblockcount},
         {"blockchain", &getblock},

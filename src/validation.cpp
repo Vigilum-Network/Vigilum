@@ -300,6 +300,13 @@ static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_L
     return true;
 }
 
+Consensus::FeeRules Chainstate::NextBlockFeeRules() const
+{
+    AssertLockHeld(::cs_main);
+    const CBlockIndex* tip{m_chain.Tip()};
+    return Consensus::GetFeeRules(m_chainman.GetConsensus().issuance, m_chain.Height() + 1, tip ? tip->m_fee_pot : Consensus::FeePot{});
+}
+
 void Chainstate::MaybeUpdateMempoolForReorg(
     DisconnectedBlockTransactions& disconnectpool,
     bool fAddToMempool)
@@ -385,6 +392,15 @@ void Chainstate::MaybeUpdateMempoolForReorg(
                     return true;
                 }
             }
+        }
+        // The airdrop bonus must still be the same: a reorg can leave the claim period or change the
+        // pot at the snapshot.
+        if (tx.version == Consensus::CLAIM_TX_VERSION && m_chainman.GetConsensus().issuance.Enabled()) {
+            CCoinsViewMemPool view_mempool{&CoinsTip(), *m_mempool};
+            CCoinsViewCache view{&view_mempool};
+            TxValidationState dummy;
+            CAmount fee{0};
+            if (!Consensus::CheckTxInputs(tx, dummy, view, m_chain.Height() + 1, fee, NextBlockFeeRules()) || fee != it->GetFee()) return true;
         }
         // Transaction is still valid and cached LockPoints are updated.
         return false;
@@ -886,7 +902,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     // The mempool holds txs for the next block, so pass height+1 to CheckTxInputs
-    if (!Consensus::CheckTxInputs(tx, state, m_view, m_active_chainstate.m_chain.Height() + 1, ws.m_base_fees)) {
+    if (!Consensus::CheckTxInputs(tx, state, m_view, m_active_chainstate.m_chain.Height() + 1, ws.m_base_fees, m_active_chainstate.NextBlockFeeRules())) {
         return false; // state filled in by CheckTxInputs
     }
 
@@ -1832,6 +1848,9 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
+    if (consensusParams.issuance.Enabled()) return consensusParams.issuance.Reward(nHeight);
+
+    // Bitcoin's schedule. Only reachable on regtest, where the inherited tests rely on it.
     int halvings = nHeight / consensusParams.nSubsidyHalvingInterval;
     // Force block reward to zero when right shift is undefined.
     if (halvings >= 64)
@@ -2515,7 +2534,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     if (auto& queue = m_chainman.GetCheckQueue(); queue.HasThreads() && fScriptChecks) control.emplace(queue);
 
     std::vector<int> prevheights;
-    CAmount nFees = 0;
+    const Consensus::FeePot& previous_pot{pindex->pprev->m_fee_pot};
+    const Consensus::FeeRules fee_rules{Consensus::GetFeeRules(params.GetConsensus().issuance, pindex->nHeight, previous_pot)};
+    CAmount nFees = 0;       // all fees
+    CAmount locked_fees = 0; // the part of nFees that goes to the fee pot
+    CAmount claimed = 0;     // airdrop bonuses
     int nInputs = 0;
     int64_t nSigOpsCost = 0;
     blockundo.vtxundo.reserve(block.vtx.size() - 1);
@@ -2530,7 +2553,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         {
             CAmount txfee = 0;
             TxValidationState tx_state;
-            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee)) {
+            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, fee_rules)) {
                 // Any transaction validation failure in ConnectBlock is a block consensus failure
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
                               tx_state.GetRejectReason(),
@@ -2543,6 +2566,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                               "accumulated fee in the block out of range");
                 break;
             }
+
+            if (fee_rules.minimum_to_pot) locked_fees += Consensus::GetMinimumFee(tx, fee_rules);
+            claimed += Consensus::GetAirdropBonus(tx, view, fee_rules);
 
             // Check that transaction is BIP68 final
             // BIP68 lock checks (as opposed to nLockTime checks) must
@@ -2605,7 +2631,17 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_connect),
              Ticks<MillisecondsDouble>(m_chainman.time_connect) / m_chainman.num_blocks_total);
 
-    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, params.GetConsensus());
+    const auto pot_update{Consensus::UpdateFeePot(params.GetConsensus().issuance, pindex->nHeight, previous_pot, locked_fees, claimed)};
+    if (!pot_update && state.IsValid()) {
+        // Unreachable: bonuses are rounded down shares of the airdrop, and each coin is spent once.
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-airdrop-amount", "more claimed than the airdrop holds");
+    }
+    CAmount blockReward = nFees - locked_fees + GetBlockSubsidy(pindex->nHeight, params.GetConsensus()) + (pot_update ? pot_update->payout : 0);
+    if (params.GetConsensus().issuance.Enabled() && block.vtx[0]->GetValueOut() < blockReward && state.IsValid()) {
+        // Nothing may be lost, so that the total supply is exact.
+        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount-low",
+                      strprintf("coinbase pays too little (actual=%d vs required=%d)", block.vtx[0]->GetValueOut(), blockReward));
+    }
     if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid()) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
                       strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
@@ -2643,6 +2679,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_undo),
              Ticks<MillisecondsDouble>(m_chainman.time_undo) / m_chainman.num_blocks_total);
 
+    if (pindex->m_fee_pot != pot_update->pot) {
+        pindex->m_fee_pot = pot_update->pot;
+        m_blockman.m_dirty_blockindex.insert(pindex);
+    }
     if (!pindex->IsValid(BLOCK_VALID_SCRIPTS)) {
         pindex->RaiseValidity(BLOCK_VALID_SCRIPTS);
         m_blockman.m_dirty_blockindex.insert(pindex);
@@ -3084,6 +3124,14 @@ bool Chainstate::ConnectTip(
     }
     // Update m_chain & related variables.
     m_chain.SetTip(*pindexNew);
+    if (const auto& issuance{m_chainman.GetConsensus().issuance}; m_mempool && issuance.Enabled() && pindexNew->nHeight == issuance.LastHeight(Consensus::CLAIM_END_YEAR)) {
+        // The claim period is over: unconfirmed claims can no longer be mined.
+        std::vector<CTransactionRef> claims;
+        for (const CTxMemPoolEntry& entry : m_mempool->entryAll()) {
+            if (entry.GetTx().version == Consensus::CLAIM_TX_VERSION) claims.push_back(entry.GetSharedTx());
+        }
+        for (const auto& tx : claims) m_mempool->removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+    }
     m_chainman.UpdateIBDStatus();
     // Not fired while IBD is active. removeForBlock() above still runs.
     if (m_mempool && m_chainman.m_options.signals && !m_chainman.IsInitialBlockDownload()) {
@@ -3274,7 +3322,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex&
         // any disconnected transactions back to the mempool.
         MaybeUpdateMempoolForReorg(disconnectpool, true);
     }
-    if (m_mempool) m_mempool->check(this->CoinsTip(), this->m_chain.Height() + 1);
+    if (m_mempool) m_mempool->check(this->CoinsTip(), this->m_chain.Height() + 1, NextBlockFeeRules());
 
     CheckForkWarningConditions();
 
@@ -4470,7 +4518,7 @@ MempoolAcceptResult ChainstateManager::ProcessTransaction(const CTransactionRef&
         return MempoolAcceptResult::Failure(state);
     }
     auto result = AcceptToMemoryPool(active_chainstate, tx, GetTime(), /*bypass_limits=*/ false, test_accept);
-    active_chainstate.GetMempool()->check(active_chainstate.CoinsTip(), active_chainstate.m_chain.Height() + 1);
+    active_chainstate.GetMempool()->check(active_chainstate.CoinsTip(), active_chainstate.m_chain.Height() + 1, active_chainstate.NextBlockFeeRules());
     return result;
 }
 
@@ -5609,6 +5657,11 @@ util::Result<CBlockIndex*> ChainstateManager::ActivateSnapshot(
         bool in_memory)
 {
     uint256 base_blockhash = metadata.m_base_blockhash;
+
+    if (GetConsensus().issuance.Enabled()) {
+        // A snapshot does not contain the fee pot, so the next block could not be checked.
+        return util::Error{Untranslated("UTXO snapshots are not supported on Vigilum yet")};
+    }
 
     CBlockIndex* snapshot_start_block{};
 

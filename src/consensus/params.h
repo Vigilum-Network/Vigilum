@@ -6,6 +6,7 @@
 #ifndef BITCOIN_CONSENSUS_PARAMS_H
 #define BITCOIN_CONSENSUS_PARAMS_H
 
+#include <consensus/issuance.h>
 #include <script/verify_flags.h>
 #include <uint256.h>
 
@@ -87,6 +88,8 @@ struct BIP9Deployment {
  */
 struct Params {
     uint256 hashGenesisBlock;
+    /** Vigilum's issuance and fee pot. If disabled, nSubsidyHalvingInterval applies. */
+    Issuance issuance;
     int nSubsidyHalvingInterval;
     /**
      * Hashes of blocks that

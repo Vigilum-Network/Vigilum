@@ -60,7 +60,14 @@ namespace miner_tests {
 struct MinerTestingSetup : public TestingSetup {
     // The blocks below have no witness commitment, and the locktime cases below
     // expect BIP68 to be off, so keep both inactive as upstream does here.
-    MinerTestingSetup() : TestingSetup{ChainType::TESTNET4, {.extra_args = {"-testactivationheight=segwit@481824", "-testactivationheight=csv@419328"}}} {}
+    MinerTestingSetup() : TestingSetup{ChainType::TESTNET4, {.extra_args = {"-testactivationheight=segwit@481824", "-testactivationheight=csv@419328"}}}
+    {
+        // These inherited tests depend on Bitcoin's rewards and on made-up fees in the mempool.
+        // feature_vigilum_economy.py covers block templates under Vigilum's rules.
+        auto& consensus{const_cast<Consensus::Params&>(m_node.chainman->GetConsensus())};
+        consensus.issuance = {};
+        consensus.nSubsidyHalvingInterval = 210'000;
+    }
     void TestPackageSelection(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void TestBasicMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst, int baseheight) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     void TestPrioritisedMining(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

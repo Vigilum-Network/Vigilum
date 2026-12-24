@@ -147,6 +147,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     CBlockIndex* pindexPrev = m_chainstate.m_chain.Tip();
     assert(pindexPrev != nullptr);
     nHeight = pindexPrev->nHeight + 1;
+    m_fee_rules = m_chainstate.NextBlockFeeRules();
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // -regtest only: allow overriding block.nVersion with
@@ -186,7 +187,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     coinbaseTx.vout.resize(1);
     coinbaseTx.vout[0].scriptPubKey = m_options.coinbase_output_script;
     // Block subsidy + fees
-    const CAmount block_reward{nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus())};
+    // Bonuses of claims do not matter here: they only lower the airdrop part of the pot.
+    const auto pot_update{Consensus::UpdateFeePot(chainparams.GetConsensus().issuance, nHeight, pindexPrev->m_fee_pot, /*locked_fees=*/0, /*claimed=*/0)};
+    const CAmount block_reward{nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus()) + Assert(pot_update)->payout};
     coinbaseTx.vout[0].nValue = block_reward;
     coinbase_tx.block_reward_remaining = block_reward;
 
@@ -278,12 +281,14 @@ bool BlockAssembler::TestChunkTransactions(const std::vector<CTxMemPoolEntryRef>
 void BlockAssembler::AddToBlock(const CTxMemPoolEntry& entry)
 {
     pblocktemplate->block.vtx.emplace_back(entry.GetSharedTx());
-    pblocktemplate->vTxFees.push_back(entry.GetFee());
+    // Only what the miner receives. The mandatory minimum is locked in the fee pot in years 1-54.
+    const CAmount miner_fee{entry.GetFee() - (m_fee_rules.minimum_to_pot ? Consensus::GetMinimumFee(entry.GetTx(), m_fee_rules) : 0)};
+    pblocktemplate->vTxFees.push_back(miner_fee);
     pblocktemplate->vTxSigOpsCost.push_back(entry.GetSigOpCost());
     nBlockWeight += entry.GetTxWeight();
     ++nBlockTx;
     nBlockSigOpsCost += entry.GetSigOpCost();
-    nFees += entry.GetFee();
+    nFees += miner_fee;
 
     if (*m_options.print_modified_fee) {
         LogInfo("fee rate %s txid %s\n",

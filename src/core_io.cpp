@@ -7,6 +7,7 @@
 #include <addresstype.h>
 #include <coins.h>
 #include <consensus/amount.h>
+#include <consensus/issuance.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <crypto/hex_base.h>
@@ -520,7 +521,8 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
     }
     entry.pushKV("vout", std::move(vout));
 
-    if (have_undo) {
+    // The airdrop bonus of a claim depends on the chain, so its fee cannot be derived here.
+    if (have_undo && tx.version != Consensus::CLAIM_TX_VERSION) {
         const CAmount fee = amt_total_in - amt_total_out;
         CHECK_NONFATAL(MoneyRange(fee));
         entry.pushKV("fee", ValueFromAmount(fee));

@@ -6,6 +6,7 @@
 #define BITCOIN_CONSENSUS_TX_VERIFY_H
 
 #include <consensus/amount.h>
+#include <consensus/issuance.h>
 #include <script/verify_flags.h>
 
 #include <cstdint>
@@ -23,10 +24,11 @@ namespace Consensus {
 /**
  * Check whether all inputs of this transaction are valid (no double spends and amounts)
  * This does not modify the UTXO set. This does not check scripts and sigs.
- * @param[out] txfee Set to the transaction fee if successful.
+ * @param[out] txfee Set to the transaction fee if successful. An airdrop bonus counts as input value.
+ * @param[in] rules Vigilum's fee and airdrop rules for a block at nSpendHeight.
  * Preconditions: tx.IsCoinBase() is false.
  */
-[[nodiscard]] bool CheckTxInputs(const CTransaction& tx, TxValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee);
+[[nodiscard]] bool CheckTxInputs(const CTransaction& tx, TxValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee, const FeeRules& rules = {});
 } // namespace Consensus
 
 /** Auxiliary functions for transaction validation (ideally should not be exposed) */

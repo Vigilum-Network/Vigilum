@@ -1,6 +1,6 @@
 # Vigilum (VGLM), "the Arctic chain": ontwerpdocument fase 0
 
-Versie 0.2, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 is gestart.
+Versie 0.3, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 en 2 zijn gebouwd; zie hoofdstuk 16.
 
 > Vigilum is niet geauditeerd. Dit document bevat geen belofte over koers of rendement. Bedragen in dollar zijn rekenvoorbeelden.
 
@@ -355,6 +355,26 @@ Nog open, niet nodig voor fase 1:
 - **Berekend**: uitgifte, transactiegroottes, doorvoer, opslag, pot en airdrop. De groottes zijn schattingen op enkele bytes na.
 - **Model, niet gemeten**: orphans, kosten van een aanval en herstel van de moeilijkheid. Dit meten we in fase 3 en 5.
 - **Recht**: MiCA artikel 4 en antiwitwasartikel 79 las ik op Springlex, dat de verordeningen weergeeft en samenvat, niet in het officiële EU-publicatieblad. Laat een jurist dit bevestigen.
+
+## 16. Zo is het gebouwd
+
+### Fase 2: uitgifte, pot en airdrop
+
+De regels staan samen in één klein bestand: `src/consensus/issuance.cpp`.
+
+- **Pot**: elke node berekent na elk blok hoeveel er in de pot zit. Wordt een blok teruggedraaid, dan geldt vanzelf weer de vorige stand.
+- **Exacte beloning**: een blok is ongeldig als de miner te veel **of te weinig** opneemt.
+- **Minimumkost**: geldt in elk jaar, ook na jaar 54. Vanaf jaar 55 krijgt de miner alle kosten.
+- **Gelijk verdeeld**: elk blok krijgt wat er nog in de pot zit, gedeeld door het aantal resterende blokken. De delen verschillen hooguit 1 eenheid en in het laatste blok van jaar 108 is de pot exact leeg.
+- **Claim**: een transactie met versienummer 55. De bonus is `muntstuk × airdrop / munten in omloop`, naar beneden afgerond. In een claim telt alleen een muntstuk mee dat op de momentopname al bestond.
+- **Overzicht**: `vigilum-cli getsupplyinfo` toont wat er is uitgegeven, wat in de pot zit en wat in omloop is.
+
+Beperkingen op dit moment:
+
+- **De minimumkost telt nog in "virtuele" bytes**, met Bitcoins korting op handtekeningen. Die korting verdwijnt in fase 4. Dan telt elke byte even zwaar.
+- **De knop "Claim airdrop" bestaat nog niet.** De regels werken en zijn getest, maar het wallet-commando komt in fase 4.
+- **Snel starten met een momentopname (assumeutxo) is uitgeschakeld**, omdat de stand van de pot daar niet in zit.
+- **Wie zelf munten naar een onuitgeefbaar script stuurt, is ze kwijt.** Dat kan op elke chain. De teller blijft ze als "in omloop" tellen.
 
 ## Bronnen
 

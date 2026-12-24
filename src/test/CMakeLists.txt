@@ -56,6 +56,7 @@ add_executable(test_bitcoin
   httpserver_tests.cpp
   i2p_tests.cpp
   interfaces_tests.cpp
+  issuance_tests.cpp
   key_io_tests.cpp
   key_tests.cpp
   logging_tests.cpp

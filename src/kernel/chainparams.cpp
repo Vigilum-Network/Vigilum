@@ -111,7 +111,9 @@ public:
         m_chain_type = ChainType::MAIN;
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
-        consensus.nSubsidyHalvingInterval = 210000;
+        consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
+        assert(consensus.issuance.initial_reward == 461'600'502 && consensus.issuance.final_extra == 5'125'680);
+        consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
         consensus.BIP65Height = 1;
@@ -308,7 +310,9 @@ public:
         m_chain_type = ChainType::TESTNET4;
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
-        consensus.nSubsidyHalvingInterval = 210000;
+        consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
+        assert(consensus.issuance.initial_reward == 461'600'502 && consensus.issuance.final_extra == 5'125'680);
+        consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
         consensus.BIP65Height = 1;
@@ -520,6 +524,8 @@ public:
         m_chain_type = ChainType::REGTEST;
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
+        // Vigilum's money rules are off by default, so that the inherited tests stay usable.
+        if (opts.blocks_per_year) consensus.issuance = Consensus::Issuance::Create(*opts.blocks_per_year);
         consensus.nSubsidyHalvingInterval = 150;
         consensus.BIP34Height = 1; // Always active unless overridden
         consensus.BIP34Hash = uint256();

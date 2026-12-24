@@ -23,7 +23,7 @@ case "${1:-}" in
       peers=()
       for m in 0 1 2; do if [ "$m" != "$n" ]; then peers+=("-addnode=127.0.0.1:$((P2P + m))"); fi; done
       "$BIN/vigilumd" -testnet4 -daemonwait -datadir="$DIR/node$n" -bind=127.0.0.1:$((P2P + n)) \
-        -rpcport=$((RPC + n)) -dnsseed=0 -fixedseeds=0 -listenonion=0 -natpmp=0 -fallbackfee=0.0002 "${peers[@]}" >/dev/null
+        -rpcport=$((RPC + n)) -dnsseed=0 -fixedseeds=0 -listenonion=0 -natpmp=0 -fallbackfee=0.0001 "${peers[@]}" >/dev/null
       if ! cli "$n" loadwallet test >/dev/null 2>&1 && ! cli "$n" getwalletinfo >/dev/null 2>&1; then
         cli "$n" createwallet test >/dev/null
       fi

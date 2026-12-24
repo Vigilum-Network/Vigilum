@@ -178,12 +178,15 @@ bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
         m_total_unspendables_genesis_block += block_subsidy;
     }
 
+    // Amounts locked in Vigilum's fee pot are neither spendable nor lost.
+    const CAmount fee_pot{WITH_LOCK(::cs_main, return Assert(m_chainstate->m_blockman.LookupBlockIndex(block.hash))->m_fee_pot.Total())};
+
     // If spent prevouts + block subsidy are still a higher amount than
     // new outputs + coinbase + current unspendable amount this means
     // the miner did not claim the full block reward. Unclaimed block
     // rewards are also unspendable.
     const CAmount temp_total_unspendable_amount{m_total_unspendables_genesis_block + m_total_unspendables_bip30 + m_total_unspendables_scripts + m_total_unspendables_unclaimed_rewards};
-    const arith_uint256 unclaimed_rewards{(m_total_prevout_spent_amount + m_total_subsidy) - (m_total_new_outputs_ex_coinbase_amount + m_total_coinbase_amount + temp_total_unspendable_amount)};
+    const arith_uint256 unclaimed_rewards{(m_total_prevout_spent_amount + m_total_subsidy) - (m_total_new_outputs_ex_coinbase_amount + m_total_coinbase_amount + temp_total_unspendable_amount + fee_pot)};
     assert(unclaimed_rewards <= arith_uint256(std::numeric_limits<CAmount>::max()));
     m_total_unspendables_unclaimed_rewards += static_cast<CAmount>(unclaimed_rewards.GetLow64());
 

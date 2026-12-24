@@ -2,7 +2,7 @@
   "chain": "testnet4",
   "test_chain": true,
   "genesis": "00002045285dd4b26b33e59dce2d730d8f251675dd220cb3cd15c8f1c0e494b9",
-  "subsidy_halving_interval": 210000,
+  "blocks_per_year": 525960,
   "pow": {
     "limit": "0000ffff00000000000000000000000000000000000000000000000000000000",
     "target_spacing": 60,

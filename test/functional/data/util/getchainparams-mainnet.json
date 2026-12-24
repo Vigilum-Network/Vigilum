@@ -2,7 +2,7 @@
   "chain": "main",
   "test_chain": false,
   "genesis": "00000000c983eda5db01047cf1cb06f9cffeb1bfbafdeb616c2ad582eabfb4c8",
-  "subsidy_halving_interval": 210000,
+  "blocks_per_year": 525960,
   "pow": {
     "limit": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "target_spacing": 60,

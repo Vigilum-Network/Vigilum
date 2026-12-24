@@ -23,6 +23,7 @@ add_library(bitcoinkernel
   ../coins.cpp
   ../compressor.cpp
   ../consensus/merkle.cpp
+  ../consensus/issuance.cpp
   ../consensus/tx_check.cpp
   ../consensus/tx_verify.cpp
   ../dbwrapper.cpp

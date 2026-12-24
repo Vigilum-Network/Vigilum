@@ -167,7 +167,7 @@ int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& i
     return nSigOps;
 }
 
-bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee)
+bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee, const FeeRules& rules)
 {
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -194,6 +194,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
         }
     }
 
+    nValueIn += GetAirdropBonus(tx, inputs, rules);
+    if (!MoneyRange(nValueIn)) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputvalues-outofrange");
+    }
+
     // `tx.GetValueOut()` won't throw in validation paths because output-range checks run first
     // (`bad-txns-vout-negative`, `bad-txns-vout-toolarge`, `bad-txns-txouttotal-toolarge`):
     // * `MemPoolAccept::PreChecks`: `CheckTransaction()` is called before this method;
@@ -213,6 +218,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
         // * `nValueIn < value_out` was handled above, so `nValueIn >= value_out` here (and `txfee_aux >= 0`).
         // Therefore `0 <= txfee_aux = nValueIn - value_out <= nValueIn <= MAX_MONEY`.
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-fee-outofrange");
+    }
+
+    if (const CAmount minimum{GetMinimumFee(tx, rules)}; txfee_aux < minimum) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-fee-below-minimum",
+            strprintf("fee (%s) < mandatory minimum (%s)", FormatMoney(txfee_aux), FormatMoney(minimum)));
     }
 
     txfee = txfee_aux;

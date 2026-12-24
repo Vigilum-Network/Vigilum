@@ -118,6 +118,12 @@ void ReadSigNetArgs(const ArgsManager& args, CChainParams::SigNetOptions& option
 void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& options)
 {
     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
+    if (const auto value{args.GetIntArg("-testblocksperyear")}) {
+        if (*value < 1 || *value > Consensus::BLOCKS_PER_YEAR) {
+            throw std::runtime_error(strprintf("-testblocksperyear must be between 1 and %d.", Consensus::BLOCKS_PER_YEAR));
+        }
+        options.blocks_per_year = static_cast<int>(*value);
+    }
     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
 
     HandleDeploymentArgs(args, options.dep_opts);

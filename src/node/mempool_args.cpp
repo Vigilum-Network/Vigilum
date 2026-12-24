@@ -80,6 +80,11 @@ util::Result<void> ApplyArgsManOptions(const ArgsManager& argsman, const CChainP
         LogInfo("Increasing minrelaytxfee to %s to match incrementalrelayfee", mempool_opts.min_relay_feerate.ToString());
     }
 
+    if (chainparams.GetConsensus().issuance.Enabled()) {
+        // Below the mandatory minimum a transaction is invalid, so never advertise or accept less.
+        mempool_opts.min_relay_feerate = std::max(mempool_opts.min_relay_feerate, CFeeRate{Consensus::MINIMUM_FEE_PER_VBYTE * 1000});
+    }
+
     // Feerate used to define dust.  Shouldn't be changed lightly as old
     // implementations may inadvertently create non-standard transactions
     if (const auto arg{argsman.GetArg("-dustrelayfee")}) {

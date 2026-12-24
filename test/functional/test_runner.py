@@ -120,6 +120,7 @@ BASE_SCRIPTS = [
     'feature_assumeutxo.py',
     'feature_vigilum_attacks.py',
     'tool_vigilum_explorer.py',
+    'tool_vigilum_miner.py',
     'feature_vigilum_economy.py',
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',

@@ -339,6 +339,7 @@ def get_binary_paths(config):
         "bench_bitcoin": "BITCOIN_BENCH",
         "vigilum-cli": "BITCOINCLI",
         "vigilum-util": "BITCOINUTIL",
+        "vigilum-miner": "VIGILUMMINER",
         "vigilum-tx": "BITCOINTX",
         "bitcoin-chainstate": "BITCOINCHAINSTATE",
         "vigilum-wallet": "BITCOINWALLET",

@@ -413,6 +413,24 @@ if(BUILD_UTIL)
 endif()
 
 
+if(BUILD_MINER)
+  add_executable(vigilum-miner
+    vigilum-miner.cpp
+    vigilum-miner-res.rc
+  )
+  add_windows_application_manifest(vigilum-miner)
+  target_link_libraries(vigilum-miner
+    core_interface
+    bitcoin_common
+    bitcoin_util
+    bitcoin_consensus
+    randomx
+    univalue
+  )
+  install_binary_component(vigilum-miner)
+endif()
+
+
 if(BUILD_GUI)
   add_subdirectory(qt)
 endif()

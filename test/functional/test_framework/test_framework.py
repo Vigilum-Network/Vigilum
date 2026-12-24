@@ -612,7 +612,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             def get_peer_ids(from_connection, node_num):
                 result = []
                 for peer in from_connection.getpeerinfo():
-                    if "testnode{}".format(node_num) in peer['subver']:
+                    if re.search(rf"testnode{node_num}\b", peer['subver']):
                         result.append(peer['id'])
                 return result
 

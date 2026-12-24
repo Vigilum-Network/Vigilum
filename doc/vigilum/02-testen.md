@@ -1,0 +1,58 @@
+# Vigilum testen
+
+Voor ontwikkelaars en nieuwsgierigen. De uitkomsten van fase 5 staan in [het ontwerp, hoofdstuk 16](00-ontwerp.md).
+
+> Tests vinden fouten, maar bewijzen niet dat er geen meer zijn. Vigilum is niet geauditeerd.
+
+## Gewone tests
+
+```
+ctest --test-dir build -j6
+build/test/functional/test_runner.py -j11
+```
+
+Bouw niets terwijl deze tests lopen: de nodes reageren dan te traag en tests vallen onterecht uit.
+
+## Aanvallen en stresstests
+
+| Test | Wat gebeurt er? |
+|---|---|
+| `feature_vigilum_attacks.py` | Kapotte kopieën van goede blokken, een blok met een valse handtekening, en vloedgolven van nepbetalingen |
+| `feature_vigilum_randomx_dos.py` | Nepblokken die een node telkens een nieuwe RandomX-sleutel van 256 MB willen laten maken |
+| `feature_vigilum_double_spend.py` | Een aanvaller met de meeste rekenkracht draait een betaling terug: lukt tot 60 blokken, niet bij 61 |
+| `feature_vigilum_many_nodes.py` | 16 nodes met splitsingen, netwerkbreuken, crashes en betalingen tegelijk. Daarna moet elke munt kloppen |
+| `feature_vigilum_stress.py` | Volle blokken van 4 MB, het zwaarst mogelijke rekenwerk en een volle wachtrij |
+
+De laatste drie duren langer en draaien niet standaard mee. Start ze zo:
+
+```
+build/test/functional/test_runner.py feature_vigilum_double_spend.py feature_vigilum_many_nodes.py feature_vigilum_stress.py
+```
+
+`feature_vigilum_many_nodes.py` gebruikt telkens ander toeval. Het gebruikte getal staat bovenaan in de uitvoer; met `--randomseed=<getal>` herhaal je dezelfde keuzes.
+
+`contrib/vigilum/attack-simulation.py` berekent wat oneerlijke miners kunnen winnen. Dat is een model, geen test van de node.
+
+## Fuzzing
+
+Bij fuzzing krijgt een onderdeel miljoenen willekeurige en half-geldige invoeren. Crasht het, leest het buiten zijn geheugen of klopt een regel niet, dan wordt de invoer bewaard.
+
+Bitcoin Core gebruikt daarvoor Clang en libFuzzer. Vigilum heeft daarnaast een kleine eigen motor die met GCC en ccache werkt (`contrib/vigilum/fuzz-engine.cpp`). Hij onthoudt invoer die nieuwe code bereikt en verandert die verder. AddressSanitizer en UndefinedBehaviorSanitizer controleren mee. De motor is eenvoudiger en trager dan libFuzzer; met Clang werken dezelfde tests ook.
+
+```
+contrib/vigilum/fuzz-build.sh /pad/naar/bouwmap 6
+FUZZ=vigilum_script /pad/naar/bouwmap/bin/fuzz corpus/vigilum_script 600
+```
+
+Het tweede getal is de duur in seconden. Eén bewaarde invoer herhalen: `FUZZ=<test> .../bin/fuzz <bestand>`.
+
+| Test | Regel die altijd moet gelden |
+|---|---|
+| `vigilum_issuance` | 108 jaar met willekeurige kosten en claims: nooit meer dan 54 miljoen, geen munt verdwijnt, en de pot eindigt op nul |
+| `vigilum_script` | Alleen een script waarvan de hash klopt, kan een munt uitgeven |
+| `vigilum_sign` | Een handtekening van de wallet is geldig, en ongeldig zodra de betaling verandert |
+| `vigilum_mldsa_verify` | Alleen precies de juiste handtekening, sleutel en boodschap zijn geldig |
+| `vigilum_words` | 24 woorden hebben hooguit één betekenis |
+| `vigilum_asert` | De moeilijkheid blijft binnen haar grenzen en daalt nooit doordat een blok sneller kwam |
+
+Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest gebruiken met de handtekeningregels van Vigilum. Zonder die instelling gelden de regels van Bitcoin.

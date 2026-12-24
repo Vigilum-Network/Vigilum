@@ -1,0 +1,273 @@
+// Copyright (c) 2026-present The Vigilum Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+// Fuzz tests for the parts of Vigilum that Bitcoin Core does not have.
+
+#include <addresstype.h>
+#include <arith_uint256.h>
+#include <consensus/issuance.h>
+#include <consensus/mldsa_rules.h>
+#include <consensus/tx_verify.h>
+#include <mldsa.h>
+#include <mldsakey.h>
+#include <pow.h>
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
+#include <script/script_error.h>
+#include <streams.h>
+#include <test/fuzz/FuzzedDataProvider.h>
+#include <test/fuzz/fuzz.h>
+#include <test/fuzz/util.h>
+
+#include <algorithm>
+#include <cassert>
+#include <map>
+#include <vector>
+
+namespace {
+using valtype = std::vector<unsigned char>;
+constexpr script_verify_flags FLAGS{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_MLDSA};
+
+const MLDSAKey& Key(size_t index)
+{
+    static const std::vector<MLDSAKey> keys{[] {
+        std::vector<MLDSAKey> result;
+        for (uint32_t i{0}; i < 3; ++i) result.push_back(*MLDSAKey::FromSeed(DeriveMLDSASeed(valtype(32, 1), false, i)));
+        return result;
+    }()};
+    return keys.at(index);
+}
+} // namespace
+
+/** Walk through all 108 years with random fees and claims, and check that no coin is made or lost. */
+FUZZ_TARGET(vigilum_issuance)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const int year{provider.ConsumeIntegralInRange<int>(1, 40)};
+    const auto issuance{Consensus::Issuance::Create(year)};
+    const int snapshot_height{issuance.LastHeight(Consensus::ISSUANCE_YEARS)};
+    const int claim_end{issuance.LastHeight(Consensus::CLAIM_END_YEAR)};
+    const int end{issuance.LastHeight(Consensus::PAYOUT_END_YEAR)};
+    Consensus::FeePot pot;
+    CAmount issued{0}, circulating{0};
+    for (int height{1}; height <= end + 3; ++height) {
+        const CAmount reward{issuance.Reward(height)};
+        assert(reward >= 0 && MoneyRange(reward));
+        issued += reward;
+        assert(issued <= MAX_MONEY && issued == issuance.IssuedUntil(height));
+
+        const auto rules{Consensus::GetFeeRules(issuance, height, pot)};
+        assert(rules.minimum_to_pot == (height <= snapshot_height));
+        CAmount locked{0}, claimed{0};
+        if (rules.minimum_to_pot && provider.remaining_bytes() > 0) locked = provider.ConsumeIntegralInRange<CAmount>(0, circulating);
+        if (rules.claim) {
+            assert(height > snapshot_height && height <= claim_end);
+            // Coins claim their share; together they can never claim more than there is.
+            if (provider.remaining_bytes() > 0) claimed = provider.ConsumeIntegralInRange<CAmount>(0, pot.airdrop);
+            const CAmount value{provider.ConsumeIntegralInRange<CAmount>(0, rules.claim->circulating)};
+            const CAmount bonus{Consensus::GetAirdropBonus(value, snapshot_height, *rules.claim)};
+            const CAmount rest{Consensus::GetAirdropBonus(rules.claim->circulating - value, snapshot_height, *rules.claim)};
+            assert(bonus >= 0 && rest >= 0 && bonus + rest <= rules.claim->airdrop);
+            assert(Consensus::GetAirdropBonus(value, snapshot_height + 1, *rules.claim) == 0);
+            assert(!Consensus::UpdateFeePot(issuance, height, pot, 0, pot.airdrop + 1));
+        }
+        const auto update{Consensus::UpdateFeePot(issuance, height, pot, locked, claimed)};
+        assert(update);
+        assert(update->payout >= 0 && update->pot.miners >= 0 && update->pot.airdrop >= 0);
+        if (height <= snapshot_height) assert(update->payout == 0);
+        // Everything that leaves the pot arrives somewhere.
+        assert(update->pot.Total() == pot.Total() + locked - claimed - update->payout);
+        circulating += reward + claimed + update->payout - locked;
+        pot = update->pot;
+        assert(circulating >= 0 && circulating + pot.Total() == issued);
+        if (height > claim_end) assert(pot.airdrop == 0);
+        if (height >= end) assert(pot.Total() == 0);
+    }
+    assert(issued == MAX_MONEY);
+}
+
+/** Any bytes as signature, key and message. AddressSanitizer checks the library. */
+FUZZ_TARGET(vigilum_mldsa_verify)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const MLDSAKey& key{Key(0)};
+    static const valtype message(32, 5);
+    static const valtype good{key.Sign(message, mldsa::TX_CONTEXT)};
+    valtype sig{good}, pub{key.PublicKey()}, msg{message}, context(std::begin(mldsa::TX_CONTEXT), std::end(mldsa::TX_CONTEXT));
+    LIMITED_WHILE(provider.remaining_bytes() > 0, 200)
+    {
+        CallOneOf(
+            provider,
+            [&] { sig[provider.ConsumeIntegralInRange<size_t>(0, sig.size() - 1)] = provider.ConsumeIntegral<uint8_t>(); },
+            [&] {
+                // The hints at the end have the strictest format.
+                sig[provider.ConsumeIntegralInRange<size_t>(sig.size() - 84, sig.size() - 1)] = provider.ConsumeIntegral<uint8_t>();
+            },
+            [&] { pub[provider.ConsumeIntegralInRange<size_t>(0, pub.size() - 1)] = provider.ConsumeIntegral<uint8_t>(); },
+            [&] { msg = ConsumeRandomLengthByteVector(provider, 300); },
+            [&] { context = ConsumeRandomLengthByteVector(provider, 300); },
+            [&] { sig = ConsumeFixedLengthByteVector(provider, sig.size()); },
+            [&] { pub = ConsumeFixedLengthByteVector(provider, pub.size()); });
+    }
+    const bool valid{mldsa::Verify(std::span{sig}.first<mldsa::SIGNATURE_SIZE>(), msg, context, std::span{pub}.first<mldsa::PUBLIC_KEY_SIZE>())};
+    const bool unchanged{sig == good && pub == key.PublicKey() && msg == message && std::ranges::equal(context, mldsa::TX_CONTEXT)};
+    assert(valid == unchanged);
+}
+
+/** Any transaction, output and script under Vigilum's rules. */
+FUZZ_TARGET(vigilum_script)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    CMutableTransaction tx;
+    tx.version = provider.ConsumeIntegral<uint32_t>();
+    tx.nLockTime = provider.ConsumeIntegral<uint32_t>();
+    const CScript script{[&] {
+        CScript result;
+        LIMITED_WHILE(provider.ConsumeBool(), 60)
+        {
+            CallOneOf(
+                provider,
+                [&] { result << static_cast<opcodetype>(provider.ConsumeIntegral<uint8_t>()); },
+                [&] { result << Key(provider.ConsumeIntegralInRange<size_t>(0, 2)).PublicKey(); },
+                [&] { result << provider.PickValueInArray({OP_CHECKSIG, OP_CHECKSIGADD, OP_CHECKSIGVERIFY, OP_CODESEPARATOR, OP_CHECKMULTISIG, OP_DUP, OP_IF, OP_ELSE, OP_ENDIF}); },
+                [&] { result << provider.ConsumeIntegralInRange<int64_t>(-1, 1000); },
+                [&] { result << ConsumeRandomLengthByteVector(provider, 100); },
+                [&] {
+                    const auto raw{ConsumeRandomLengthByteVector(provider, 100)};
+                    result.insert(result.end(), raw.begin(), raw.end());
+                });
+        }
+        return result;
+    }()};
+    const bool hashed{provider.ConsumeIntegralInRange<int>(0, 9) > 0};
+    const CScript output{hashed ? GetScriptForDestination(WitnessV0ScriptHash{script}) : ConsumeScript(provider)};
+    std::vector<CTxOut> spent;
+    LIMITED_WHILE(tx.vin.empty() || provider.ConsumeBool(), 4)
+    {
+        tx.vin.emplace_back(COutPoint{Txid{}, provider.ConsumeIntegral<uint32_t>()}, CScript{}, provider.ConsumeIntegral<uint32_t>());
+        spent.emplace_back(ConsumeMoney(provider), tx.vin.size() == 1 ? output : ConsumeScript(provider));
+        if (provider.ConsumeBool()) tx.vout.emplace_back(ConsumeMoney(provider), ConsumeScript(provider));
+    }
+    if (provider.ConsumeIntegralInRange<int>(0, 9) == 0) tx.vin[0].scriptSig = ConsumeScript(provider);
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, std::vector<CTxOut>{spent}, /*force=*/true);
+
+    // Signatures by the right keys, as a wallet makes them for this script.
+    auto& stack{tx.vin[0].scriptWitness.stack};
+    LIMITED_WHILE(provider.ConsumeBool(), 20)
+    {
+        CallOneOf(
+            provider,
+            [&] { stack.push_back(ConsumeRandomLengthByteVector(provider, 3000)); },
+            [&] { stack.emplace_back(); },
+            [&] {
+                CMutableTransaction copy{tx};
+                if (SignMLDSAInput(copy, 0, Key(provider.ConsumeIntegralInRange<size_t>(0, 2)), txdata, provider.PickValueInArray({0, 1, 2, 3, 0x81, 0x82, 0x83}))) {
+                    stack.push_back(copy.vin[0].scriptWitness.stack.at(0));
+                }
+            });
+    }
+    if (provider.ConsumeIntegralInRange<int>(0, 9) > 0) stack.emplace_back(script.begin(), script.end());
+
+    const MutableTransactionSignatureChecker checker{&tx, 0, spent[0].nValue, txdata, MissingDataBehavior::FAIL};
+    ScriptError error;
+    const bool valid{VerifyScript(tx.vin[0].scriptSig, output, &tx.vin[0].scriptWitness, FLAGS, checker, &error)};
+    assert(valid == (error == SCRIPT_ERR_OK));
+    if (valid) {
+        // Nothing but the hash of a script can ever be spent, and that script has to be shown.
+        assert(output.IsPayToWitnessScriptHash() && tx.vin[0].scriptSig.empty() && !stack.empty());
+        assert(GetScriptForDestination(WitnessV0ScriptHash{CScript{stack.back().begin(), stack.back().end()}}) == output);
+        // An output of this type can also be made.
+        CMutableTransaction pay;
+        pay.vout.emplace_back(1, output);
+        assert(Consensus::CheckOutputTypes(CTransaction{pay}));
+    }
+    // The stricter rules for relay never accept more.
+    if (VerifyScript(tx.vin[0].scriptSig, output, &tx.vin[0].scriptWitness, FLAGS | SCRIPT_VERIFY_MINIMALDATA | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_NOPS, checker)) assert(valid);
+}
+
+/** A wallet that signs always makes a valid input, and any change to what it signed breaks it. */
+FUZZ_TARGET(vigilum_sign)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const auto maybe_tx{ConsumeDeserializable<CMutableTransaction>(provider, TX_WITH_WITNESS)};
+    if (!maybe_tx || maybe_tx->vin.empty() || maybe_tx->vin.size() > 20) return;
+    CMutableTransaction tx{*maybe_tx};
+    const unsigned int input{provider.ConsumeIntegralInRange<unsigned int>(0, tx.vin.size() - 1)};
+    const MLDSAKey& key{Key(0)};
+    const CScript output{GetScriptForDestination(WitnessV0ScriptHash{GetMLDSAScript(key.PublicKey())})};
+    std::vector<CTxOut> spent;
+    for (size_t i{0}; i < tx.vin.size(); ++i) spent.emplace_back(ConsumeMoney(provider), output);
+    tx.vin[input].scriptSig.clear();
+    const int hash_type{provider.PickValueInArray({0, 1, 2, 3, 0x81, 0x82, 0x83})};
+    const auto verify{[&](const CMutableTransaction& t, const std::vector<CTxOut>& s) {
+        PrecomputedTransactionData data;
+        data.Init(t, std::vector<CTxOut>{s}, /*force=*/true);
+        return VerifyScript(t.vin[input].scriptSig, s[input].scriptPubKey, &t.vin[input].scriptWitness, FLAGS, MutableTransactionSignatureChecker{&t, input, s[input].nValue, data, MissingDataBehavior::FAIL});
+    }};
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, std::vector<CTxOut>{spent}, /*force=*/true);
+    const bool made{SignMLDSAInput(tx, input, key, txdata, hash_type)};
+    // SIGHASH_SINGLE needs an output with the same number.
+    assert(made == ((hash_type & 3) != SIGHASH_SINGLE || input < tx.vout.size()));
+    if (!made) return;
+    assert(verify(tx, spent));
+    CMutableTransaction changed{tx};
+    ++changed.nLockTime;
+    assert(!verify(changed, spent));
+    std::vector<CTxOut> other{spent};
+    other[input].nValue ^= 1;
+    assert(!verify(tx, other));
+    if ((hash_type & 3) < 2) {
+        changed = tx;
+        changed.vout.emplace_back(1, output);
+        assert(!verify(changed, spent));
+    }
+}
+
+FUZZ_TARGET(vigilum_words)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const valtype seed{ConsumeFixedLengthByteVector(provider, mldsa::SEED_SIZE)};
+    SecureString words{MLDSASeedToWords(seed)};
+    const auto back{MLDSASeedFromWords(words)};
+    assert(back && std::ranges::equal(*back, seed));
+    if (provider.ConsumeBool()) {
+        LIMITED_WHILE(provider.remaining_bytes() > 0, 20) words[provider.ConsumeIntegralInRange<size_t>(0, words.size() - 1)] = provider.ConsumeIntegral<char>();
+    } else {
+        const std::string text{provider.ConsumeRemainingBytesAsString()};
+        words.assign(text.begin(), text.end());
+    }
+    if (const auto other{MLDSASeedFromWords(words)}) {
+        // What is accepted has one meaning only.
+        assert(other->size() == mldsa::SEED_SIZE);
+        const auto again{MLDSASeedFromWords(MLDSASeedToWords(*other))};
+        assert(again && std::ranges::equal(*again, *other));
+    }
+}
+
+/** The difficulty is always within its limits, and never rises because a block came later. */
+FUZZ_TARGET(vigilum_asert)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const arith_uint256 limit{UintToArith256(uint256{"00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"})};
+    arith_uint256 reference{UintToArith256(ConsumeUInt256(provider))};
+    if (reference == 0 || reference > limit) return;
+    reference.SetCompact(reference.GetCompact());
+    if (reference == 0) return;
+    const int64_t half_life{provider.ConsumeIntegralInRange<int64_t>(600, 1'000'000)};
+    const int64_t height{provider.ConsumeIntegralInRange<int64_t>(0, 100'000'000)};
+    const int64_t time{provider.ConsumeIntegralInRange<int64_t>(-1'000'000, 10'000'000'000)};
+    const int64_t later{time + provider.ConsumeIntegralInRange<int64_t>(0, 1'000'000)};
+    const auto target{[&](int64_t t, int64_t h) {
+        bool negative, overflow;
+        arith_uint256 result;
+        result.SetCompact(CalculateASERT(reference, 60, t, h, limit, half_life), &negative, &overflow);
+        assert(!negative && !overflow && result > 0 && result <= limit);
+        return result;
+    }};
+    const arith_uint256 now{target(time, height)};
+    assert(target(later, height) >= now);
+    assert(target(time, height + 1) <= now);
+}

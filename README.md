@@ -11,13 +11,13 @@ its own genesis block. No Bitcoin balances are carried over and there is no prem
 Status
 ------
 
-Phase 4 of 6: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and a command-line wallet, on a local testnet.
+Phase 5 of 6: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and a command-line wallet, tested with many nodes, full blocks, fuzzing and attacks, on local networks only.
 
 | Part | Now | Planned |
 |---|---|---|
 | Mining | RandomX v2 on CPUs, with Vigilum's own configuration (**v2 has no known independent audit**) | simple miner, phase 6 |
 | Difficulty | ASERT, adjusted at every block, 3 hours half-life | done |
-| Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | tests with many nodes, phase 5 |
+| Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | public testnet, phase 6 |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |
 | Airdrop | Claims in years 55-59, with `claimairdrop` in the wallet | done |
@@ -25,7 +25,8 @@ Phase 4 of 6: own network, issuance, fee pot, RandomX mining, quantum-safe signa
 | Wallet | Command line: one type of address, 24 recovery words, encryption | browser extension, phase 6 |
 
 The design and all decisions are in [doc/vigilum/00-ontwerp.md](doc/vigilum/00-ontwerp.md), and the wallet guide is
-[doc/vigilum/01-wallet.md](doc/vigilum/01-wallet.md) (both in Dutch).
+[doc/vigilum/01-wallet.md](doc/vigilum/01-wallet.md). How to test and fuzz is in
+[doc/vigilum/02-testen.md](doc/vigilum/02-testen.md) (all in Dutch).
 
 | Network | Option | P2P port | RPC port | Address prefix |
 |---|---|---:|---:|---|

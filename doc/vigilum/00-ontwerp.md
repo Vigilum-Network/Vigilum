@@ -1,6 +1,6 @@
 # Vigilum (VGLM), "the Arctic chain": ontwerpdocument fase 0
 
-Versie 0.5, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 tot en met 4 zijn gebouwd; zie hoofdstuk 16.
+Versie 0.6, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 tot en met 5 zijn gebouwd; zie hoofdstuk 16.
 
 > Vigilum is niet geauditeerd. Dit document bevat geen belofte over koers of rendement. Bedragen in dollar zijn rekenvoorbeelden.
 
@@ -431,6 +431,47 @@ Beperkingen op dit moment:
 - Multisig en tijdsloten werken in de regels van de keten, maar nog niet in de wallet.
 - Er is geen "alleen kijken"-wallet, geen hardwarewallet en geen bericht ondertekenen.
 - Een transactie kan hooguit ongeveer 26 muntstukken samenvoegen (100 kB).
+
+### Fase 5: veel nodes, stresstests, fuzzing en aanvallen
+
+Hoe je alles zelf draait, staat in [de testhandleiding](02-testen.md). Alle metingen komen van de ontwikkel-pc.
+
+**Gevonden en opgelost**
+
+- **Een node was makkelijk bezig te houden.** Een aanvaller kon nepblokken sturen met telkens een andere week, zodat de node steeds een nieuwe RandomX-sleutel van 256 MB maakte. Dat kostte ongeveer 1,7 tot 1,9 seconde per bericht. Een bijgewerkte node negeert nu blokken die meer dan 5 dagen ouder zijn dan haar laatste blok, en ongevraagde blokken zonder bekende voorganger. Dat kost ongeveer 0,05 seconde. Een node die nog moet bijwerken, aanvaardt oude blokken wel.
+- De andere fouten zaten in tests die nog van Bitcoins regels uitgingen.
+
+**Volle blokken**
+
+| Meting | Uitkomst |
+|---|---:|
+| Betalingen in een vol blok (3,99 MB) | 1.030 |
+| Vol blok controleren en doorgeven, drie nodes na elkaar | 0,2 tot 0,3 s |
+| Zwaarst gevonden blok (103 MB hashwerk in precies 4 MB) | ongeveer 1 s |
+| Een betaling aannemen, met controle van de handtekening | ongeveer 4 ms |
+
+De nodes stonden op één pc. **Internetvertraging is dus niet gemeten.** Dat kan pas op het publieke testnet.
+
+**Aanvallen**
+
+- **Dubbel uitgeven:** wie de meeste rekenkracht heeft, draait een betaling met 6 of 60 bevestigingen terug. Met 61 weigeren nodes die online waren dat. Wacht bij grote bedragen dus op meer dan 60 bevestigingen (ruim een uur).
+- **Blokken achterhouden** (model): loont vanaf een derde van de rekenkracht, en vanaf een kwart als de helft van de anderen de aanvaller volgt. Dat geldt ook voor Bitcoin.
+- **Valse tijden** (model): zolang niet élke miner liegt, blijft de bloktijd 60 seconden.
+- **Plots 10 keer extra rekenkracht die na 12 uur weer weggaat** (model): 1.346 blokken in plaats van 720. Daarna duurde het langste wachten 43 minuten en was de keten na ongeveer 13 uur weer bijna normaal.
+- **Kapotte kopieën van een goed blok** houden het goede blok niet tegen.
+- **Nepbetalingen** kosten een node 1 tot 1,5 ms per stuk van 3,9 kB. Ze blijven niet in de wachtrij.
+
+**Netwerk van 16 nodes:** na ongeveer 10 splitsingen, 10 netwerkbreuken, 10 crashes en 100 betalingen per run waren alle nodes het daarna eens over elke munt. De wallets samen hadden precies alle munten in omloop.
+
+**Fuzzing:** 242 testen kregen samen ruim 14 miljoen willekeurige invoeren, met controle op geheugenfouten. In de node zelf is geen fout gevonden.
+
+- Zes testen zijn nieuw en gaan over de eigen regels van Vigilum. Ze liepen elk 7 minuten, net als een deel van de netwerktesten. De meeste andere liepen maar 8 seconden.
+- Drie bugs die we met opzet inbouwden, werden na 1, 2 en 31 seconden gevonden. De methode werkt dus.
+- Vier geërfde testen verwachtten Bitcoins regels en zijn aangepast. Twee andere (`connect_block` en `utxo_total_supply`) maken Bitcoin-adressen aan en draaien daarom alleen met Bitcoins regels.
+- De test voor de commando's (`rpc`) kwam nauwelijks voorbij het begin en zegt dus weinig.
+- Dit is een korte ronde. Grote projecten laten fuzzing maandenlang lopen.
+
+Niet getest: nodes op verschillende computers en in verschillende landen, maandenlang draaien, en aanvallen op het vinden van andere nodes (eclipse-aanvallen) bij een klein netwerk. Er is ook geen onafhankelijke audit.
 
 ## Bronnen
 

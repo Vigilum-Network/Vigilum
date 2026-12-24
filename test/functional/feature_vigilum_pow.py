@@ -108,7 +108,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.log.info("Headers from the far future are ignored without calculating")
         peer = node.add_p2p_connection(P2PInterface())
         bad.nTime = self.now + 30 * 24 * HOUR
-        with node.assert_debug_log(["ignoring headers from the far future"], unexpected_msgs=["invalid proof of work"]):
+        with node.assert_debug_log(["ignoring headers from the far future or past"], unexpected_msgs=["invalid proof of work"]):
             peer.send_and_ping(msg_headers([bad]))
         node.disconnect_p2ps()
         assert_equal(node.submitblock(template["hex"]), None)

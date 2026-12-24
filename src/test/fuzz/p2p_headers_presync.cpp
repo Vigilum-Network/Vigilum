@@ -151,6 +151,8 @@ void initialize()
     static auto setup{
         MakeNoLogFileContext<HeadersSyncSetup>(ChainType::MAIN,
                                                {
+                                                   // Vigilum's main network has no minimum yet.
+                                                   .extra_args = {"-minimumchainwork=0000000000000000000000000000000000000010000000000000000000000000"},
                                                    .setup_validation_interface = false,
                                                }),
     };

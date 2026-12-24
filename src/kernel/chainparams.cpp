@@ -589,11 +589,10 @@ public:
             },
             {
                 // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
-                // TODO phase 5 (fuzzing): these are still Bitcoin's regtest values.
                 .height = 200,
                 .hash_serialized = AssumeutxoHash{uint256{"17dcc016d188d16068907cdeb38b75691a118d43053b8cd6a25969419381d13a"}},
                 .m_chain_tx_count = 201,
-                .blockhash = uint256{"385901ccbd69dff6bbd00065d01fb8a9e464dede7cfe0372443884f9b1dcf6b9"},
+                .blockhash = uint256{"675c321e2b7f39c0e208fa1f49541dd60e999e97bdbd9b0e2a8ad386ba88eae8"},
             },
             {
                 // For use by test/functional/feature_assumeutxo.py and test/functional/tool_bitcoin_chainstate.py

@@ -38,6 +38,7 @@
 #include <node/txorphanage.h>
 #include <node/txreconciliation.h>
 #include <node/warnings.h>
+#include <pow_randomx.h>
 #include <policy/feerate.h>
 #include <policy/fees/block_policy_estimator.h>
 #include <policy/packages.h>
@@ -735,6 +736,9 @@ private:
     /** Various helpers for headers processing, invoked by ProcessHeadersMessage() */
     /** Return true if headers are continuous and have valid proof-of-work (DoS points assigned on failure) */
     bool CheckHeadersPoW(const std::vector<CBlockHeader>& headers, Peer& peer);
+    /** Whether to spend time on the proof of work of an unknown header. Preparing a RandomX key takes about a
+     *  second and 256 MB, so junk that names another key each time could keep a node busy. */
+    bool IsWorthRandomX(std::span<const CBlockHeader> headers) EXCLUSIVE_LOCKS_REQUIRED(!cs_main);
     /** Calculate an anti-DoS work threshold for headers chains */
     arith_uint256 GetAntiDoSWorkThreshold();
     /** Deal with state tracking and headers sync for peers that send
@@ -2861,6 +2865,23 @@ void PeerManagerImpl::SendBlockTransactions(CNode& pfrom, Peer& peer, const CBlo
     MakeAndPushMessage(pfrom, NetMsgType::BLOCKTXN, resp);
 }
 
+bool PeerManagerImpl::IsWorthRandomX(std::span<const CBlockHeader> headers)
+{
+    if (!m_chainparams.GetConsensus().pow_randomx) return true;
+    // Keys that are not in use yet.
+    const auto latest{NodeClock::now() + 24h};
+    // Keys that are no longer in use. A node that is up to date never goes back that far, because of the limit on
+    // reorganizations. A node that is still catching up does need old keys.
+    int64_t earliest{0};
+    if (!m_chainman.IsInitialBlockDownload()) {
+        // Less than a week in total, so that these times never need more than the two keys that are kept in memory.
+        constexpr int64_t MAX_AGE{5 * 24 * 60 * 60};
+        static_assert(MAX_AGE + 24 * 60 * 60 < RANDOMX_KEY_SECONDS);
+        earliest = WITH_LOCK(cs_main, return m_chainman.ActiveChain().Tip()->GetBlockTime()) - MAX_AGE;
+    }
+    return std::ranges::all_of(headers, [&](const CBlockHeader& header) { return header.Time() <= latest && header.GetBlockTime() >= earliest; });
+}
+
 bool PeerManagerImpl::CheckHeadersPoW(const std::vector<CBlockHeader>& headers, Peer& peer)
 {
     if (m_chainparams.GetConsensus().pow_randomx) {
@@ -2869,9 +2890,8 @@ bool PeerManagerImpl::CheckHeadersPoW(const std::vector<CBlockHeader>& headers, 
             Misbehaving(peer, "non-continuous headers sequence");
             return false;
         }
-        // Preparing a RandomX key is even slower. Do not do that for keys that are not in use yet.
-        if (std::ranges::any_of(headers, [now = NodeClock::now()](const auto& header) { return header.Time() > now + 24h; })) {
-            LogDebug(BCLog::NET, "ignoring headers from the far future, peer=%d", peer.m_id);
+        if (!IsWorthRandomX(headers)) {
+            LogDebug(BCLog::NET, "ignoring headers from the far future or past, peer=%d", peer.m_id);
             return false;
         }
     }
@@ -4842,6 +4862,11 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
         }
         }
 
+        if (received_new_header && !IsWorthRandomX(std::span{&cmpctblock.header, 1})) {
+            LogDebug(BCLog::NET, "ignoring compact block from the far future or past, peer=%d", pfrom.GetId());
+            return;
+        }
+
         const CBlockIndex *pindex = nullptr;
         BlockValidationState state;
         if (!m_chainman.ProcessNewBlockHeaders({{cmpctblock.header}}, /*min_pow_checked=*/true, state, &pindex)) {
@@ -5141,6 +5166,14 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
 
         bool forceProcessing = false;
         const uint256 hash(pblock->GetHash());
+        if (m_chainparams.GetConsensus().pow_randomx) {
+            // Do not calculate anything for a block that we did not ask for and cannot place.
+            const bool known{WITH_LOCK(cs_main, return IsBlockRequested(hash) || m_chainman.m_blockman.LookupBlockIndex(hash))};
+            if (!known && (!prev_block || !IsWorthRandomX(std::span{static_cast<const CBlockHeader*>(pblock.get()), 1}))) {
+                LogDebug(BCLog::NET, "ignoring block without a known parent, or from the far future or past, peer=%d", pfrom.GetId());
+                return;
+            }
+        }
         bool min_pow_checked = false;
         {
             LOCK(cs_main);

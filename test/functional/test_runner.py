@@ -85,6 +85,9 @@ TEST_EXIT_SKIPPED = 77
 TEST_FRAMEWORK_UNIT_TESTS = 'feature_framework_unit_tests.py'
 
 EXTENDED_SCRIPTS = [
+    'feature_vigilum_double_spend.py',
+    'feature_vigilum_many_nodes.py',
+    'feature_vigilum_stress.py',
     # These tests are not run by default.
     # Longest test should go first, to favor running tests in parallel
     'feature_pruning.py',
@@ -115,9 +118,11 @@ BASE_SCRIPTS = [
     'p2p_segwit.py',
     'feature_maxuploadtarget.py',
     'feature_assumeutxo.py',
+    'feature_vigilum_attacks.py',
     'feature_vigilum_economy.py',
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',
+    'feature_vigilum_randomx_dos.py',
     'wallet_vigilum.py',
     'mempool_updatefromblock.py',
     'mempool_persist.py',

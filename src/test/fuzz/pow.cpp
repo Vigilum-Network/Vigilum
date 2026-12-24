@@ -87,10 +87,17 @@ FUZZ_TARGET(pow, .init = initialize_pow)
 }
 
 
+// PermittedDifficultyTransition() is only used without ASERT. The fuzz test vigilum_asert covers ASERT.
 FUZZ_TARGET(pow_transition, .init = initialize_pow)
 {
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
-    const Consensus::Params& consensus_params{Params().GetConsensus()};
+    const Consensus::Params consensus_params{[] {
+        auto params{Params().GetConsensus()};
+        params.asert_half_life = 0;
+        // The formula overflows with an easier limit.
+        params.powLimit = uint256{"00000000ffff0000000000000000000000000000000000000000000000000000"};
+        return params;
+    }()};
     std::vector<std::unique_ptr<CBlockIndex>> blocks;
 
     const uint32_t old_time{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};

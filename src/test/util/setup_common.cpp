@@ -164,6 +164,11 @@ BasicTestingSetup::BasicTestingSetup(const ChainType chainType, TestOpts opts)
     m_node.shutdown_signal = &m_interrupt;
     m_node.shutdown_request = [this]{ return m_interrupt(); };
     m_node.args = &gArgs;
+    if (chainType == ChainType::REGTEST && std::getenv("TEST_VIGILUM_RULES")) {
+        // Lets the inherited fuzz tests run with Vigilum's rules.
+        opts.mldsa = true;
+        opts.extra_args.push_back("-testmldsa");
+    }
     std::vector<const char*> arguments = Cat(
         {
             "dummy",
@@ -324,6 +329,7 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, TestOpts opts)
             .worker_threads_num = EnableFuzzDeterminism() ? 0 : 2,
             .prevoutfetch_threads_num = EnableFuzzDeterminism() ? 0 : 2,
         };
+        if (const auto work{m_node.args->GetArg("-minimumchainwork")}) chainman_opts.minimum_chain_work = UintToArith256(Assert(uint256::FromUserHex(*work)).value());
         if (opts.min_validation_cache) {
             chainman_opts.script_execution_cache_bytes = 0;
             chainman_opts.signature_cache_bytes = 0;

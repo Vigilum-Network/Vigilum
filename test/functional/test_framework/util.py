@@ -479,7 +479,7 @@ def util_xor(data, key, *, offset):
 ############################################
 
 # The maximum number of nodes a single test can spawn
-MAX_NODES = 12
+MAX_NODES = 16
 # Don't assign p2p, rpc or tor ports lower than this
 PORT_MIN = int(os.getenv('TEST_RUNNER_PORT_MIN', default=11000))
 # The number of ports to "reserve" for p2p, rpc and tor, each

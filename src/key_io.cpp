@@ -82,7 +82,7 @@ public:
     std::string operator()(const PubKeyDestination& pk) const { return {}; }
 };
 
-CTxDestination DecodeDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
+static CTxDestination DecodeAnyDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
 {
     std::vector<unsigned char> data;
     uint160 hash;
@@ -210,6 +210,17 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
     return CNoDestination();
 }
 } // namespace
+
+CTxDestination DecodeDestination(const std::string& str, const CChainParams& params, std::string& error_str, std::vector<int>* error_locations)
+{
+    CTxDestination dest{DecodeAnyDestination(str, params, error_str, error_locations)};
+    // Coins could never be spent from Bitcoin's other types of address.
+    if (params.GetConsensus().mldsa && IsValidDestination(dest) && !std::holds_alternative<WitnessV0ScriptHash>(dest)) {
+        error_str = "Not a Vigilum address: this type of address is not quantum-safe";
+        return CNoDestination();
+    }
+    return dest;
+}
 
 CKey DecodeSecret(const std::string& str)
 {

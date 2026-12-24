@@ -589,6 +589,11 @@ public:
     {
         return GetBlockFilterIndex(filter_type) != nullptr;
     }
+    Consensus::FeeRules nextBlockFeeRules() override
+    {
+        LOCK(::cs_main);
+        return chainman().ActiveChainstate().NextBlockFeeRules();
+    }
     std::optional<bool> blockFilterMatchesAny(BlockFilterType filter_type, const uint256& block_hash, const GCSFilter::ElementSet& filter_set) override
     {
         const BlockFilterIndex* block_filter_index{GetBlockFilterIndex(filter_type)};

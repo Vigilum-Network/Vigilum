@@ -17,6 +17,7 @@
 #include <common/settings.h>
 #include <common/signmessage.h>
 #include <common/system.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
@@ -68,6 +69,7 @@
 #include <wallet/db.h>
 #include <wallet/external_signer_scriptpubkeyman.h>
 #include <wallet/scriptpubkeyman.h>
+#include <wallet/mldsa_spkm.h>
 #include <wallet/transaction.h>
 #include <wallet/types.h>
 #include <wallet/walletdb.h>
@@ -558,7 +560,7 @@ void CWallet::UpgradeDescriptorCache()
 
     for (ScriptPubKeyMan* spkm : GetAllScriptPubKeyMans()) {
         DescriptorScriptPubKeyMan* desc_spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spkm);
-        desc_spkm->UpgradeDescriptorCache();
+        if (desc_spkm) desc_spkm->UpgradeDescriptorCache();
     }
     SetWalletFlag(WALLET_FLAG_LAST_HARDENED_XPUB_CACHED);
 }
@@ -1910,7 +1912,8 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     ScanResult result;
 
     std::unique_ptr<FastWalletRescanFilter> fast_rescan_filter;
-    if (chain().hasBlockFilterIndex(BlockFilterType::BASIC)) fast_rescan_filter = std::make_unique<FastWalletRescanFilter>(*this);
+    // Only for descriptors: a Vigilum wallet always checks the blocks themselves.
+    if (!Consensus::g_mldsa_rules && chain().hasBlockFilterIndex(BlockFilterType::BASIC)) fast_rescan_filter = std::make_unique<FastWalletRescanFilter>(*this);
 
     WalletLogPrintf("Rescan started from block %s... (%s)\n", start_block.ToString(),
                     fast_rescan_filter ? "fast variant using block filters" : "slow variant inspecting all blocks");
@@ -2296,6 +2299,7 @@ SigningResult CWallet::SignMessage(const std::string& message, const PKHash& pkh
 
 OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& change_type, const std::vector<CRecipient>& vecSend) const
 {
+    if (Consensus::g_mldsa_rules) return OutputType::BECH32;
     // If -changetype is specified, always use that change type.
     if (change_type) {
         return *change_type;
@@ -3634,6 +3638,29 @@ void CWallet::LoadDescriptorScriptPubKeyMan(uint256 id, WalletDescriptor& desc, 
     AddScriptPubKeyMan(id, std::move(spk_manager));
 }
 
+void CWallet::LoadMLDSAScriptPubKeyMan(const uint256& id, const MLDSAKeychain& keychain, const std::vector<uint256>& script_hashes)
+{
+    AddScriptPubKeyMan(id, MLDSAScriptPubKeyMan::Load(*this, id, keychain, script_hashes, m_keypool_size));
+}
+
+void CWallet::SetupMLDSAScriptPubKeyMans(WalletBatch& batch, std::span<const unsigned char> seed, int64_t creation_time)
+{
+    AssertLockHeld(cs_wallet);
+    for (bool change : {false, true}) {
+        auto spkm{MLDSAScriptPubKeyMan::Create(*this, batch, seed, change, creation_time, m_keypool_size)};
+        const uint256 id{spkm->GetID()};
+        AddScriptPubKeyMan(id, std::move(spkm));
+        AddActiveScriptPubKeyManWithDb(batch, id, OutputType::BECH32, change);
+    }
+}
+
+std::optional<MLDSASeed> CWallet::GetMLDSASeed() const
+{
+    AssertLockHeld(cs_wallet);
+    const auto* spkm{dynamic_cast<const MLDSAScriptPubKeyMan*>(GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false))};
+    return spkm ? spkm->GetSeed() : std::nullopt;
+}
+
 DescriptorScriptPubKeyMan& CWallet::SetupDescriptorScriptPubKeyMan(WalletBatch& batch, const CExtKey& master_key, const OutputType& output_type, bool internal)
 {
     AssertLockHeld(cs_wallet);
@@ -3662,6 +3689,12 @@ void CWallet::SetupOwnDescriptorScriptPubKeyMans(WalletBatch& batch)
 {
     AssertLockHeld(cs_wallet);
     assert(!IsWalletFlagSet(WALLET_FLAG_EXTERNAL_SIGNER));
+    if (Consensus::g_mldsa_rules) {
+        MLDSASeed seed(mldsa::SEED_SIZE);
+        GetStrongRandBytes(seed);
+        SetupMLDSAScriptPubKeyMans(batch, seed, GetTime());
+        return;
+    }
     // Make a seed
     CKey seed_key = GenerateRandomKey();
     CPubKey seed = seed_key.GetPubKey();
@@ -3727,6 +3760,8 @@ void CWallet::SetupDescriptorScriptPubKeyMans()
 void CWallet::SetupWalletGeneration()
 {
     AssertLockHeld(cs_wallet);
+    // Encrypting a Vigilum wallet keeps its keys, so that the recovery words stay valid.
+    if (Consensus::g_mldsa_rules && !m_spk_managers.empty()) return;
     // Skip setup for non-external-signer wallets that are either blank
     // or have private keys disabled (not having private keys implies blank).
     if (!IsWalletFlagSet(WALLET_FLAG_EXTERNAL_SIGNER) &&
@@ -3807,6 +3842,8 @@ std::optional<bool> CWallet::IsInternalScriptPubKeyMan(ScriptPubKeyMan* spk_man)
     if (!GetActiveScriptPubKeyMans().contains(spk_man)) {
         return std::nullopt;
     }
+
+    if (const auto mldsa_spk_man{dynamic_cast<MLDSAScriptPubKeyMan*>(spk_man)}) return mldsa_spk_man->IsChange();
 
     const auto desc_spk_man = dynamic_cast<DescriptorScriptPubKeyMan*>(spk_man);
     if (!desc_spk_man) {

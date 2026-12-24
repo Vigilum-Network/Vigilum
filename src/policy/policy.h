@@ -8,6 +8,7 @@
 
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/validation.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -131,6 +132,12 @@ inline constexpr script_verify_flags STANDARD_SCRIPT_VERIFY_FLAGS{MANDATORY_SCRI
                                                              SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE};
 
 /** For convenience, standard but not mandatory verify flags. */
+/** The flags above, plus Vigilum's rules on Vigilum's networks. */
+inline script_verify_flags StandardScriptVerifyFlags()
+{
+    return Consensus::g_mldsa_rules ? STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_MLDSA : STANDARD_SCRIPT_VERIFY_FLAGS;
+}
+
 inline constexpr script_verify_flags STANDARD_NOT_MANDATORY_VERIFY_FLAGS{STANDARD_SCRIPT_VERIFY_FLAGS & ~MANDATORY_SCRIPT_VERIFY_FLAGS};
 
 /** Used as the flags parameter to sequence and nLocktime checks in non-consensus code. */

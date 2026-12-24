@@ -150,6 +150,9 @@ struct Params {
         max_reorg_depth = 60;
         nPowTargetSpacing = 60;
     }
+    /** Vigilum's rules for transactions: only ML-DSA-44 signatures, one type of output, no signature discount.
+     *  If false, Bitcoin's rules apply (regtest only, for the inherited tests). */
+    bool mldsa{false};
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
     std::chrono::seconds PowTargetSpacing() const

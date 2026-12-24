@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/mldsa_rules.h>
 #include <common/messages.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -15,6 +16,7 @@
 #include <util/rbf.h>
 #include <util/translation.h>
 #include <util/vector.h>
+#include <wallet/airdrop.h>
 #include <wallet/coincontrol.h>
 #include <wallet/feebumper.h>
 #include <wallet/fees.h>
@@ -1487,6 +1489,9 @@ RPCMethod sendall()
                     total_input_value += tx->GetTx()->vout[input.prevout.n].nValue;
                 }
             } else {
+                if (Consensus::g_mldsa_rules && !ListClaimableCoins(*pwallet).empty()) {
+                    throw JSONRPCError(RPC_WALLET_ERROR, "The airdrop of some coins has not been claimed yet. Use claimairdrop first, or choose the inputs yourself to give up their airdrop.");
+                }
                 CoinFilterParams coins_params;
                 coins_params.min_amount = 0;
                 for (const COutput& output : AvailableCoins(*pwallet, &coin_control, fee_rate, coins_params).All()) {

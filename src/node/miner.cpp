@@ -5,6 +5,7 @@
 
 #include <node/miner.h>
 
+#include <addresstype.h>
 #include <chain.h>
 #include <chainparams.h>
 #include <common/args.h>
@@ -186,6 +187,10 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     // Add an output that spends the full coinbase reward.
     coinbaseTx.vout.resize(1);
     coinbaseTx.vout[0].scriptPubKey = m_options.coinbase_output_script;
+    if (chainparams.GetConsensus().mldsa && m_options.coinbase_output_script == BlockCreateOptions{}.coinbase_output_script) {
+        // getblocktemplate leaves the choice of an address to the miner. Its placeholder has to be a valid type of output.
+        coinbaseTx.vout[0].scriptPubKey = GetScriptForDestination(WitnessV0ScriptHash{m_options.coinbase_output_script});
+    }
     // Block subsidy + fees
     // Bonuses of claims do not matter here: they only lower the airdrop part of the pot.
     const auto pot_update{Consensus::UpdateFeePot(chainparams.GetConsensus().issuance, nHeight, pindexPrev->m_fee_pot, /*locked_fees=*/0, /*claimed=*/0)};

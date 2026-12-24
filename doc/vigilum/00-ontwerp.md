@@ -1,6 +1,6 @@
 # Vigilum (VGLM), "the Arctic chain": ontwerpdocument fase 0
 
-Versie 0.4, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1, 2 en 3 zijn gebouwd; zie hoofdstuk 16.
+Versie 0.5, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 tot en met 4 zijn gebouwd; zie hoofdstuk 16.
 
 > Vigilum is niet geauditeerd. Dit document bevat geen belofte over koers of rendement. Bedragen in dollar zijn rekenvoorbeelden.
 
@@ -172,7 +172,7 @@ Het advies aan gebruikers wordt: hou je VGLM op het moment van de momentopname i
 | Schema | 1 invoer, 2 uitvoer | 2 invoer, 2 uitvoer | Status |
 |---|---:|---:|---|
 | ECDSA (klassiek) | 252 bytes | 406 bytes | Niet quantumveilig |
-| **ML-DSA-44** | **3.879** | **7.660** | Definitieve norm (FIPS 204) |
+| **ML-DSA-44** (gemeten) | **3.882** | **7.666** | Definitieve norm (FIPS 204) |
 | FN-DSA-512 (Falcon) | 1.710 | 3.322 | FIPS 206, **nog niet definitief** |
 | SLH-DSA-128s | 8.035 | 15.972 | Definitief, maar nog groter |
 
@@ -371,8 +371,6 @@ De regels staan samen in één klein bestand: `src/consensus/issuance.cpp`.
 
 Beperkingen op dit moment:
 
-- **De minimumkost telt nog in "virtuele" bytes**, met Bitcoins korting op handtekeningen. Die korting verdwijnt in fase 4. Dan telt elke byte even zwaar.
-- **De knop "Claim airdrop" bestaat nog niet.** De regels werken en zijn getest, maar het wallet-commando komt in fase 4.
 - **Snel starten met een momentopname (assumeutxo) is uitgeschakeld**, omdat de stand van de pot daar niet in zit.
 - **Wie zelf munten naar een onuitgeefbaar script stuurt, is ze kwijt.** Dat kan op elke chain. De teller blijft ze als "in omloop" tellen.
 
@@ -407,6 +405,32 @@ Beperkingen op dit moment:
 - Nieuwe munten zijn pas na 240 blokken te besteden.
 - Een bijgewerkte node draait nooit automatisch meer dan 60 blokken terug. Ze toont dan een waarschuwing en de beheerder kiest zelf. Tijdens de eerste synchronisatie geldt deze grens niet.
 - **Risico van die grens**: valt het netwerk langer dan een uur in twee stukken uiteen, dan kunnen beide helften bij hun eigen keten blijven tot mensen ingrijpen.
+
+### Fase 4: handtekeningen, adressen en wallet
+
+**Handtekeningen** (`src/mldsa.cpp`, `src/mldsakey.cpp`, `src/script/interpreter.cpp`)
+
+- Alle handtekeningen zijn ML-DSA-44 (FIPS 204), met mldsa-native 2.1.0. De bibliotheek is ongewijzigd overgenomen; alleen het gedeelte in gewone C wordt gebruikt.
+- **Er is geen onafhankelijke audit van mldsa-native gevonden.** Er zijn wel wiskundige bewijzen voor delen van de code, en AWS gebruikt haar. Onze versie geeft op 70 testgevallen van NIST exact de voorgeschreven uitkomst.
+- Er is één soort uitvoer: de SHA-256-hash van een script. Alle oude types zijn ongeldig, in betalingen én in blokken. Daarnaast mag een uitvoer zonder waarde data bevatten.
+- Een handtekening dekt ook de bedragen van alle invoer. Een server kan dus niet liegen over de kost.
+- De korting op handtekeningen is weg: 1 byte is 1 byte. Een gewone betaling is 3.882 bytes en kost minstens 0,0003882 VGLM.
+- De oude ECDSA- en Schnorr-code staat nog in het programma. Bitcoins eigen tests gebruiken ze, en de versleuteling tussen nodes gebruikt dezelfde bibliotheek (secp256k1). Op de Vigilum-netwerken kan geen enkele munt ermee uitgegeven worden. Alleen op regtest, het testnetwerk op één computer voor ontwikkelaars, staan de Bitcoin-regels standaard aan.
+- Een ander schema, zoals FN-DSA, toevoegen kan later alleen met een upgrade van alle nodes.
+
+**Wallet** (`src/wallet/mldsa_spkm.cpp`): zie [de handleiding](01-wallet.md).
+
+- Elk adres heeft een eigen sleutel. Alle sleutels volgen uit één geheim van 256 bits, dat je als 24 woorden bewaart (woordenlijst en controlegetal van BIP39).
+- Die 24 woorden geven **geen** Vigilum-adressen in andere wallets, want de afleiding is anders. Omgekeerd ook niet.
+- De wallet maakt 1.000 adressen vooruit. Daardoor herkent ook een vergrendelde wallet haar munten.
+- De airdrop claimen gebeurt met `claimairdrop`. Elke munt krijgt een eigen transactie naar een nieuw adres.
+- Zolang de airdrop loopt, gebruikt de wallet geen munten waarvan de bonus nog niet geclaimd is. Dan verlies je hem niet per ongeluk.
+
+Beperkingen op dit moment:
+
+- Multisig en tijdsloten werken in de regels van de keten, maar nog niet in de wallet.
+- Er is geen "alleen kijken"-wallet, geen hardwarewallet en geen bericht ondertekenen.
+- Een transactie kan hooguit ongeveer 26 muntstukken samenvoegen (100 kB).
 
 ## Bronnen
 

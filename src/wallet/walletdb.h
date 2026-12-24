@@ -24,6 +24,7 @@ class uint256;
 struct CBlockLocator;
 
 namespace wallet {
+struct MLDSAKeychain;
 class CMasterKey;
 class CWallet;
 class CWalletTx;
@@ -252,6 +253,8 @@ public:
 
     bool WriteOrderPosNext(int64_t nOrderPosNext);
 
+    bool WriteMLDSAKeychain(const uint256& id, const MLDSAKeychain& keychain);
+    bool WriteMLDSAScript(const uint256& id, uint32_t index, const uint256& script_hash);
     bool WriteDescriptorKey(const uint256& desc_id, const CPubKey& pubkey, const CPrivKey& privkey);
     bool WriteCryptedDescriptorKey(const uint256& desc_id, const CPubKey& pubkey, const std::vector<unsigned char>& secret);
     bool WriteDescriptor(const uint256& desc_id, const WalletDescriptor& descriptor);

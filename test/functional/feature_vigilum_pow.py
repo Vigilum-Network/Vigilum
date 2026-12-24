@@ -53,7 +53,8 @@ class VigilumPowTest(BitcoinTestFramework):
         self.log.info("Blocks far ahead of schedule become harder")
         self.generate(n0, 1)
         first = self.now
-        self.generate(n0, 288)
+        for _ in range(8):
+            self.generate(n0, 36)
         assert 2.5 < self.difficulty(n0) < 3.5
         assert_equal(n0.getblockheader(n0.getblockhash(1))["difficulty"], self.floor)
 
@@ -126,7 +127,8 @@ class VigilumPowTest(BitcoinTestFramework):
         self.set_time(self.now + 240 * 60)
         self.connect_nodes(0, 1)
         self.connect_nodes(1, 2)
-        self.generate(node, 238)
+        for _ in range(7):
+            self.generate(node, 34)
         assert_equal(node.testmempoolaccept([tx])[0]["reject-reason"], "bad-txns-premature-spend-of-coinbase")
         self.generate(node, 1)
         assert_equal(node.testmempoolaccept([tx])[0]["allowed"], True)

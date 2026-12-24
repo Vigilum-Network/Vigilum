@@ -19,6 +19,7 @@ include(../cmake/crc32c.cmake)
 include(../cmake/leveldb.cmake)
 include(../cmake/minisketch.cmake)
 include(../cmake/randomx.cmake)
+include(../cmake/mldsa.cmake)
 add_subdirectory(univalue)
 if (ENABLE_IPC AND NOT WITH_EXTERNAL_LIBMULTIPROCESS)
   include(../cmake/libmultiprocess.cmake)
@@ -72,6 +73,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   consensus/merkle.cpp
   consensus/tx_check.cpp
   hash.cpp
+  mldsa.cpp
   primitives/block.cpp
   primitives/transaction.cpp
   pubkey.cpp
@@ -79,6 +81,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   script/script.cpp
   script/script_error.cpp
   uint256.cpp
+  $<TARGET_OBJECTS:mldsa_native>
 )
 target_link_libraries(bitcoin_consensus
   PRIVATE
@@ -124,6 +127,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   kernel/chainparams.cpp
   key.cpp
   key_io.cpp
+  mldsakey.cpp
   merkleblock.cpp
   musig.cpp
   net_permissions.cpp

@@ -11,7 +11,7 @@ its own genesis block. No Bitcoin balances are carried over and there is no prem
 Status
 ------
 
-Phase 3 of 6: own network, issuance, fee pot and RandomX mining on a local testnet.
+Phase 4 of 6: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and a command-line wallet, on a local testnet.
 
 | Part | Now | Planned |
 |---|---|---|
@@ -20,16 +20,18 @@ Phase 3 of 6: own network, issuance, fee pot and RandomX mining on a local testn
 | Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | tests with many nodes, phase 5 |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |
-| Airdrop | Consensus rules for claims in years 55-59 | wallet command, phase 4 |
-| Signatures | ECDSA/Schnorr (inherited, **not quantum-safe**) | ML-DSA-44 only, phase 4 |
+| Airdrop | Claims in years 55-59, with `claimairdrop` in the wallet | done |
+| Signatures | ML-DSA-44 only, from block 0, with mldsa-native 2.1.0 (**no known independent audit**). ECDSA and Schnorr are invalid | done |
+| Wallet | Command line: one type of address, 24 recovery words, encryption | browser extension, phase 6 |
 
-The design and all decisions are in [doc/vigilum/00-ontwerp.md](doc/vigilum/00-ontwerp.md) (Dutch).
+The design and all decisions are in [doc/vigilum/00-ontwerp.md](doc/vigilum/00-ontwerp.md), and the wallet guide is
+[doc/vigilum/01-wallet.md](doc/vigilum/01-wallet.md) (both in Dutch).
 
 | Network | Option | P2P port | RPC port | Address prefix |
 |---|---|---:|---:|---|
 | Mainnet (blocked) | none | 5454 | 5453 | `vglm1` |
 | Testnet | `-testnet4` | 15454 | 15453 | `tvglm1` |
-| Regtest (developers) | `-regtest` | 25454 | 25453 | `bcrt1` until phase 4 |
+| Regtest (developers) | `-regtest` | 25454 | 25453 | `bcrt1` |
 
 Build and try it (Ubuntu 24.04)
 -------------------------------
@@ -47,10 +49,12 @@ rules are in [src/consensus/issuance.h](src/consensus/issuance.h).
 
 On regtest, Bitcoin's reward schedule is the default, because the inherited tests need it. Add
 `-testblocksperyear=10` to use Vigilum's rules with very short years. In the same way,
-`-testrandomx` turns on RandomX, ASERT and the protection against attacks.
+`-testrandomx` turns on RandomX, ASERT and the protection against attacks, and `-testmldsa` turns
+on ML-DSA-44 signatures and turns off everything from Bitcoin that is not quantum-safe.
 
 A node needs 256 to 512 MB of memory for RandomX, on top of what Bitcoin Core uses. See
-[src/randomx/README-VIGILUM.md](src/randomx/README-VIGILUM.md) for the exact version.
+[src/randomx/README-VIGILUM.md](src/randomx/README-VIGILUM.md) for the exact version. The signature
+library is described in [src/mldsa-native/README-VIGILUM.md](src/mldsa-native/README-VIGILUM.md).
 
 Tests
 -----

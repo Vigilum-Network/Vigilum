@@ -141,14 +141,11 @@ INVALID_DATA = [
         [],
     ),
 ]
-VALID_DATA = [
+# Correct in Bitcoin, but these types of address do not exist in Vigilum.
+OLD_TYPES = [
     (
         "TVGLM1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7K5F02AG",
         "0014751e76e8199196d454941c45d1b3a323f1433bd6",
-    ),
-    (
-        "tvglm1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qjjjgdq",
-        "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
     ),
     (
         "tvglm1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7k60l6ld",
@@ -163,10 +160,6 @@ VALID_DATA = [
         "5210751e76e8199196d454941c45d1b3a323",
     ),
     (
-        "tvglm1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvses7y6xv6",
-        "0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
-    ),
-    (
         "tvglm1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvses5n605x",
         "5120000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
     ),
@@ -177,6 +170,16 @@ VALID_DATA = [
     (
         "tvglm1pfees6xddh7",
         "51024e73",
+    ),
+]
+VALID_DATA = [
+    (
+        "tvglm1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qjjjgdq",
+        "00201863143c14c5166804bd19203356da136c985678cd4d27a1b8c6329604903262",
+    ),
+    (
+        "tvglm1qqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvses7y6xv6",
+        "0020000000c4a5cad46221b2a187905e5266362b99d5e91c6ce24d165dab93e86433",
     ),
 ]
 
@@ -204,6 +207,8 @@ class ValidateAddressTest(BitcoinTestFramework):
     def test_validateaddress(self):
         for (addr, error, locs) in INVALID_DATA:
             self.check_invalid(addr, error, locs)
+        for (addr, _) in OLD_TYPES:
+            self.check_invalid(addr, "Not a Vigilum address: this type of address is not quantum-safe", [])
         for (addr, spk) in VALID_DATA:
             self.check_valid(addr, spk)
 

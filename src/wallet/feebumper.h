@@ -93,6 +93,8 @@ public:
         case SigVersion::TAPROOT:
         case SigVersion::TAPSCRIPT:
             assert(false);
+        case SigVersion::MLDSA:
+            break; // always has its maximum size
         }
     }
 

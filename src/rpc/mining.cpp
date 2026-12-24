@@ -15,6 +15,7 @@
 #include <chainparamsbase.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
@@ -1049,7 +1050,7 @@ static RPCMethod getblocktemplate()
     result.pushKV("sigoplimit", nSigOpLimit);
     result.pushKV("sizelimit", nSizeLimit);
     if (!fPreSegWit) {
-        result.pushKV("weightlimit", MAX_BLOCK_WEIGHT);
+        result.pushKV("weightlimit", Consensus::MaxBlockWeight());
     }
     result.pushKV("curtime", block.GetBlockTime());
     result.pushKV("bits", strprintf("%08x", block.nBits));

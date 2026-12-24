@@ -141,6 +141,7 @@ add_executable(test_bitcoin
   validation_tests.cpp
   validationinterface_tests.cpp
   versionbits_tests.cpp
+  vigilum_mldsa_tests.cpp
   vigilum_pow_tests.cpp
   vigilum_tests.cpp
 )
@@ -148,6 +149,7 @@ add_executable(test_bitcoin
 include(TargetDataSources)
 target_json_data_sources(test_bitcoin
   data/asert_vectors.json
+  data/mldsa44_acvp.json
   data/base58_encode_decode.json
   data/bip341_wallet_vectors.json
   data/blockfilters.json

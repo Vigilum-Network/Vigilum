@@ -228,3 +228,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
     txfee = txfee_aux;
     return true;
 }
+
+bool Consensus::CheckOutputTypes(const CTransaction& tx)
+{
+    return std::ranges::all_of(tx.vout, [](const CTxOut& out) {
+        if (out.scriptPubKey.IsPayToWitnessScriptHash()) return true;
+        return out.nValue == 0 && !out.scriptPubKey.empty() && out.scriptPubKey[0] == OP_RETURN;
+    });
+}

@@ -7,6 +7,7 @@
 
 #include <chainparamsbase.h>
 #include <common/args.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/params.h>
 #include <deploymentinfo.h>
 #include <tinyformat.h>
@@ -119,6 +120,7 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
 {
     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
     options.randomx = args.GetBoolArg("-testrandomx", false);
+    options.mldsa = args.GetBoolArg("-testmldsa", false);
     if (const auto value{args.GetIntArg("-testblocksperyear")}) {
         if (*value < 1 || *value > Consensus::BLOCKS_PER_YEAR) {
             throw std::runtime_error(strprintf("-testblocksperyear must be between 1 and %d.", Consensus::BLOCKS_PER_YEAR));
@@ -173,4 +175,5 @@ void SelectParams(const ChainType chain)
 {
     SelectBaseParams(chain);
     globalChainParams = CreateChainParams(gArgs, chain);
+    Consensus::g_mldsa_rules = globalChainParams->GetConsensus().mldsa;
 }

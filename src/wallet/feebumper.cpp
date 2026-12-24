@@ -6,6 +6,8 @@
 
 #include <coins.h>
 #include <common/system.h>
+#include <consensus/mldsa_rules.h>
+#include <consensus/issuance.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
 #include <policy/policy.h>
@@ -23,6 +25,10 @@ namespace wallet {
 //! mined, or conflicts with a mined transaction. Return a feebumper::Result.
 static feebumper::Result PreconditionChecks(const CWallet& wallet, const CWalletTx& wtx, bool require_mine, std::vector<bilingual_str>& errors) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
 {
+    if (Consensus::g_mldsa_rules && wtx.GetTx()->version == Consensus::CLAIM_TX_VERSION) {
+        errors.emplace_back(Untranslated("The fee of an airdrop claim cannot be changed"));
+        return feebumper::Result::WALLET_ERROR;
+    }
     if (wallet.HasWalletSpend(wtx.GetTx())) {
         errors.emplace_back(Untranslated("Transaction has descendants in the wallet"));
         return feebumper::Result::INVALID_PARAMETER;
@@ -225,7 +231,7 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
             SignatureWeights weights;
             TransactionSignatureChecker tx_checker(tx.get(), i, coin.out.nValue, txdata, MissingDataBehavior::FAIL);
             SignatureWeightChecker size_checker(weights, tx_checker);
-            VerifyScript(txin.scriptSig, coin.out.scriptPubKey, &txin.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, size_checker);
+            VerifyScript(txin.scriptSig, coin.out.scriptPubKey, &txin.scriptWitness, StandardScriptVerifyFlags(), size_checker);
             // Add the difference between max and current to input_weight so that it represents the largest the input could be
             input_weight += weights.GetWeightDiffToMax();
             new_coin_control.SetInputWeight(txin.prevout, input_weight);

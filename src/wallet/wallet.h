@@ -67,6 +67,7 @@ namespace interfaces {
 class Wallet;
 }
 namespace wallet {
+struct MLDSAKeychain;
 class CWallet;
 class WalletBatch;
 enum class DBErrors : int;
@@ -1036,6 +1037,13 @@ public:
     //! @param[in] type The OutputType this ScriptPubKeyMan provides addresses for
     //! @param[in] internal Whether this ScriptPubKeyMan provides change addresses
     void DeactivateScriptPubKeyMan(uint256 id, OutputType type, bool internal);
+
+    //! Load Vigilum's keys from the wallet file
+    void LoadMLDSAScriptPubKeyMan(const uint256& id, const MLDSAKeychain& keychain, const std::vector<uint256>& script_hashes);
+    //! Make Vigilum's keys for receiving and for change from a master seed
+    void SetupMLDSAScriptPubKeyMans(WalletBatch& batch, std::span<const unsigned char> seed, int64_t creation_time) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    //! The master seed of Vigilum's keys. nullopt if there is none or if the wallet is locked
+    std::optional<std::vector<unsigned char, secure_allocator<unsigned char>>> GetMLDSASeed() const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     //! Create new DescriptorScriptPubKeyMan and add it to the wallet
     DescriptorScriptPubKeyMan& SetupDescriptorScriptPubKeyMan(WalletBatch& batch, const CExtKey& master_key, const OutputType& output_type, bool internal) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

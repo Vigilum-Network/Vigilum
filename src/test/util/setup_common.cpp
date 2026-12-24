@@ -10,6 +10,7 @@
 #include <chainparams.h>
 #include <coins.h>
 #include <common/system.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
@@ -139,6 +140,13 @@ static void ExitFailure(std::string_view str_err)
     exit(EXIT_FAILURE);
 }
 
+void SelectParamsWithBitcoinScripts(ChainType chain)
+{
+    SelectParams(chain);
+    const_cast<Consensus::Params&>(Params().GetConsensus()).mldsa = false;
+    Consensus::g_mldsa_rules = false;
+}
+
 BasicTestingSetup::BasicTestingSetup(const ChainType chainType, TestOpts opts)
     : m_args{}
 {
@@ -231,7 +239,11 @@ BasicTestingSetup::BasicTestingSetup(const ChainType chainType, TestOpts opts)
     gArgs.ForceSetArg("-dnsseed", "0"); // DNS queries are usually forwarded to upstream DNS servers.
     gArgs.ForceSetArg("-natpmp", "0"); // NATPMP sends packets to the router.
 
-    SelectParams(chainType);
+    if (opts.mldsa) {
+        SelectParams(chainType);
+    } else {
+        SelectParamsWithBitcoinScripts(chainType);
+    }
     InitLogging(*m_node.args);
     AppInitParameterInteraction(*m_node.args);
     LogInstance().StartLogging();

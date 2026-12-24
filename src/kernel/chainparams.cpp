@@ -126,6 +126,7 @@ public:
         // PROVISIONAL starting difficulty (the lowest). Choose it at launch from the expected hashrate:
         // if it is far too low, the first miners get many blocks in the first hours.
         consensus.SetVigilumPow(/*start_bits=*/0x1f00ffff);
+        consensus.mldsa = true;
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
@@ -325,6 +326,7 @@ public:
         consensus.powLimit = uint256{"0fffff0000000000000000000000000000000000000000000000000000000000"} /* 16 hashes: one PC can run it */;
         consensus.nPowTargetTimespan = 60 * 60; // only for version bits and statistics; ASERT sets the difficulty
         consensus.SetVigilumPow(/*start_bits=*/0x200fffff);
+        consensus.mldsa = true;
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
@@ -543,6 +545,7 @@ public:
         consensus.enforce_BIP94 = opts.enforce_bip94;
         consensus.fPowNoRetargeting = true;
         if (opts.randomx) consensus.SetVigilumPow(/*start_bits=*/0x207fffff);
+        consensus.mldsa = opts.mldsa;
 
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;

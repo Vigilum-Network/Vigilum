@@ -150,6 +150,7 @@ std::set<script_verify_flags> ExcludeIndividualFlags(script_verify_flags flags)
 {
     std::set<script_verify_flags> flags_combos;
     for (const auto& pair : mapFlagNames) {
+        if (pair.second == SCRIPT_VERIFY_MLDSA) continue; // not a soft fork, and not for Bitcoin's transactions
         script_verify_flags flags_excluding_one = TrimFlags(flags & ~(pair.second));
         if (flags != flags_excluding_one) {
             flags_combos.insert(flags_excluding_one);
@@ -215,7 +216,8 @@ BOOST_AUTO_TEST_CASE(tx_valid)
             BOOST_CHECK(state.IsValid());
 
             PrecomputedTransactionData txdata(tx);
-            script_verify_flags verify_flags = ParseScriptFlags(test[2].get_str());
+            // These are Bitcoin's transactions, so Vigilum's rules stay off.
+            script_verify_flags verify_flags = ParseScriptFlags(test[2].get_str()) | SCRIPT_VERIFY_MLDSA;
 
             // Check that the test gives a valid combination of flags (otherwise VerifyScript will throw). Don't edit the flags.
             if (~verify_flags != FillFlags(~verify_flags)) {
@@ -318,13 +320,14 @@ BOOST_AUTO_TEST_CASE(tx_invalid)
 
             // Backwards compatibility of script verification flags: Adding any flag(s) should not validate an invalid transaction
             for (const auto& [name, flag] : mapFlagNames) {
+                if (flag == SCRIPT_VERIFY_MLDSA) continue;
                 script_verify_flags flags = FillFlags(verify_flags | flag);
                 // Adding individual flags
                 if (!CheckTxScripts(tx, mapprevOutScriptPubKeys, mapprevOutValues, flags, txdata, strTest, /*expect_valid=*/false)) {
                     BOOST_ERROR("Tx unexpectedly passed with flag " << name << " set: " << strTest);
                 }
                 // Adding random combinations of flags
-                flags = FillFlags(verify_flags | script_verify_flags::from_int(m_rng.randbits(MAX_SCRIPT_VERIFY_FLAGS_BITS)));
+                flags = FillFlags(verify_flags | script_verify_flags::from_int(m_rng.randbits(MAX_SCRIPT_VERIFY_FLAGS_BITS))) & ~SCRIPT_VERIFY_MLDSA;
                 if (!CheckTxScripts(tx, mapprevOutScriptPubKeys, mapprevOutValues, flags, txdata, strTest, /*expect_valid=*/false)) {
                     BOOST_ERROR("Tx unexpectedly passed with random flags " << name << ": " << strTest);
                 }

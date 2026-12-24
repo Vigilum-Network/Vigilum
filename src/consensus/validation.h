@@ -7,6 +7,7 @@
 #define BITCOIN_CONSENSUS_VALIDATION_H
 
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
@@ -136,16 +137,21 @@ class BlockValidationState : public ValidationState<BlockValidationResult> {};
 // using only serialization with and without witness data. As witness_size
 // is equal to total_size - stripped_size, this formula is identical to:
 // weight = (stripped_size * 3) + total_size.
+//
+// Vigilum gives no discount for signatures: weight = total_size * 4, so the virtual size is the real size.
 static inline int32_t GetTransactionWeight(const CTransaction& tx)
 {
+    if (Consensus::g_mldsa_rules) return ::GetSerializeSize(TX_WITH_WITNESS(tx)) * WITNESS_SCALE_FACTOR;
     return ::GetSerializeSize(TX_NO_WITNESS(tx)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(tx));
 }
 static inline int64_t GetBlockWeight(const CBlock& block)
 {
+    if (Consensus::g_mldsa_rules) return ::GetSerializeSize(TX_WITH_WITNESS(block)) * WITNESS_SCALE_FACTOR;
     return ::GetSerializeSize(TX_NO_WITNESS(block)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(block));
 }
 static inline int64_t GetTransactionInputWeight(const CTxIn& txin)
 {
+    if (Consensus::g_mldsa_rules) return (::GetSerializeSize(TX_WITH_WITNESS(txin)) + ::GetSerializeSize(txin.scriptWitness.stack)) * WITNESS_SCALE_FACTOR;
     // scriptWitness size is added here because witnesses and txins are split up in segwit serialization.
     return ::GetSerializeSize(TX_NO_WITNESS(txin)) * (WITNESS_SCALE_FACTOR - 1) + ::GetSerializeSize(TX_WITH_WITNESS(txin)) + ::GetSerializeSize(txin.scriptWitness.stack);
 }

@@ -43,6 +43,9 @@ inline constexpr CAmount CENT{1'000'000};
 /** Register common test args. Shared across binaries that rely on the test framework. */
 void SetupCommonTestArgs(ArgsManager& argsman);
 
+/** SelectParams(), but with Bitcoin's signatures and types of output, for the tests that come from Bitcoin Core. */
+void SelectParamsWithBitcoinScripts(ChainType chain);
+
 struct TestOpts {
     std::vector<const char*> extra_args{};
     bool coins_db_in_memory{true};
@@ -50,6 +53,7 @@ struct TestOpts {
     bool setup_net{true};
     bool setup_validation_interface{true};
     bool min_validation_cache{false}; // Equivalent of -maxsigcachebytes=0
+    bool mldsa{false}; // Vigilum's signatures and outputs. Off for the tests that come from Bitcoin Core
 };
 
 /** Basic testing setup.

@@ -96,7 +96,7 @@ std::optional<ActiveTip> GetActiveTip(const ChainstateManager& chainman)
 MemPoolFeeRateEstimator::Percentiles MemPoolFeeRateEstimator::CalculateMaxWeightPercentiles(std::span<const FeePerVSize> chunk_feerates)
 {
     Assume(std::is_sorted(chunk_feerates.begin(), chunk_feerates.end(), [](const auto& a, const auto& b) { return ByRatio{a} > ByRatio{b}; }));
-    constexpr int64_t total_weight{DEFAULT_BLOCK_MAX_WEIGHT};
+    const int64_t total_weight{Consensus::MaxBlockWeight()};
     const int64_t p50_weight{total_weight / 2};
     const int64_t p75_weight{total_weight * 3 / 4};
     Percentiles percentiles{};
@@ -328,8 +328,6 @@ void MemPoolFeeRateEstimator::MempoolTxsRemovedForBlock(const std::shared_ptr<co
 
 // Require at least one block worth of activity across the window before using
 // the coverage ratio as a representative mempool health signal.
-static constexpr uint64_t MIN_REPRESENTATIVE_WINDOW_WEIGHT{DEFAULT_BLOCK_MAX_WEIGHT};
-
 MemPoolFeeRateEstimator::MempoolHealth MemPoolFeeRateEstimator::GetMempoolHealth() const
 {
     LOCK(cs);
@@ -349,9 +347,9 @@ MemPoolFeeRateEstimator::MempoolHealth MemPoolFeeRateEstimator::GetMempoolHealth
         total_removed_weight += block.m_removed_block_txs_weight;
     }
     // Too little block activity for the coverage ratio to be meaningful; skip it.
-    if (total_block_weight < MIN_REPRESENTATIVE_WINDOW_WEIGHT) {
+    if (total_block_weight < uint64_t{Consensus::MaxBlockWeight()}) {
         LogDebug(BCLog::ESTIMATEFEE, "%s: mempool health check passed; low activity, total_block_weight=%s minimum=%s",
-                 estimator_name, total_block_weight, MIN_REPRESENTATIVE_WINDOW_WEIGHT);
+                 estimator_name, total_block_weight, uint64_t{Consensus::MaxBlockWeight()});
         return MempoolHealth::HEALTHY;
     }
     const double representation_ratio = static_cast<double>(total_removed_weight) / total_block_weight;

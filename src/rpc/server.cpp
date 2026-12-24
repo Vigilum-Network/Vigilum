@@ -7,6 +7,7 @@
 
 #include <rpc/server.h>
 
+#include <consensus/mldsa_rules.h>
 #include <common/args.h>
 #include <common/system.h>
 #include <logging.h>
@@ -863,6 +864,16 @@ UniValue CRPCTable::execute(const JSONRPCRequest &request) const
         LOCK(g_rpc_warmup_mutex);
         if (fRPCInWarmup)
             throw JSONRPCError(RPC_IN_WARMUP, rpcWarmupStatus);
+    }
+
+    // Commands that only work with Bitcoin's keys and signatures.
+    static const std::set<std::string> CLASSICAL_COMMANDS{
+        "addhdkey", "createmultisig", "createwalletdescriptor", "deriveaddresses", "derivehdkey", "descriptorprocesspsbt",
+        "enumeratesigners", "exportwatchonlywallet", "gethdkeys", "importdescriptors", "listdescriptors", "migratewallet", "signmessage",
+        "signmessagewithprivkey", "signrawtransactionwithkey", "verifymessage", "walletdisplayaddress",
+    };
+    if (Consensus::g_mldsa_rules && CLASSICAL_COMMANDS.contains(request.strMethod)) {
+        throw JSONRPCError(RPC_METHOD_NOT_FOUND, "Not available in Vigilum: this command only works with signatures that are not quantum-safe");
     }
 
     // Find method

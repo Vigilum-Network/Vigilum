@@ -16,6 +16,8 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   fees.cpp
   interfaces.cpp
   load.cpp
+  mldsa_spkm.cpp
+  airdrop.cpp
   migrate.cpp
   receive.cpp
   rpc/addresses.cpp
@@ -26,6 +28,7 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   rpc/spend.cpp
   rpc/transactions.cpp
   rpc/util.cpp
+  rpc/vigilum.cpp
   rpc/wallet.cpp
   scriptpubkeyman.cpp
   spend.cpp

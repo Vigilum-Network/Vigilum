@@ -8,6 +8,7 @@
 #include <common/messages.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
 #include <node/mining_types.h>
 #include <policy/feerate.h>
 #include <policy/policy.h>
@@ -35,15 +36,15 @@ Result<void> CheckMiningOptions(BlockCreateOptions options, bool use_argnames)
                                             use_argnames ? "-blockreservedweight" : "block_reserved_weight",
                                             *options.block_reserved_weight, MINIMUM_BLOCK_RESERVED_WEIGHT))};
     }
-    if (*options.block_reserved_weight > MAX_BLOCK_WEIGHT) {
+    if (*options.block_reserved_weight > Consensus::MaxBlockWeight()) {
         return Error{Untranslated(strprintf("%s (%d) exceeds consensus maximum block weight (%d)",
                                             use_argnames ? "-blockreservedweight" : "block_reserved_weight",
-                                            *options.block_reserved_weight, MAX_BLOCK_WEIGHT))};
+                                            *options.block_reserved_weight, Consensus::MaxBlockWeight()))};
     }
-    if (*options.block_max_weight > MAX_BLOCK_WEIGHT) {
+    if (*options.block_max_weight > Consensus::MaxBlockWeight()) {
         return Error{Untranslated(strprintf("%s (%d) exceeds consensus maximum block weight (%d)",
                                             use_argnames ? "-blockmaxweight" : "block_max_weight",
-                                            *options.block_max_weight, MAX_BLOCK_WEIGHT))};
+                                            *options.block_max_weight, Consensus::MaxBlockWeight()))};
     }
     if (*options.block_reserved_weight > *options.block_max_weight) {
         return Error{Untranslated(strprintf("%s (%d) exceeds %s (%d)",
@@ -83,7 +84,7 @@ BlockCreateOptions FlattenMiningOptions(BlockCreateOptions options)
     if (!options.block_min_fee_rate) options.block_min_fee_rate = CFeeRate{DEFAULT_BLOCK_MIN_TX_FEE};
     if (!options.print_modified_fee) options.print_modified_fee = DEFAULT_PRINT_MODIFIED_FEE;
     if (!options.block_reserved_weight) options.block_reserved_weight = DEFAULT_BLOCK_RESERVED_WEIGHT;
-    if (!options.block_max_weight) options.block_max_weight = DEFAULT_BLOCK_MAX_WEIGHT;
+    if (!options.block_max_weight) options.block_max_weight = Consensus::MaxBlockWeight();
     return options;
 }
 

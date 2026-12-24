@@ -31,6 +31,7 @@ add_library(bitcoinkernel
   ../deploymentstatus.cpp
   ../flatfile.cpp
   ../hash.cpp
+  ../mldsa.cpp
   ../logging.cpp
   ../node/blockstorage.cpp
   ../node/chainstate.cpp
@@ -85,6 +86,7 @@ add_library(bitcoinkernel
   $<TARGET_OBJECTS:leveldb>
   $<TARGET_OBJECTS:crc32c>
   $<TARGET_OBJECTS:randomx>
+  $<TARGET_OBJECTS:mldsa_native>
 )
 
 # Compiler warnings that apply only to the kernel and its dependencies.

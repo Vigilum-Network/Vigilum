@@ -6,9 +6,11 @@
 #include <common/args.h>
 #include <common/messages.h>
 #include <common/system.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
+#include <mldsakey.h>
 #include <node/types.h>
 #include <numeric>
 #include <policy/policy.h>
@@ -23,6 +25,7 @@
 #include <util/rbf.h>
 #include <util/trace.h>
 #include <util/translation.h>
+#include <wallet/airdrop.h>
 #include <wallet/coincontrol.h>
 #include <wallet/fees.h>
 #include <wallet/receive.h>
@@ -56,6 +59,12 @@ static bool UseMaxSig(const std::optional<CTxIn>& txin, const CCoinControl* coin
     // Use max sig if watch only inputs were used or if this particular input is an external input
     // to ensure a sufficient fee is attained for the requested feerate.
     return coin_control && txin && coin_control->IsExternalSelected(txin->prevout);
+}
+
+/** Size of a signed input that spends from an address with one ML-DSA-44 key. All of these have the same size. */
+static int MLDSAInputSize()
+{
+    return 32 + 4 + 1 + 4 + GetMLDSAWitnessSize();
 }
 
 /** Get the size of an input (in witness units) once it's signed.
@@ -92,6 +101,7 @@ static std::optional<int64_t> MaxInputWeight(const Descriptor& desc, const std::
 int CalculateMaximumSignedInputSize(const CTxOut& txout, const COutPoint outpoint, const SigningProvider* provider, bool can_grind_r, const CCoinControl* coin_control)
 {
     if (!provider) return -1;
+    if (Consensus::g_mldsa_rules) return txout.scriptPubKey.IsPayToWitnessScriptHash() ? MLDSAInputSize() : -1;
 
     if (const auto desc = InferDescriptor(txout.scriptPubKey, *provider)) {
         if (const auto weight = MaxInputWeight(*desc, CTxIn{outpoint}, coin_control, true, can_grind_r)) {
@@ -133,6 +143,11 @@ static std::optional<int64_t> GetSignedTxinWeight(const CWallet* wallet, const C
         return weight.value();
     }
 
+    if (Consensus::g_mldsa_rules) {
+        if (!txo.scriptPubKey.IsPayToWitnessScriptHash()) return {};
+        return int64_t{MLDSAInputSize()} * WITNESS_SCALE_FACTOR;
+    }
+
     // Otherwise, use the maximum satisfaction size provided by the descriptor.
     std::unique_ptr<Descriptor> desc{GetDescriptor(wallet, coin_control, txo.scriptPubKey)};
     if (desc) return MaxInputWeight(*desc, {txin}, coin_control, tx_is_segwit, can_grind_r);
@@ -153,7 +168,9 @@ TxSize CalculateMaximumSignedTxSize(const CTransaction &tx, const CWallet *walle
         return false;
     });
     // Segwit marker and flag
-    if (is_segwit) weight += 2;
+    if (Consensus::g_mldsa_rules) {
+        weight += 2 * WITNESS_SCALE_FACTOR;
+    } else if (is_segwit) weight += 2;
 
     // Add the size of the transaction outputs.
     for (const auto& txo : tx.vout) weight += GetSerializeSize(txo) * WITNESS_SCALE_FACTOR;
@@ -333,6 +350,9 @@ CoinsResult AvailableCoins(const CWallet& wallet,
     const bool can_grind_r = wallet.CanGrindR();
     std::vector<COutPoint> outpoints;
 
+    // While the airdrop can be claimed, coins are set aside until they are claimed: spending a coin gives up its bonus.
+    const Consensus::FeeRules fee_rules{params.skip_unclaimed_airdrop && Consensus::g_mldsa_rules && wallet.HaveChain() ? wallet.chain().nextBlockFeeRules() : Consensus::FeeRules{}};
+
     std::set<Txid> trusted_parents;
     // Cache for whether each tx passes the tx level checks (first bool), and whether the transaction is "safe" (second bool)
     std::unordered_map<Txid, std::pair<bool, bool>, SaltedTxidHasher> tx_safe_cache;
@@ -426,6 +446,8 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
         if (output.nValue < params.min_amount || output.nValue > params.max_amount)
             continue;
+
+        if (GetClaimableBonus(wtx, output, fee_rules) > 0) continue;
 
         // Skip manually selected coins (the caller can fetch them directly)
         if (coinControl && coinControl->HasSelected() && coinControl->IsSelected(outpoint))
@@ -1084,6 +1106,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     coin_selection_params.m_long_term_feerate = wallet.m_consolidate_feerate;
     // Static vsize overhead + outputs vsize. 4 nVersion, 4 nLocktime, 1 input count, 1 witness overhead (dummy, flag, stack size)
     coin_selection_params.tx_noinputs_size = 10 + GetSizeOfCompactSize(vecSend.size()); // bytes for output count
+    if (Consensus::g_mldsa_rules) coin_selection_params.tx_noinputs_size += 1; // the segwit marker and flag count fully
 
     CAmount recipients_sum = 0;
     const OutputType change_type = wallet.TransactionChangeType(coin_control.m_change_type ? *coin_control.m_change_type : wallet.m_default_change_type, vecSend);
@@ -1141,7 +1164,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     int change_spend_size = CalculateMaximumSignedInputSize(change_prototype_txout, &wallet, /*coin_control=*/nullptr);
     // If the wallet doesn't know how to sign change output, assume p2sh-p2wpkh
     // as lower-bound to allow BnB to do its thing
-    if (change_spend_size == -1) {
+    if (Consensus::g_mldsa_rules) {
+        coin_selection_params.change_spend_size = MLDSAInputSize();
+    } else if (change_spend_size == -1) {
         coin_selection_params.change_spend_size = DUMMY_NESTED_P2WPKH_INPUT_SIZE;
     } else {
         coin_selection_params.change_spend_size = change_spend_size;
@@ -1213,7 +1238,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // allowed (coins automatically selected by the wallet)
     CoinsResult available_coins;
     if (coin_control.m_allow_other_inputs) {
-        available_coins = AvailableCoins(wallet, &coin_control, coin_selection_params.m_effective_feerate);
+        available_coins = AvailableCoins(wallet, &coin_control, coin_selection_params.m_effective_feerate, {.skip_unclaimed_airdrop = true});
     }
 
     // Choose coins to use
@@ -1238,6 +1263,9 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
             }
         }
 
+        if (Consensus::g_mldsa_rules && !ListClaimableCoins(wallet).empty()) {
+            return util::Error{_("Insufficient funds. Some coins are set aside because their airdrop has not been claimed yet. Use claimairdrop first, or choose the coins yourself to give up their airdrop.")};
+        }
         // General failure description
         return util::Error{_("Insufficient funds")};
     }

@@ -109,6 +109,16 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Too much signature validation relative to witness weight";
         case SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG:
             return "OP_CHECKMULTISIG(VERIFY) is not available in tapscript";
+        case SCRIPT_ERR_MLDSA_OUTPUT_TYPE:
+            return "Only outputs with the hash of a script are allowed";
+        case SCRIPT_ERR_MLDSA_PUBKEY_SIZE:
+            return "Not an ML-DSA-44 public key";
+        case SCRIPT_ERR_MLDSA_SIG_SIZE:
+            return "Invalid ML-DSA-44 signature size";
+        case SCRIPT_ERR_MLDSA_SIG_HASHTYPE:
+            return "Invalid ML-DSA-44 signature hash type";
+        case SCRIPT_ERR_MLDSA_SIG:
+            return "Invalid ML-DSA-44 signature";
         case SCRIPT_ERR_TAPSCRIPT_MINIMALIF:
             return "OP_IF/NOTIF argument must be minimal in tapscript";
         case SCRIPT_ERR_TAPSCRIPT_EMPTY_PUBKEY:

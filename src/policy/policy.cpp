@@ -7,6 +7,8 @@
 
 #include <policy/policy.h>
 
+#include <mldsa.h>
+
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/issuance.h>
@@ -53,7 +55,10 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     // satisfaction is lower (a single BIP340 signature) but this computation was
     // kept to not further reduce the dust level.
     // See discussion in https://github.com/bitcoin/bitcoin/pull/22779 for details.
-    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
+    if (Consensus::g_mldsa_rules) {
+        // Outpoint, empty scriptSig and sequence; then a signature and a script with a public key.
+        nSize += (32 + 4 + 1 + 4) + (1 + 3 + mldsa::SIGNATURE_SIZE + 3 + 3 + mldsa::PUBLIC_KEY_SIZE + 1);
+    } else if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
         // sum the sizes of the parts of a transaction input
         // with 75% segwit discount applied to the script size.
         nSize += (32 + 4 + 1 + (107 / WITNESS_SCALE_FACTOR) + 4);
@@ -85,6 +90,8 @@ bool IsStandard(const CScript& scriptPubKey, TxoutType& whichType)
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
+    } else if (Consensus::g_mldsa_rules) {
+        return whichType == TxoutType::WITNESS_V0_SCRIPTHASH || whichType == TxoutType::NULL_DATA;
     } else if (whichType == TxoutType::MULTISIG) {
         unsigned char m = vSolutions.front()[0];
         unsigned char n = vSolutions.back()[0];
@@ -308,13 +315,15 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 
         // Check P2WSH standard limits
         if (witnessversion == 0 && witnessprogram.size() == WITNESS_V0_SCRIPTHASH_SIZE) {
-            if (tx.vin[i].scriptWitness.stack.back().size() > MAX_STANDARD_P2WSH_SCRIPT_SIZE)
+            // The consensus rules already have tighter limits for the sizes in Vigilum's scripts.
+            const bool check_sizes{!Consensus::g_mldsa_rules};
+            if (check_sizes && tx.vin[i].scriptWitness.stack.back().size() > MAX_STANDARD_P2WSH_SCRIPT_SIZE)
                 return false;
             size_t sizeWitnessStack = tx.vin[i].scriptWitness.stack.size() - 1;
             if (sizeWitnessStack > MAX_STANDARD_P2WSH_STACK_ITEMS)
                 return false;
             for (unsigned int j = 0; j < sizeWitnessStack; j++) {
-                if (tx.vin[i].scriptWitness.stack[j].size() > MAX_STANDARD_P2WSH_STACK_ITEM_SIZE)
+                if (check_sizes && tx.vin[i].scriptWitness.stack[j].size() > MAX_STANDARD_P2WSH_STACK_ITEM_SIZE)
                     return false;
             }
         }

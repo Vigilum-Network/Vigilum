@@ -67,6 +67,10 @@ class ToolUtils(BitcoinTestFramework):
             if not outputType:
                 raise Exception(f"Output file {outputFn} does not have a file extension")
 
+        # The inherited cases use Bitcoin's keys and addresses. Vigilum only allows those on regtest.
+        if testObj["exec"] == "./bitcoin-tx" and "-testnet4" not in testObj["args"]:
+            execrun.insert(len(execrun) - len(testObj["args"]), "-regtest")
+
         # Run the test
         res = subprocess.run(execrun, capture_output=True, text=True, input=inputData)
 

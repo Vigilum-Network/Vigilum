@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/mldsa_rules.h>
 #include <rpc/util.h>
 #include <scheduler.h>
 #include <wallet/context.h>
@@ -228,6 +229,7 @@ RPCMethod encryptwallet()
                 "Use the walletpassphrase call for this, and then walletlock call.\n"
                 "If the wallet is already encrypted, use the walletpassphrasechange call.\n"
                 "** IMPORTANT **\n"
+                "This does not change the recovery words of a Vigilum wallet. For a wallet with Bitcoin's keys (regtest only):\n"
                 "For security reasons, the encryption process will generate a new HD seed, resulting\n"
                 "in the creation of a fresh set of active descriptors. Therefore, it is crucial to\n"
                 "securely back up the newly generated wallet file using the backupwallet RPC.\n",
@@ -240,8 +242,8 @@ RPCMethod encryptwallet()
             + HelpExampleCli("encryptwallet", "\"my pass phrase\"") +
             "\nNow set the passphrase to use the wallet, such as for signing or sending bitcoin\n"
             + HelpExampleCli("walletpassphrase", "\"my pass phrase\"") +
-            "\nNow we can do something like sign\n"
-            + HelpExampleCli("signmessage", "\"address\" \"test message\"") +
+            "\nNow we can do something like send\n"
+            + HelpExampleCli("sendtoaddress", "\"address\" 1") +
             "\nNow lock the wallet again by removing the passphrase\n"
             + HelpExampleCli("walletlock", "") +
             "\nAs a JSON-RPC call\n"
@@ -278,6 +280,7 @@ RPCMethod encryptwallet()
         throw JSONRPCError(RPC_WALLET_ENCRYPTION_FAILED, "Error: Failed to encrypt the wallet.");
     }
 
+    if (Consensus::g_mldsa_rules) return "Wallet encrypted. Your recovery words stay the same. Older backups of the wallet file are not encrypted: delete them.";
     return "wallet encrypted; The keypool has been flushed and a new HD seed was generated. You need to make a new backup with the backupwallet RPC.";
 },
     };

@@ -11,6 +11,7 @@
 #include <common/license_info.h>
 #include <common/system.h>
 #include <compat/compat.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <core_io.h>
@@ -317,8 +318,14 @@ static void MutateTxAddOutAddr(CMutableTransaction& tx, const std::string& strIn
     tx.vout.push_back(txout);
 }
 
+static void RequireBitcoinRules()
+{
+    if (Consensus::g_mldsa_rules) throw std::runtime_error("Not available in Vigilum: these keys and signatures are not quantum-safe");
+}
+
 static void MutateTxAddOutPubKey(CMutableTransaction& tx, const std::string& strInput)
 {
+    RequireBitcoinRules();
     // Separate into VALUE:PUBKEY[:FLAGS]
     std::vector<std::string> vStrInputParts = SplitString(strInput, ':');
 
@@ -362,6 +369,7 @@ static void MutateTxAddOutPubKey(CMutableTransaction& tx, const std::string& str
 
 static void MutateTxAddOutMultiSig(CMutableTransaction& tx, const std::string& strInput)
 {
+    RequireBitcoinRules();
     // Separate into VALUE:REQUIRED:NUMKEYS:PUBKEY1:PUBKEY2:....[:FLAGS]
     std::vector<std::string> vStrInputParts = SplitString(strInput, ':');
 
@@ -577,6 +585,7 @@ static std::vector<unsigned char> ParseHexUV(const UniValue& v, const std::strin
 
 static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
 {
+    RequireBitcoinRules();
     int nHashType = SIGHASH_ALL;
 
     if (flagStr.size() > 0)

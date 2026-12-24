@@ -29,6 +29,10 @@ namespace Consensus {
  * Preconditions: tx.IsCoinBase() is false.
  */
 [[nodiscard]] bool CheckTxInputs(const CTransaction& tx, TxValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee, const FeeRules& rules = {});
+
+/** Vigilum: an output is either the hash of a script (which can only be spent with ML-DSA-44 signatures), or data
+ *  without value. So nobody can lose coins to an address that is not quantum-safe or cannot be spent. */
+[[nodiscard]] bool CheckOutputTypes(const CTransaction& tx);
 } // namespace Consensus
 
 /** Auxiliary functions for transaction validation (ideally should not be exposed) */

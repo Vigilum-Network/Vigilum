@@ -20,6 +20,7 @@
 #include <util/time.h>
 #include <util/translation.h>
 #include <wallet/migrate.h>
+#include <wallet/mldsa_spkm.h>
 #include <wallet/sqlite.h>
 #include <wallet/wallet.h>
 
@@ -45,6 +46,8 @@ const std::string KEY{"key"};
 const std::string LOCKED_UTXO{"lockedutxo"};
 const std::string MASTER_KEY{"mkey"};
 const std::string MINVERSION{"minversion"};
+const std::string MLDSA_KEYCHAIN{"mldsakeychain"};
+const std::string MLDSA_SCRIPT{"mldsascript"};
 const std::string NAME{"name"};
 const std::string OLD_KEY{"wkey"};
 const std::string ORDERPOSNEXT{"orderposnext"};
@@ -222,6 +225,16 @@ bool WalletBatch::EraseActiveScriptPubKeyMan(uint8_t type, bool internal)
 {
     const std::string key{internal ? DBKeys::ACTIVEINTERNALSPK : DBKeys::ACTIVEEXTERNALSPK};
     return EraseIC(make_pair(key, type));
+}
+
+bool WalletBatch::WriteMLDSAKeychain(const uint256& id, const MLDSAKeychain& keychain)
+{
+    return WriteIC(std::make_pair(DBKeys::MLDSA_KEYCHAIN, id), keychain);
+}
+
+bool WalletBatch::WriteMLDSAScript(const uint256& id, uint32_t index, const uint256& script_hash)
+{
+    return WriteIC(std::make_pair(std::make_pair(DBKeys::MLDSA_SCRIPT, id), index), script_hash);
 }
 
 bool WalletBatch::WriteDescriptorKey(const uint256& desc_id, const CPubKey& pubkey, const CPrivKey& privkey)
@@ -924,6 +937,51 @@ static DBErrors LoadDescriptorWalletRecords(CWallet* pwallet, DatabaseBatch& bat
     return desc_res.m_result;
 }
 
+static DBErrors LoadMLDSARecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet)
+{
+    AssertLockHeld(pwallet->cs_wallet);
+    LoadResult keychain_res = LoadRecords(pwallet, batch, DBKeys::MLDSA_KEYCHAIN,
+        [&batch] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) {
+        uint256 id;
+        key >> id;
+        MLDSAKeychain keychain;
+        std::map<uint32_t, uint256> scripts;
+        try {
+            value >> keychain;
+        } catch (const std::ios_base::failure& e) {
+            err = e.what();
+            return DBErrors::CORRUPT;
+        }
+        DataStream prefix = PrefixStream(DBKeys::MLDSA_SCRIPT, id);
+        const LoadResult script_res = LoadRecords(pwallet, batch, DBKeys::MLDSA_SCRIPT, prefix,
+            [&id, &scripts] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) {
+            uint256 script_id;
+            uint32_t index;
+            key >> script_id >> index;
+            assert(script_id == id);
+            value >> scripts[index];
+            return DBErrors::LOAD_OK;
+        });
+        if (script_res.m_result != DBErrors::LOAD_OK) return script_res.m_result;
+        std::vector<uint256> script_hashes;
+        for (const auto& [index, hash] : scripts) {
+            if (index != script_hashes.size()) {
+                err = "Addresses are missing in the wallet file";
+                return DBErrors::CORRUPT;
+            }
+            script_hashes.push_back(hash);
+        }
+        try {
+            pwallet->LoadMLDSAScriptPubKeyMan(id, keychain, script_hashes);
+        } catch (const std::runtime_error& e) {
+            err = e.what();
+            return DBErrors::CORRUPT;
+        }
+        return DBErrors::LOAD_OK;
+    });
+    return keychain_res.m_result;
+}
+
 static DBErrors LoadAddressBookRecords(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet)
 {
     AssertLockHeld(pwallet->cs_wallet);
@@ -1160,6 +1218,9 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
 
         // Load descriptors
         result = std::max(LoadDescriptorWalletRecords(pwallet, *m_batch, last_client), result);
+
+        // Load Vigilum's keys
+        result = std::max(LoadMLDSARecords(pwallet, *m_batch), result);
         // Early return if there are unknown descriptors. Later loading of ACTIVEINTERNALSPK and ACTIVEEXTERNALEXPK
         // may reference the unknown descriptor's ID which can result in a misleading corruption error
         // when in reality the wallet is simply too new.

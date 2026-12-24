@@ -25,6 +25,10 @@ class VigilumNetworkTest(BitcoinTestFramework):
         self.uses_wallet = True
         self.rpc_timeout = 240 # RandomX is slow
 
+    def init_wallet(self, *, node):
+        # The framework's own keys are Bitcoin keys, which this network does not have.
+        self.nodes[node].createwallet(self.default_wallet_name, load_on_startup=True)
+
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
 

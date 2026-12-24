@@ -8,6 +8,7 @@
 #include <wallet/rpc/wallet.h>
 
 #include <coins.h>
+#include <consensus/mldsa_rules.h>
 #include <core_io.h>
 #include <key.h>
 #include <key_io.h>
@@ -418,6 +419,14 @@ static RPCMethod createwallet()
 #else
         throw JSONRPCError(RPC_WALLET_ERROR, "Compiled without external signing support (required for external signing)");
 #endif
+    }
+
+    if (Consensus::g_mldsa_rules) {
+        if (flags & (WALLET_FLAG_EXTERNAL_SIGNER | WALLET_FLAG_DISABLE_PRIVATE_KEYS)) {
+            throw JSONRPCError(RPC_WALLET_ERROR, "Vigilum does not support external signers or wallets without keys yet");
+        }
+        if (passphrase.empty()) warnings.emplace_back(Untranslated("This wallet has no passphrase. Anyone who can read the wallet file can spend your coins. Use encryptwallet to set one."));
+        warnings.emplace_back(Untranslated("Vigilum has not been audited."));
     }
 
     DatabaseOptions options;
@@ -1108,6 +1117,11 @@ RPCMethod walletpassphrasechange();
 RPCMethod walletlock();
 RPCMethod encryptwallet();
 
+// vigilum
+RPCMethod claimairdrop();
+RPCMethod getrecoverywords();
+RPCMethod restorewords();
+
 // spend
 RPCMethod sendtoaddress();
 RPCMethod sendmany();
@@ -1144,6 +1158,9 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &bumpfee},
         {"wallet", &psbtbumpfee},
         {"wallet", &createwallet},
+        {"wallet", &claimairdrop},
+        {"wallet", &getrecoverywords},
+        {"wallet", &restorewords},
         {"wallet", &createwalletdescriptor},
         {"wallet", &derivehdkey},
         {"wallet", &restorewallet},

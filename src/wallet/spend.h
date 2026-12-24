@@ -87,6 +87,8 @@ struct CoinFilterParams {
     // When true, filter unconfirmed coins by whether their
     // version's TRUCness matches what is set by CCoinControl.
     bool check_version_trucness{true};
+    // Leave out coins that would give up an unclaimed airdrop when they are spent.
+    bool skip_unclaimed_airdrop{false};
 };
 
 /**

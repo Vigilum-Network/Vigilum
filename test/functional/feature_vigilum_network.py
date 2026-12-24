@@ -14,7 +14,7 @@ from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than
 
-GENESIS = "00002045285dd4b26b33e59dce2d730d8f251675dd220cb3cd15c8f1c0e494b9"
+GENESIS = "b5f6b7f8ddef4a2073f09cb6cea23e595660c4b637e74c67a7bae50fd4310a95"
 
 
 class VigilumNetworkTest(BitcoinTestFramework):
@@ -23,6 +23,7 @@ class VigilumNetworkTest(BitcoinTestFramework):
         self.num_nodes = 3
         self.chain = "testnet4"
         self.uses_wallet = True
+        self.rpc_timeout = 240 # RandomX is slow
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
@@ -30,7 +31,7 @@ class VigilumNetworkTest(BitcoinTestFramework):
     def mine(self, node, count, address):
         done = 0
         while done < count:
-            done += len(node.generatetoaddress(count - done, address, 50_000_000, called_by_framework=True))
+            done += len(node.generatetoaddress(min(10, count - done), address, 50_000_000, called_by_framework=True))
         self.sync_blocks()
 
     def run_test(self):
@@ -46,7 +47,7 @@ class VigilumNetworkTest(BitcoinTestFramework):
         self.log.info("Mining is shared by all nodes and rewards are spendable")
         addr0, addr1 = n0.getnewaddress(), n1.getnewaddress()
         assert addr0.startswith("tvglm1") and addr1.startswith("tvglm1")
-        self.mine(n0, 101, addr0)
+        self.mine(n0, 241, addr0)
         assert_equal({n.getbestblockhash() for n in self.nodes}, {n0.getbestblockhash()})
         assert_greater_than(n0.getbalance(), 0)
 

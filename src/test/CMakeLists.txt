@@ -141,11 +141,13 @@ add_executable(test_bitcoin
   validation_tests.cpp
   validationinterface_tests.cpp
   versionbits_tests.cpp
+  vigilum_pow_tests.cpp
   vigilum_tests.cpp
 )
 
 include(TargetDataSources)
 target_json_data_sources(test_bitcoin
+  data/asert_vectors.json
   data/base58_encode_decode.json
   data/bip341_wallet_vectors.json
   data/blockfilters.json
@@ -164,6 +166,7 @@ target_raw_data_sources(test_bitcoin NAMESPACE test::data
 add_windows_application_manifest(test_bitcoin)
 
 target_link_libraries(test_bitcoin
+  randomx
   core_interface
   test_util
   bitcoin_cli

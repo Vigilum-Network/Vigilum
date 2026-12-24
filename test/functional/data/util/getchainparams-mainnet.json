@@ -1,12 +1,13 @@
 {
   "chain": "main",
   "test_chain": false,
-  "genesis": "00000000c983eda5db01047cf1cb06f9cffeb1bfbafdeb616c2ad582eabfb4c8",
+  "genesis": "c81d650f65891cfd12ca905c60e378c741f76026fb8ab0ced21e1acaa5a09a47",
   "blocks_per_year": 525960,
   "pow": {
-    "limit": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "limit": "0000ffff00000000000000000000000000000000000000000000000000000000",
     "target_spacing": 60,
-    "difficulty_retarget_interval": 1440,
+    "algorithm": "randomx",
+    "asert_half_life": 10800,
     "mindiff_blocks": "no"
   },
   "net": {

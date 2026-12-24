@@ -40,11 +40,11 @@ HeadersSyncState::HeadersSyncState(NodeId id,
     // could try again, if necessary, to sync a longer chain).
     const auto now{NodeClock::now()};
     const int64_t max_seconds_since_start{Ticks<std::chrono::seconds>(now - NodeSeconds{std::chrono::seconds{chain_start.GetMedianTimePast()}})
-                                          + MAX_FUTURE_BLOCK_TIME};
+                                          + m_consensus_params.max_future_block_time};
     if (max_seconds_since_start < 0) {
         throw SystemClockError{strprintf(
             "System clock is more than %d minutes behind chain start MTP (%s vs %s).",
-            MAX_FUTURE_BLOCK_TIME / 60,
+            m_consensus_params.max_future_block_time / 60,
             FormatISO8601DateTime(TicksSinceEpoch<std::chrono::seconds>(now)),
             FormatISO8601DateTime(chain_start.GetMedianTimePast()))};
     }
@@ -182,6 +182,19 @@ bool HeadersSyncState::ValidateAndStoreHeadersCommitments(std::span<const CBlock
     return true;
 }
 
+bool HeadersSyncState::CheckDifficulty(const CBlockHeader& header, int64_t height, int64_t previous_time, uint32_t previous_nbits)
+{
+    if (m_consensus_params.asert_half_life == 0) {
+        return PermittedDifficultyTransition(m_consensus_params, height, previous_nbits, header.nBits);
+    }
+    if (m_chain_start.nHeight > 0) {
+        m_anchor_time = Assert(m_chain_start.GetAncestor(1))->GetBlockTime();
+    } else if (height == 1) {
+        m_anchor_time = header.GetBlockTime();
+    }
+    return header.nBits == GetNextWorkASERT(m_consensus_params, height - 1, previous_time, m_anchor_time);
+}
+
 bool HeadersSyncState::ValidateAndProcessSingleHeader(const CBlockHeader& current)
 {
     Assume(m_download_state == State::PRESYNC);
@@ -194,8 +207,7 @@ bool HeadersSyncState::ValidateAndProcessSingleHeader(const CBlockHeader& curren
     // work chain if they compress the work into as few blocks as possible,
     // so don't let anyone give a chain that would violate the difficulty
     // adjustment maximum.
-    if (!PermittedDifficultyTransition(m_consensus_params, next_height,
-                m_last_header_received.nBits, current.nBits)) {
+    if (!CheckDifficulty(current, next_height, m_last_header_received.GetBlockTime(), m_last_header_received.nBits)) {
         LogDebug(BCLog::NET, "Initial headers sync aborted with peer=%d: invalid difficulty transition at height=%i (presync phase)\n", m_id, next_height);
         return false;
     }
@@ -236,14 +248,16 @@ bool HeadersSyncState::ValidateAndStoreRedownloadedHeader(const CBlockHeader& he
 
     // Check that the difficulty adjustments are within our tolerance:
     uint32_t previous_nBits{0};
+    int64_t previous_time{0};
     if (!m_redownloaded_headers.empty()) {
         previous_nBits = m_redownloaded_headers.back().nBits;
+        previous_time = m_redownloaded_headers.back().nTime;
     } else {
         previous_nBits = m_chain_start.nBits;
+        previous_time = m_chain_start.GetBlockTime();
     }
 
-    if (!PermittedDifficultyTransition(m_consensus_params, next_height,
-                previous_nBits, header.nBits)) {
+    if (!CheckDifficulty(header, next_height, previous_time, previous_nBits)) {
         LogDebug(BCLog::NET, "Initial headers sync aborted with peer=%d: invalid difficulty transition at height=%i (redownload phase)\n", m_id, next_height);
         return false;
     }

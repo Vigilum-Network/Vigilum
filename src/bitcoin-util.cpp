@@ -15,6 +15,7 @@
 #include <compat/compat.h>
 #include <core_io.h>
 #include <crypto/sha256.h>
+#include <pow.h>
 #include <streams.h>
 #include <univalue.h>
 #include <util/exception.h>
@@ -127,6 +128,19 @@ static int Grind(const std::vector<std::string>& args, std::string& strPrint)
         return EXIT_FAILURE;
     }
 
+    if (const auto& consensus{Params().GetConsensus()}; consensus.pow_randomx) {
+        header.nNonce = 0;
+        uint64_t max_tries{std::numeric_limits<uint32_t>::max()};
+        if (!MineRandomX(header, consensus, max_tries, [] { return false; })) {
+            strPrint = "Could not satisfy difficulty target";
+            return EXIT_FAILURE;
+        }
+        DataStream ss{};
+        ss << header;
+        strPrint = HexStr(ss);
+        return EXIT_SUCCESS;
+    }
+
     uint32_t nBits = header.nBits;
     std::atomic<bool> found{false};
     uint32_t proposed_nonce{};
@@ -184,7 +198,12 @@ static int GetChainParams(const std::vector<std::string>& args, std::string& str
         pow.pushKV("limit", consensus.powLimit.ToString());
         if (!consensus.fPowNoRetargeting) {
             pow.pushKV("target_spacing", TicksSeconds(consensus.PowTargetSpacing()));
-            pow.pushKV("difficulty_retarget_interval", consensus.DifficultyAdjustmentInterval());
+            if (consensus.asert_half_life) {
+                pow.pushKV("algorithm", "randomx");
+                pow.pushKV("asert_half_life", consensus.asert_half_life);
+            } else {
+                pow.pushKV("difficulty_retarget_interval", consensus.DifficultyAdjustmentInterval());
+            }
             std::string mindiff_blocks = (consensus.fPowAllowMinDifficultyBlocks ?
                   (consensus.enforce_BIP94 ? "bip94" : "yes") : "no");
             pow.pushKV("mindiff_blocks", mindiff_blocks);

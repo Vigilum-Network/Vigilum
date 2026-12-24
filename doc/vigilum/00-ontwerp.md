@@ -1,6 +1,6 @@
 # Vigilum (VGLM), "the Arctic chain": ontwerpdocument fase 0
 
-Versie 0.3, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1 en 2 zijn gebouwd; zie hoofdstuk 16.
+Versie 0.4, 24 december 2026. Status: **goedgekeurd op 24 december 2026**. Fase 1, 2 en 3 zijn gebouwd; zie hoofdstuk 16.
 
 > Vigilum is niet geauditeerd. Dit document bevat geen belofte over koers of rendement. Bedragen in dollar zijn rekenvoorbeelden.
 
@@ -375,6 +375,38 @@ Beperkingen op dit moment:
 - **De knop "Claim airdrop" bestaat nog niet.** De regels werken en zijn getest, maar het wallet-commando komt in fase 4.
 - **Snel starten met een momentopname (assumeutxo) is uitgeschakeld**, omdat de stand van de pot daar niet in zit.
 - **Wie zelf munten naar een onuitgeefbaar script stuurt, is ze kwijt.** Dat kan op elke chain. De teller blijft ze als "in omloop" tellen.
+
+### Fase 3: RandomX, moeilijkheid en aanvallen
+
+**RandomX** (`src/pow_randomx.cpp`, `src/pow.cpp`)
+
+- Gebruikt wordt RandomX v2: versie 2.0.1 plus de herstellingen tot 14 december 2026 (commit `d59ab58`). Alleen de instellingen zijn aangepast, op plaatsen die de makers zelf veilig noemen.
+- **Er is geen onafhankelijke audit van RandomX v2 gevonden.** De vier audits uit 2019 gaan over v1.
+- De naam van een blok (hash) blijft SHA-256. RandomX bepaalt alleen of er genoeg rekenwerk in zit.
+- De RandomX-sleutel verandert elke week en volgt uit de tijd in het blok. Zo kan een node elk blok controleren zonder de vorige blokken te kennen. De makers raden een hash uit de keten aan; een vaste reeks sleutels noemen ze als alternatief. Nadeel: toekomstige sleutels zijn vooraf bekend.
+- Een node gebruikt 256 MB extra geheugen, en 512 MB zodra er twee sleutels in gebruik zijn.
+- Eén controle duurt ongeveer 29 ms op de ontwikkel-pc. Een jaar geschiedenis kost zo'n 4 uur op één kern; bij de eerste synchronisatie rekenen meerdere kernen mee.
+
+**Moeilijkheid** (ASERT)
+
+- Halveringstijd **3 uur**, bevestigd door simulaties. Telkens als de keten 3 uur voorloopt op schema, wordt minen twee keer zo moeilijk. Bij 3 uur achterstand wordt het twee keer zo makkelijk.
+
+| Simulatie | 1 uur | 3 uur | 12 uur |
+|---|---:|---:|---:|
+| Schommeling bij gelijke rekenkracht | 7,7% | 4,4% | 1,9% |
+| Extra blokken als er plots 10x zoveel rekenkracht is | 206 | 611 | 2.348 |
+| Extra blokken op dag 1 als de start 100x te makkelijk is | 398 | 1.195 | 4.489 |
+
+- Er wordt gerekend vanaf blok 1. Tijd tussen het genesisblok en blok 1 telt dus niet als achterstand.
+- **Startmoeilijkheid**: die kiezen we vlak voor mainnet, op basis van de verwachte rekenkracht. Is ze veel te laag, dan krijgen de eerste miners in de eerste uren veel extra blokken (zie de laatste rij).
+- Staat de keten lang stil, dan haalt ze de achterstand daarna versneld in. Er komen nooit meer munten dan het schema toelaat.
+
+**Bescherming**
+
+- Een blok mag hooguit 10 minuten in de toekomst liggen.
+- Nieuwe munten zijn pas na 240 blokken te besteden.
+- Een bijgewerkte node draait nooit automatisch meer dan 60 blokken terug. Ze toont dan een waarschuwing en de beheerder kiest zelf. Tijdens de eerste synchronisatie geldt deze grens niet.
+- **Risico van die grens**: valt het netwerk langer dan een uur in twee stukken uiteen, dan kunnen beide helften bij hun eigen keten blijven tot mensen ingrijpen.
 
 ## Bronnen
 

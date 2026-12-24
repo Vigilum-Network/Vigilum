@@ -117,6 +117,7 @@ BASE_SCRIPTS = [
     'feature_assumeutxo.py',
     'feature_vigilum_economy.py',
     'feature_vigilum_network.py',
+    'feature_vigilum_pow.py',
     'mempool_updatefromblock.py',
     'mempool_persist.py',
     # vv Tests less than 60s vv

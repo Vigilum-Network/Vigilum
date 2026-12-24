@@ -6,6 +6,7 @@
 #define BITCOIN_CONSENSUS_ISSUANCE_H
 
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <serialize.h>
 
 #include <cstdint>
@@ -87,6 +88,8 @@ struct FeePot {
 };
 
 /** What the money rules demand from the transactions in one block. */
+struct Params;
+
 struct FeeRules {
     //! Mandatory fee per virtual byte.
     CAmount minimum_per_vbyte{0};
@@ -99,10 +102,12 @@ struct FeeRules {
         CAmount circulating; //!< All coins outside the pot at the snapshot.
     };
     std::optional<Claim> claim;
+    int coinbase_maturity{COINBASE_MATURITY};
 };
 
 /** Rules for a block at `height`, given the pot after the block before it. */
 FeeRules GetFeeRules(const Issuance& issuance, int height, const FeePot& previous);
+FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous);
 
 CAmount GetMinimumFee(const CTransaction& tx, const FeeRules& rules);
 

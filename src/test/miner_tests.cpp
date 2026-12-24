@@ -66,6 +66,12 @@ struct MinerTestingSetup : public TestingSetup {
         // feature_vigilum_economy.py covers block templates under Vigilum's rules.
         auto& consensus{const_cast<Consensus::Params&>(m_node.chainman->GetConsensus())};
         consensus.issuance = {};
+        // This test finds its own nonces with SHA-256d.
+        consensus.pow_randomx = false;
+        consensus.asert_half_life = 0;
+        consensus.fPowNoRetargeting = true;
+        consensus.coinbase_maturity = COINBASE_MATURITY;
+        consensus.max_future_block_time = MAX_FUTURE_BLOCK_TIME;
         consensus.nSubsidyHalvingInterval = 210'000;
     }
     void TestPackageSelection(const CScript& scriptPubKey, const std::vector<CTransactionRef>& txFirst) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

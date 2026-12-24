@@ -121,9 +121,11 @@ public:
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
         consensus.MinBIP9WarningHeight = 0;
-        consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
-        consensus.nPowTargetTimespan = 24 * 60 * 60; // one day; replaced by ASERT in phase 3
-        consensus.nPowTargetSpacing = 60; // one minute
+        consensus.powLimit = uint256{"0000ffff00000000000000000000000000000000000000000000000000000000"};
+        consensus.nPowTargetTimespan = 24 * 60 * 60; // only for version bits and statistics; ASERT sets the difficulty
+        // PROVISIONAL starting difficulty (the lowest). Choose it at launch from the expected hashrate:
+        // if it is far too low, the first miners get many blocks in the first hours.
+        consensus.SetVigilumPow(/*start_bits=*/0x1f00ffff);
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
@@ -156,9 +158,9 @@ public:
         // PROVISIONAL. The real mainnet genesis block is created at launch, with a
         // news headline of that day, so that nobody can have mined in advance.
         // init.cpp refuses to start on mainnet until then.
-        genesis = CreateVigilumGenesisBlock("Vigilum provisional mainnet genesis - replaced at launch", 1798070400, 773907224, 0x1d00ffff);
+        genesis = CreateVigilumGenesisBlock("Vigilum provisional mainnet genesis - replaced at launch", 1798070400, 2737, 0x1f00ffff);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"00000000c983eda5db01047cf1cb06f9cffeb1bfbafdeb616c2ad582eabfb4c8"});
+        assert(consensus.hashGenesisBlock == uint256{"c81d650f65891cfd12ca905c60e378c741f76026fb8ab0ced21e1acaa5a09a47"});
         assert(genesis.hashMerkleRoot == uint256{"5b0fab06907bd57175c2410a8f4283421216cef3b2baa83413b863879b419945"});
 
 
@@ -320,9 +322,9 @@ public:
         consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
         consensus.MinBIP9WarningHeight = 0;
-        consensus.powLimit = uint256{"0000ffff00000000000000000000000000000000000000000000000000000000"};
-        consensus.nPowTargetTimespan = 60 * 60; // one hour; a longer period would overflow with this easy powLimit. Replaced by ASERT in phase 3
-        consensus.nPowTargetSpacing = 60; // one minute
+        consensus.powLimit = uint256{"0fffff0000000000000000000000000000000000000000000000000000000000"} /* 16 hashes: one PC can run it */;
+        consensus.nPowTargetTimespan = 60 * 60; // only for version bits and statistics; ASERT sets the difficulty
+        consensus.SetVigilumPow(/*start_bits=*/0x200fffff);
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
@@ -348,9 +350,9 @@ public:
         m_assumed_blockchain_size = 1;
         m_assumed_chain_state_size = 1;
 
-        genesis = CreateVigilumGenesisBlock("Vigilum testnet 24/Dec/2026 - the Arctic chain", 1798070400, 6441, 0x1f00ffff);
+        genesis = CreateVigilumGenesisBlock("Vigilum testnet 24/Dec/2026 - the Arctic chain", 1798070400, 34, 0x200fffff);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"00002045285dd4b26b33e59dce2d730d8f251675dd220cb3cd15c8f1c0e494b9"});
+        assert(consensus.hashGenesisBlock == uint256{"b5f6b7f8ddef4a2073f09cb6cea23e595660c4b637e74c67a7bae50fd4310a95"});
         assert(genesis.hashMerkleRoot == uint256{"b0e6901cf5cea0526529d5a033252e9c3b62811e311e91b128ed80ef70ea082b"});
 
         vFixedSeeds.clear();
@@ -540,6 +542,7 @@ public:
         consensus.fPowAllowMinDifficultyBlocks = true;
         consensus.enforce_BIP94 = opts.enforce_bip94;
         consensus.fPowNoRetargeting = true;
+        if (opts.randomx) consensus.SetVigilumPow(/*start_bits=*/0x207fffff);
 
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;
@@ -562,9 +565,9 @@ public:
 
         ApplyDeploymentOptions(opts.dep_opts);
 
-        genesis = CreateVigilumGenesisBlock("Vigilum regtest - the Arctic chain", 1296688602, 0, 0x207fffff);
+        genesis = CreateVigilumGenesisBlock("Vigilum regtest - the Arctic chain", 1296688602, opts.randomx ? 2 : 0, 0x207fffff);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"0f8558c316de70a341bbfd7ac1bfb5aaf277585a409567cbad4587c055fd8300"});
+        assert(consensus.hashGenesisBlock == (opts.randomx ? uint256{"06524fc128c82b2d208bb335caddfc7faa48e8fb840934b9b9b533d123a6816e"} : uint256{"0f8558c316de70a341bbfd7ac1bfb5aaf277585a409567cbad4587c055fd8300"}));
         assert(genesis.hashMerkleRoot == uint256{"149a512e673dc218239e2d3a9dc071e6f7ab0f568cbd3cab130797045b7ea74b"});
 
         vFixedSeeds.clear(); //!< Regtest mode doesn't have any fixed seeds.

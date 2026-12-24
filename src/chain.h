@@ -27,7 +27,7 @@
  * Maximum amount of time that a block timestamp is allowed to exceed the
  * current time before the block will be accepted.
  */
-inline constexpr int64_t MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60;
+inline constexpr int64_t MAX_FUTURE_BLOCK_TIME = 2 * 60 * 60; // only the default: see Consensus::Params::max_future_block_time
 
 /**
  * Timestamp window used as a grace period by code that compares external

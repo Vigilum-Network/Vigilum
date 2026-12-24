@@ -32,7 +32,7 @@ BOOST_AUTO_TEST_CASE(genesis_has_no_premine)
         BOOST_CHECK_EQUAL(genesis.vtx[0]->GetValueOut(), 0);
         BOOST_CHECK(genesis.vtx[0]->vout[0].scriptPubKey.IsUnspendable());
         BOOST_CHECK(genesis.hashMerkleRoot == BlockMerkleRoot(genesis));
-        BOOST_CHECK(CheckProofOfWork(genesis.GetHash(), genesis.nBits, params->GetConsensus()));
+        BOOST_CHECK(CheckProofOfWork(genesis, params->GetConsensus()));
         BOOST_CHECK(genesis.GetHash() == params->GetConsensus().hashGenesisBlock);
         hashes.insert(genesis.GetHash());
     }

@@ -37,6 +37,10 @@
 #include <policy/settings.h>
 #include <policy/truc_policy.h>
 #include <pow.h>
+#include <pow_randomx.h>
+#include <common/system.h>
+#include <thread>
+#include <atomic>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <random.h>
@@ -304,7 +308,7 @@ Consensus::FeeRules Chainstate::NextBlockFeeRules() const
 {
     AssertLockHeld(::cs_main);
     const CBlockIndex* tip{m_chain.Tip()};
-    return Consensus::GetFeeRules(m_chainman.GetConsensus().issuance, m_chain.Height() + 1, tip ? tip->m_fee_pot : Consensus::FeePot{});
+    return Consensus::GetFeeRules(m_chainman.GetConsensus(), m_chain.Height() + 1, tip ? tip->m_fee_pot : Consensus::FeePot{});
 }
 
 void Chainstate::MaybeUpdateMempoolForReorg(
@@ -388,7 +392,7 @@ void Chainstate::MaybeUpdateMempoolForReorg(
                 const Coin& coin{CoinsTip().AccessCoin(txin.prevout)};
                 assert(!coin.IsSpent());
                 const auto mempool_spend_height{m_chain.Tip()->nHeight + 1};
-                if (coin.IsCoinBase() && mempool_spend_height - coin.nHeight < COINBASE_MATURITY) {
+                if (coin.IsCoinBase() && mempool_spend_height - coin.nHeight < m_chainman.GetConsensus().coinbase_maturity) {
                     return true;
                 }
             }
@@ -2535,7 +2539,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     std::vector<int> prevheights;
     const Consensus::FeePot& previous_pot{pindex->pprev->m_fee_pot};
-    const Consensus::FeeRules fee_rules{Consensus::GetFeeRules(params.GetConsensus().issuance, pindex->nHeight, previous_pot)};
+    const Consensus::FeeRules fee_rules{Consensus::GetFeeRules(params.GetConsensus(), pindex->nHeight, previous_pot)};
     CAmount nFees = 0;       // all fees
     CAmount locked_fees = 0; // the part of nFees that goes to the fee pot
     CAmount claimed = 0;     // airdrop bonuses
@@ -3171,15 +3175,51 @@ bool Chainstate::ConnectTip(
  * Return the tip of the chain with the most work in it, that isn't
  * known to be invalid (it's however far from certain to be valid).
  */
+bool Chainstate::IsReorgTooDeep(const CBlockIndex& candidate)
+{
+    AssertLockHeld(::cs_main);
+    const int limit{m_chainman.GetConsensus().max_reorg_depth};
+    CBlockIndex* tip{m_chain.Tip()};
+    // While syncing, a node must be able to leave a wrong chain.
+    if (limit == 0 || !tip || m_chainman.IsInitialBlockDownload()) return false;
+
+    // In the middle of a reorg the tip is a block with less work. Measure from the chain that we are
+    // leaving, or we could not return to it when the new chain turns out to be invalid.
+    if (!m_reorg_base || m_reorg_base->nStatus & BLOCK_FAILED_VALID || m_reorg_base->nChainWork <= tip->nChainWork) {
+        m_reorg_base = tip;
+    }
+    const CBlockIndex* fork{LastCommonAncestor(m_reorg_base, &candidate)};
+    return m_reorg_base->nHeight - Assert(fork)->nHeight > limit;
+}
+
 CBlockIndex* Chainstate::FindMostWorkChain()
 {
     AssertLockHeld(::cs_main);
+    const CBlockIndex* refused{nullptr};
+    const auto update_warning{[&] {
+        if (refused == m_refused_reorg) return;
+        m_refused_reorg = refused;
+        if (refused) {
+            m_chainman.GetNotifications().warningSet(kernel::Warning::DEEP_REORG_REFUSED,
+                strprintf(_("Warning: a chain with more work replaces more than %d blocks and was refused. This can be an attack, or this node was cut off from the network. Do not trust recent payments until you know which chain is right."), m_chainman.GetConsensus().max_reorg_depth));
+            LogWarning("Refused a reorganization to block %s at height %d: it replaces more than %d blocks. To follow it anyway, use invalidateblock on the first block of the current chain that you want to leave.",
+                       refused->GetBlockHash().ToString(), refused->nHeight, m_chainman.GetConsensus().max_reorg_depth);
+        } else {
+            m_chainman.GetNotifications().warningUnset(kernel::Warning::DEEP_REORG_REFUSED);
+        }
+    }};
     do {
         CBlockIndex *pindexNew = nullptr;
 
         // Find the best candidate header.
         {
+            refused = nullptr;
             std::set<CBlockIndex*, CBlockIndexWorkComparator>::reverse_iterator it = setBlockIndexCandidates.rbegin();
+            // Skip chains that would replace too many blocks. They stay candidates.
+            while (it != setBlockIndexCandidates.rend() && IsReorgTooDeep(**it)) {
+                if (!refused) refused = *it;
+                ++it;
+            }
             if (it == setBlockIndexCandidates.rend())
                 return nullptr;
             pindexNew = *it;
@@ -3221,8 +3261,10 @@ CBlockIndex* Chainstate::FindMostWorkChain()
                 break;
             }
         }
-        if (!fInvalidAncestor)
+        if (!fInvalidAncestor) {
+            update_warning();
             return pindexNew;
+        }
     } while(true);
 }
 
@@ -3884,7 +3926,7 @@ void ChainstateManager::ReceivedBlockTransactions(const CBlock& block, CBlockInd
 static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
     // Check proof of work matches claimed amount
-    if (fCheckPOW && !CheckProofOfWork(block.GetHash(), block.nBits, consensusParams))
+    if (fCheckPOW && !CheckProofOfWork(block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "proof of work failed");
 
     return true;
@@ -4076,8 +4118,32 @@ void ChainstateManager::GenerateCoinbaseCommitment(CBlock& block, const CBlockIn
 
 bool HasValidProofOfWork(std::span<const CBlockHeader> headers, const Consensus::Params& consensusParams)
 {
-    return std::ranges::all_of(headers,
-                               [&](const auto& header) { return CheckProofOfWork(header.GetHash(), header.nBits, consensusParams); });
+    const auto valid{[&](const CBlockHeader& header) { return CheckProofOfWork(header, consensusParams); }};
+    if (!consensusParams.pow_randomx) return std::ranges::all_of(headers, valid);
+
+    // RandomX is slow, so use several cores. Work on one key at a time, to never have more than two
+    // keys of 256 MiB in memory, and first check a single header: junk then costs little.
+    while (!headers.empty()) {
+        if (!valid(headers.front())) return false;
+        const int64_t epoch{GetRandomXEpoch(headers.front())};
+        const auto same_key{std::ranges::find_if(headers, [&](const auto& header) { return GetRandomXEpoch(header) != epoch; })};
+        const auto part{headers.subspan(1, (same_key - headers.begin()) - 1)};
+        std::atomic<size_t> next{0};
+        std::atomic<bool> all_valid{true};
+        const auto work{[&] {
+            for (size_t i; all_valid && (i = next++) < part.size();) {
+                if (!valid(part[i])) all_valid = false;
+            }
+        }};
+        std::vector<std::thread> threads;
+        const size_t helpers{std::min<size_t>(std::max(1, GetNumCores() - 1), part.size())};
+        for (size_t i{1}; i < helpers; ++i) threads.emplace_back(work);
+        work();
+        for (auto& thread : threads) thread.join();
+        if (!all_valid) return false;
+        headers = headers.subspan(part.size() + 1);
+    }
+    return true;
 }
 
 bool IsBlockMutated(const CBlock& block, bool check_witness_root)
@@ -4161,7 +4227,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     }
 
     // Check timestamp
-    if (block.Time() > NodeClock::now() + std::chrono::seconds{MAX_FUTURE_BLOCK_TIME}) {
+    if (block.Time() > NodeClock::now() + std::chrono::seconds{consensusParams.max_future_block_time}) {
         return state.Invalid(BlockValidationResult::BLOCK_TIME_FUTURE, "time-too-new", "block timestamp too far in the future");
     }
 
@@ -4298,6 +4364,8 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
 bool ChainstateManager::ProcessNewBlockHeaders(std::span<const CBlockHeader> headers, bool min_pow_checked, BlockValidationState& state, const CBlockIndex** ppindex)
 {
     AssertLockNotHeld(cs_main);
+    // Do the slow part without holding the lock. The result is remembered; failures are handled below.
+    if (GetConsensus().pow_randomx) (void)HasValidProofOfWork(headers, GetConsensus());
     {
         LOCK(cs_main);
         for (const CBlockHeader& header : headers) {
@@ -4461,6 +4529,8 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool min_pow_checked, bool* new_block)
 {
     AssertLockNotHeld(cs_main);
+    // Do the slow part without holding the lock. The result is remembered; failures are handled below.
+    if (GetConsensus().pow_randomx) (void)CheckProofOfWork(*block, GetConsensus());
 
     {
         CBlockIndex *pindex = nullptr;

@@ -873,6 +873,12 @@ protected:
 
     void InvalidBlockFound(CBlockIndex* pindex, const BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
     CBlockIndex* FindMostWorkChain() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! Whether switching to this chain would revert more blocks than Consensus::Params::max_reorg_depth.
+    bool IsReorgTooDeep(const CBlockIndex& candidate) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+    //! The best tip we had; differs from the current tip only during a reorg.
+    CBlockIndex* m_reorg_base GUARDED_BY(::cs_main){nullptr};
+    //! The chain for which the user was last warned.
+    const CBlockIndex* m_refused_reorg GUARDED_BY(::cs_main){nullptr};
 
     bool RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& inputs) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 

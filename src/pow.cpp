@@ -5,15 +5,29 @@
 
 #include <pow.h>
 
+#include <pow_randomx.h>
+
 #include <arith_uint256.h>
 #include <chain.h>
 #include <primitives/block.h>
 #include <uint256.h>
 #include <util/check.h>
 
+#include <common/system.h>
+#include <cuckoocache.h>
+#include <sync.h>
+#include <atomic>
+#include <shared_mutex>
+#include <thread>
+#include <vector>
+
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
     assert(pindexLast != nullptr);
+    if (params.asert_half_life > 0) {
+        const CBlockIndex* anchor{pindexLast->nHeight > 0 ? pindexLast->GetAncestor(1) : pindexLast};
+        return GetNextWorkASERT(params, pindexLast->nHeight, pindexLast->GetBlockTime(), Assert(anchor)->GetBlockTime());
+    }
     unsigned int nProofOfWorkLimit = UintToArith256(params.powLimit).GetCompact();
 
     // Only change once per difficulty adjustment interval
@@ -168,4 +182,125 @@ bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Par
         return false;
 
     return true;
+}
+
+unsigned int CalculateASERT(const arith_uint256& ref_target, int64_t spacing, int64_t time_diff, int64_t height_diff, const arith_uint256& pow_limit, int64_t half_life)
+{
+    assert(ref_target > 0 && ref_target <= pow_limit);
+    assert(height_diff >= 0 && half_life > 0);
+
+    // target = ref_target * 2^(exponent / 65536)
+    const int64_t exponent{((time_diff - spacing * (height_diff + 1)) * 65536) / half_life};
+    int64_t shifts{exponent >> 16};
+    const uint64_t frac{static_cast<uint64_t>(exponent - shifts * 65536)};
+    assert(frac < 65536);
+    // 65536 * 2^(frac / 65536), approximated by a cubic polynomial with an error below 0.013%.
+    const uint32_t factor = 65536 + ((195766423245049ULL * frac + 971821376ULL * frac * frac + 5127ULL * frac * frac * frac + (1ULL << 47)) >> 48);
+
+    // The specification needs a limit below 2^224, or the multiplication overflows. Vigilum starts
+    // with easier targets. A target comes from 24 significant bits, so the low bits of a large one
+    // are zero, and leaving them out until the end changes nothing.
+    arith_uint256 target{ref_target};
+    if (target.bits() > 224) {
+        target >>= 32;
+        shifts += 32;
+    }
+    target *= factor;
+    shifts -= 16;
+    if (shifts <= 0) {
+        target >>= static_cast<unsigned int>(std::min<int64_t>(-shifts, 256));
+    } else {
+        if (target.bits() + shifts > 256) return pow_limit.GetCompact();
+        target <<= static_cast<unsigned int>(shifts);
+    }
+    if (target == 0) return arith_uint256{1}.GetCompact();
+    if (target > pow_limit) return pow_limit.GetCompact();
+    return target.GetCompact();
+}
+
+unsigned int GetNextWorkASERT(const Consensus::Params& params, int64_t last_height, int64_t last_time, int64_t anchor_time)
+{
+    if (last_height == 0) return params.asert_start_bits;
+    const auto start{Assert(DeriveTarget(params.asert_start_bits, params.powLimit))};
+    // Block 1 is on schedule by definition, as if its parent came exactly one interval earlier.
+    const int64_t anchor_parent_time{anchor_time - params.nPowTargetSpacing};
+    return CalculateASERT(*start, params.nPowTargetSpacing, last_time - anchor_parent_time, last_height - 1, UintToArith256(params.powLimit), params.asert_half_life);
+}
+
+namespace {
+/** Block IDs are SHA-256d hashes, so their bytes can be used as they are. */
+struct BlockIdHasher {
+    template <uint8_t i>
+    uint32_t operator()(const uint256& id) const
+    {
+        static_assert(i < 8);
+        return ReadLE32(id.data() + 4 * i);
+    }
+};
+
+/** Headers with valid RandomX proof of work: about a million, or two years. */
+class VerifiedHeaders
+{
+    std::shared_mutex m_mutex;
+    CuckooCache::cache<uint256, BlockIdHasher> m_cache;
+
+public:
+    VerifiedHeaders() { m_cache.setup_bytes(32 << 20); }
+    bool Contains(const uint256& id)
+    {
+        std::shared_lock lock{m_mutex};
+        return m_cache.contains(id, /*erase=*/false);
+    }
+    void Add(const uint256& id)
+    {
+        std::unique_lock lock{m_mutex};
+        m_cache.insert(uint256{id});
+    }
+};
+
+VerifiedHeaders& GetVerifiedHeaders()
+{
+    static VerifiedHeaders headers;
+    return headers;
+}
+} // namespace
+
+bool CheckProofOfWork(const CBlockHeader& header, const Consensus::Params& params)
+{
+    if (!params.pow_randomx) return CheckProofOfWork(header.GetHash(), header.nBits, params);
+    if (EnableFuzzDeterminism()) return CheckProofOfWork(header.GetHash(), header.nBits, params);
+
+    const auto target{DeriveTarget(header.nBits, params.powLimit)};
+    if (!target) return false;
+    const uint256 id{header.GetHash()}; // commits to the whole header
+    if (GetVerifiedHeaders().Contains(id)) return true;
+    if (UintToArith256(GetRandomXHash(header)) > *target) return false;
+    GetVerifiedHeaders().Add(id);
+    return true;
+}
+
+bool MineRandomX(CBlockHeader& header, const Consensus::Params& params, uint64_t& max_tries, const std::function<bool()>& interrupted)
+{
+    assert(params.pow_randomx);
+    std::atomic<uint64_t> next{0};
+    std::atomic<bool> found{false};
+    const uint32_t first{header.nNonce};
+    const uint64_t limit{std::min<uint64_t>(max_tries, uint64_t{std::numeric_limits<uint32_t>::max()} - first)};
+    uint32_t nonce{0};
+    const auto work{[&, candidate = header]() mutable {
+        while (!found && !interrupted()) {
+            const uint64_t i{next++};
+            if (i >= limit) return;
+            candidate.nNonce = first + static_cast<uint32_t>(i);
+            if (CheckProofOfWork(candidate, params) && !found.exchange(true)) nonce = candidate.nNonce;
+        }
+    }};
+    std::vector<std::thread> threads;
+    for (int i{1}; i < GetNumCores(); ++i) threads.emplace_back(work);
+    auto own_work{work};
+    own_work();
+    for (auto& thread : threads) thread.join();
+    max_tries -= std::min<uint64_t>(next, limit);
+    if (found) header.nNonce = nonce;
+    return found;
 }

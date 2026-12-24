@@ -252,6 +252,12 @@ private:
     /** Store the latest header received while in PRESYNC (initialized to m_chain_start) */
     CBlockHeader m_last_header_received;
 
+    /** Time of block 1, the anchor of ASERT, on the chain of this peer. */
+    int64_t m_anchor_time{0};
+
+    /** Check the difficulty of a header. Exact with ASERT; otherwise PermittedDifficultyTransition(). */
+    bool CheckDifficulty(const CBlockHeader& header, int64_t height, int64_t previous_time, uint32_t previous_nbits);
+
     /** Height of m_last_header_received */
     int64_t m_current_height{0};
 

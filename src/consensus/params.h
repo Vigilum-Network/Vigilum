@@ -6,6 +6,7 @@
 #ifndef BITCOIN_CONSENSUS_PARAMS_H
 #define BITCOIN_CONSENSUS_PARAMS_H
 
+#include <consensus/consensus.h>
 #include <consensus/issuance.h>
 #include <script/verify_flags.h>
 #include <uint256.h>
@@ -124,6 +125,31 @@ struct Params {
       */
     bool enforce_BIP94;
     bool fPowNoRetargeting;
+    /** Proof of work with RandomX. If false, SHA-256d (regtest only, for the inherited tests). */
+    bool pow_randomx{false};
+    /** ASERT adjusts the difficulty at every block; it doubles or halves for every half-life that the
+     *  chain is ahead of or behind schedule. 0 = Bitcoin's rules (regtest only). */
+    int64_t asert_half_life{0};
+    /** Difficulty of block 1. */
+    uint32_t asert_start_bits{0};
+    /** How many seconds the time of a block may be ahead of the clock of a node. */
+    int64_t max_future_block_time{2 * 60 * 60};
+    /** Coins from mining can be spent after this many blocks. */
+    int coinbase_maturity{COINBASE_MATURITY};
+    /** A synced node never reverts more blocks than this by itself. 0 = no limit. */
+    int max_reorg_depth{0};
+
+    /** Vigilum's rules for proof of work, and the protection of a small chain. */
+    void SetVigilumPow(uint32_t start_bits)
+    {
+        pow_randomx = true;
+        asert_half_life = 3 * 60 * 60;
+        asert_start_bits = start_bits;
+        coinbase_maturity = 240;
+        max_future_block_time = 10 * 60;
+        max_reorg_depth = 60;
+        nPowTargetSpacing = 60;
+    }
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
     std::chrono::seconds PowTargetSpacing() const

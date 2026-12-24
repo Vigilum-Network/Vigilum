@@ -9,6 +9,8 @@
 #include <consensus/params.h>
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 
 class CBlockHeader;
 class CBlockIndex;
@@ -29,7 +31,32 @@ std::optional<arith_uint256> DeriveTarget(unsigned int nBits, uint256 pow_limit)
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params&);
 unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nFirstBlockTime, const Consensus::Params&);
 
-/** Check whether a block hash satisfies the proof-of-work requirement specified by nBits */
+/**
+ * ASERT (aserti3-2d, https://upgradespecs.bitcoincashnode.org/2020-11-15-asert), in integers only.
+ *
+ * @param[in] ref_target   target of the anchor block
+ * @param[in] time_diff    time of the last block minus the time of the anchor's parent
+ * @param[in] height_diff  height of the last block minus the height of the anchor
+ */
+unsigned int CalculateASERT(const arith_uint256& ref_target, int64_t spacing, int64_t time_diff, int64_t height_diff, const arith_uint256& pow_limit, int64_t half_life);
+
+/**
+ * Difficulty of the block after `last_height`. Block 1 is the anchor, and not the genesis block, so
+ * that time between the two does not count as being behind schedule.
+ */
+unsigned int GetNextWorkASERT(const Consensus::Params& params, int64_t last_height, int64_t last_time, int64_t anchor_time);
+
+/**
+ * Check the proof of work of a header: RandomX on Vigilum's networks, SHA-256d on regtest. The block
+ * ID is always SHA-256d. Remembers valid headers, because a RandomX check is slow.
+ */
+bool CheckProofOfWork(const CBlockHeader& header, const Consensus::Params&);
+
+/** Find a nonce for RandomX with all processor cores. Lowers max_tries by the number of hashes. */
+bool MineRandomX(CBlockHeader& header, const Consensus::Params&, uint64_t& max_tries, const std::function<bool()>& interrupted);
+
+/** SHA-256d rule only; use the function above for headers.
+ *  Check whether a block hash satisfies the proof-of-work requirement specified by nBits */
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&);
 bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Params&);
 

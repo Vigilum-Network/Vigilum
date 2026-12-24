@@ -11,12 +11,13 @@ its own genesis block. No Bitcoin balances are carried over and there is no prem
 Status
 ------
 
-Phase 2 of 6: own network, issuance and fee pot on a local testnet.
+Phase 3 of 6: own network, issuance, fee pot and RandomX mining on a local testnet.
 
 | Part | Now | Planned |
 |---|---|---|
-| Mining | SHA-256 (inherited) | RandomX, phase 3 |
-| Difficulty | Bitcoin's rule, once a day (testnet: hourly) | ASERT every block, phase 3 |
+| Mining | RandomX v2 on CPUs, with Vigilum's own configuration (**v2 has no known independent audit**) | simple miner, phase 6 |
+| Difficulty | ASERT, adjusted at every block, 3 hours half-life | done |
+| Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | tests with many nodes, phase 5 |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |
 | Airdrop | Consensus rules for claims in years 55-59 | wallet command, phase 4 |
@@ -37,7 +38,7 @@ Build and try it (Ubuntu 24.04)
     cmake -B build -GNinja -DENABLE_IPC=OFF
     cmake --build build -j4
     contrib/vigilum/local-testnet.sh start
-    contrib/vigilum/local-testnet.sh mine 101
+    contrib/vigilum/local-testnet.sh mine 241
     contrib/vigilum/local-testnet.sh send 1
     contrib/vigilum/local-testnet.sh stop
 
@@ -45,7 +46,11 @@ Build and try it (Ubuntu 24.04)
 rules are in [src/consensus/issuance.h](src/consensus/issuance.h).
 
 On regtest, Bitcoin's reward schedule is the default, because the inherited tests need it. Add
-`-testblocksperyear=10` to use Vigilum's rules with very short years.
+`-testblocksperyear=10` to use Vigilum's rules with very short years. In the same way,
+`-testrandomx` turns on RandomX, ASERT and the protection against attacks.
+
+A node needs 256 to 512 MB of memory for RandomX, on top of what Bitcoin Core uses. See
+[src/randomx/README-VIGILUM.md](src/randomx/README-VIGILUM.md) for the exact version.
 
 Tests
 -----

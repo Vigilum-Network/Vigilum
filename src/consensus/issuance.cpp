@@ -4,6 +4,8 @@
 
 #include <consensus/issuance.h>
 
+#include <consensus/params.h>
+
 #include <arith_uint256.h>
 #include <coins.h>
 #include <consensus/consensus.h>
@@ -59,6 +61,13 @@ CAmount Issuance::IssuedUntil(int height) const
         reward = NextYear(reward);
     }
     return total;
+}
+
+FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous)
+{
+    FeeRules rules{GetFeeRules(params.issuance, height, previous)};
+    rules.coinbase_maturity = params.coinbase_maturity;
+    return rules;
 }
 
 FeeRules GetFeeRules(const Issuance& issuance, int height, const FeePot& previous)

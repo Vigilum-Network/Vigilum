@@ -170,11 +170,14 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
     block_out.reset();
     block.hashMerkleRoot = BlockMerkleRoot(block);
 
-    while (max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckProofOfWork(block.GetHash(), block.nBits, chainman.GetConsensus()) && !chainman.m_interrupt) {
+    if (chainman.GetConsensus().pow_randomx) {
+        if (!MineRandomX(block, chainman.GetConsensus(), max_tries, [&] { return bool{chainman.m_interrupt}; })) return max_tries > 0 && !chainman.m_interrupt;
+    }
+    while (!chainman.GetConsensus().pow_randomx && max_tries > 0 && block.nNonce < std::numeric_limits<uint32_t>::max() && !CheckProofOfWork(block.GetHash(), block.nBits, chainman.GetConsensus()) && !chainman.m_interrupt) {
         ++block.nNonce;
         --max_tries;
     }
-    if (max_tries == 0 || chainman.m_interrupt) {
+    if (!chainman.GetConsensus().pow_randomx && (max_tries == 0 || chainman.m_interrupt)) {
         return false;
     }
     if (block.nNonce == std::numeric_limits<uint32_t>::max()) {
@@ -337,7 +340,7 @@ static RPCMethod generateblock()
 {
     return RPCMethod{"generateblock",
         "Mine a set of ordered transactions to a specified address or descriptor and return the block hash.\n"
-        "Transaction fees are not collected in the block reward.",
+        "Transaction fees are not collected in the block reward. With Vigilum's issuance rules, transactions must therefore pay exactly the mandatory fee.",
         {
             {"output", RPCArg::Type::STR, RPCArg::Optional::NO, "The address or descriptor to send the newly generated bitcoin to."},
             {"transactions", RPCArg::Type::ARR, RPCArg::Optional::NO, "An array of hex strings which are either txids or raw transactions.\n"

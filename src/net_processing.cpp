@@ -99,6 +99,7 @@ TRACEPOINT_SEMAPHORE(net, misbehaving_connection);
  *  Timeout = base + per_header * (expected number of headers) */
 static constexpr auto HEADERS_DOWNLOAD_TIMEOUT_BASE = 15min;
 static constexpr auto HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER = 1ms;
+static constexpr auto HEADERS_DOWNLOAD_TIMEOUT_PER_RANDOMX_HEADER = 40ms;
 /** How long to wait for a peer to respond to a getheaders request */
 static constexpr auto HEADERS_RESPONSE_TIME{2min};
 /** Protect at least this many outbound peers from disconnection due to slow/
@@ -2862,6 +2863,19 @@ void PeerManagerImpl::SendBlockTransactions(CNode& pfrom, Peer& peer, const CBlo
 
 bool PeerManagerImpl::CheckHeadersPoW(const std::vector<CBlockHeader>& headers, Peer& peer)
 {
+    if (m_chainparams.GetConsensus().pow_randomx) {
+        // Do the cheap checks first, because RandomX is slow.
+        if (!CheckHeadersAreContinuous(headers)) {
+            Misbehaving(peer, "non-continuous headers sequence");
+            return false;
+        }
+        // Preparing a RandomX key is even slower. Do not do that for keys that are not in use yet.
+        if (std::ranges::any_of(headers, [now = NodeClock::now()](const auto& header) { return header.Time() > now + 24h; })) {
+            LogDebug(BCLog::NET, "ignoring headers from the far future, peer=%d", peer.m_id);
+            return false;
+        }
+    }
+
     // Do these headers have proof-of-work matching what's claimed?
     if (!HasValidProofOfWork(headers, m_chainparams.GetConsensus())) {
         Misbehaving(peer, "header with invalid proof of work");
@@ -6164,7 +6178,7 @@ bool PeerManagerImpl::SendMessages(CNode& node)
                         (
                          // Convert HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER to microseconds before scaling
                          // to maintain precision
-                         std::chrono::microseconds{HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER} *
+                         std::chrono::microseconds{consensusParams.pow_randomx ? HEADERS_DOWNLOAD_TIMEOUT_PER_RANDOMX_HEADER : HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER} *
                          Ticks<std::chrono::seconds>(NodeClock::now() - m_chainman.m_best_header->Time()) / consensusParams.nPowTargetSpacing
                         );
                     nSyncStarted++;

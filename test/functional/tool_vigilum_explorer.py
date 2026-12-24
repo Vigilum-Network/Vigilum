@@ -64,7 +64,7 @@ class ExplorerTest(BitcoinTestFramework):
         def ready():
             try:
                 return self.ask("/api/status")
-            except OSError:
+            except (OSError, AssertionError): # not started, or the index is not ready (503)
                 return False
         self.wait_until(ready)
         node.createwallet("w")
@@ -98,10 +98,14 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal(self.ask(f"/api/address/{target}")["pending"], [{"txid": txid, "change": 150_000_000}])
         assert_equal(self.ask(f"/api/address/{target}/coins")["coins"][0]["height"], None)
         assert_equal(len(self.ask(f"/api/address/{address}/coins")["coins"]), 3 - len(tx["inputs"]))
+        issued = {103: int(node.getsupplyinfo()["issued"] * COIN)}
         self.generatetodescriptor(node, 1, HONEST)
+        issued[104] = int(node.getsupplyinfo()["issued"] * COIN)
         # A payment is never missing or counted twice while the new block is processed.
         for _ in range(200):
-            height = self.ask("/api/status")["height"]
+            status = self.ask("/api/status")
+            height = status["height"]
+            assert_equal(status["issued"], issued[height])
             answer = self.ask(f"/api/address/{target}")
             assert_equal(answer["balance"] + sum(p["change"] for p in answer["pending"]), 150_000_000)
             assert_equal(len(self.ask(f"/api/address/{target}/coins")["coins"]), 1)

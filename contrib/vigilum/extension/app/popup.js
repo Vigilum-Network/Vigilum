@@ -32,7 +32,7 @@ const show = (...parts) => { clearTimeout(timer); ++screen; view.replaceChildren
 const coins = units => {
   const value = units < 0n ? -units : units;
   const rest = String(value % core.COIN).padStart(8, "0").replace(/0{1,6}$/, "");
-  return (units < 0n ? "−" : "") + (value / core.COIN).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB") + (root.lang === "nl" ? "," : ".") + rest + " VGLM";
+  return (units < 0n ? "−" : "") + String(value / core.COIN).replace(/\B(?=(\d{3})+$)/g, "\u00a0") + (root.lang === "nl" ? "," : ".") + rest + " VGLM";
 };
 const ERRORS = {
   "no-server": ["Geen verbinding met de server. Controleer je internet of het serveradres bij Instellingen.", "No connection to the server. Check your internet or the server address in Settings."],

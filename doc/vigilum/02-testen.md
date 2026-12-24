@@ -63,6 +63,6 @@ Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest
 
 ## Alles samen starten
 
-`contrib/vigilum/testnet.sh` start drie nodes, de website (http://localhost:8054) en de miner. Ctrl+C, het venster sluiten of `testnet.sh stop` stopt alles netjes. Met `VIGILUM_THREADS=0` mint hij niet. Alles luistert alleen op je eigen computer.
+`contrib/vigilum/testnet.sh` start drie nodes, de website (http://localhost:8054) en de miner. Ctrl+C, het venster sluiten of `testnet.sh stop` stopt alles netjes. Met `VIGILUM_THREADS=0` mint hij niet. Alles luistert alleen op je eigen computer. `testnet.sh give` vraagt een adres en stuurt er 25 testmunten naartoe.
 
 Staat het testnet een tijd uit, dan komen er in die tijd geen blokken bij. Na een lange pauze is minen eerst makkelijker, tot de achterstand is ingehaald.

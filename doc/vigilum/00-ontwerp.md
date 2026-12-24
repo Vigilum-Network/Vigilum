@@ -486,9 +486,9 @@ Niet getest: nodes op verschillende computers en in verschillende landen, maande
 
 - Een eigen simpele miner staat in `src/vigilum-miner.cpp`, zie [03-minen.md](03-minen.md). Hij gebruikt per computer één keer 2,1 GB geheugen in plaats van 256 MB en is daardoor sneller dan de ingebouwde `generatetoaddress`.
 
-**Browserextensie**: klaar en getest in Chrome, zie [04-extensie.md](04-extensie.md). Ze staat nog niet in een winkel.
+**Browserextensie**: klaar en getest in Chrome, Edge en Firefox, zie [04-extensie.md](04-extensie.md). Ze staat nog niet in een winkel.
 
-**Nog te doen:** het netwerk, de explorer en de website publiek online zetten.
+**Besluit (24 december 2026):** het testnet draait alleen op de computer van de maker, als die aanstaat. Een server komt er pas bij de livegang. Testen met andere mensen over het echte internet is dus nog niet gebeurd; dat komt op de lijst met open risico's vóór mainnet.
 
 ## Bronnen
 

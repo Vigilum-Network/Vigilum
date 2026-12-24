@@ -80,6 +80,7 @@ class Explorer:
         self.lock = threading.Lock() # one writer
         self.mempool = {}
         self.status_cache = (0, None)
+        self.supply = None # at the last block in the index
         with self.connect() as db:
             db.executescript(SCHEMA)
 
@@ -106,6 +107,10 @@ class Explorer:
                         continue
                     height = tip["height"] + 1 if tip else 0
                     if height > best:
+                        supply = self.rpc("getsupplyinfo")
+                        if supply["blockhash"] != tip["hash"]:
+                            continue # a new block came in between
+                        self.supply = supply
                         break
                     block = self.rpc("getblock", self.rpc("getblockhash", height), 2)
                     if tip and block["previousblockhash"] != tip["hash"]:
@@ -164,16 +169,14 @@ class Explorer:
         when, answer = self.status_cache
         if time.time() - when < 2:
             return answer
-        db = self.connect()
-        try:
-            # The last block in the index, not that of the node: answers about addresses must fit with it.
-            height = db.execute("SELECT MAX(height) FROM blocks").fetchone()[0]
-        finally:
-            db.close()
-        chain, supply, mining = self.rpc("getblockchaininfo"), self.rpc("getsupplyinfo"), self.rpc("getmininginfo")
+        # Everything is about the last block in the index, not that of the node: it must fit with the answers about addresses.
+        supply = self.supply
+        if not supply:
+            raise OSError("the index is not ready")
+        chain, mining = self.rpc("getblockchaininfo"), self.rpc("getmininginfo")
         answer = {
             "network": {"main": "mainnet", "testnet4": "testnet"}.get(chain["chain"], chain["chain"]),
-            "height": height or 0, "time": chain["time"], "syncing": chain["initialblockdownload"],
+            "height": supply["height"], "time": chain["time"], "syncing": chain["initialblockdownload"],
             "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool),
             "year": supply["year"], "min_fee_rate": 10,
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},

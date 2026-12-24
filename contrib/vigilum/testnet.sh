@@ -5,6 +5,7 @@
 #
 # Run the private testnet, the website and the miner together, until Ctrl+C,
 # until the window is closed, or until "testnet.sh stop".
+# "testnet.sh give" asks for an address and sends test coins to it.
 # Settings: VIGILUM_LOCAL_DIR, VIGILUM_THREADS (0: no miner), VIGILUM_OPEN (command that opens the website).
 export LC_ALL=C
 set -uo pipefail
@@ -29,7 +30,16 @@ case "${1:-run}" in
     kill -TERM "$(cat "$DIR/pid")"
     for _ in $(seq 120); do if ! running; then echo "Alles is gestopt. Je munten zijn bewaard."; exit 0; fi; sleep 0.5; done
     echo "Stoppen duurt te lang. Kijk in $DIR/testnet.log"; exit 1 ;;
-  *) echo "Usage: $0 [run | stop]"; exit 1 ;;
+  give)
+    if ! running; then echo "Vigilum draait niet. Start het eerst."; exit 1; fi
+    read -r -p "Naar welk adres (tvglm1...)? " address
+    address="$(echo "$address" | tr -d '[:space:]')"
+    if ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "Dit is geen Vigilum-testnetadres."; exit 1; fi
+    if txid="$("$HERE/local-testnet.sh" cli 0 sendtoaddress "$address" 25 2>&1)"; then
+      echo "25 testmunten verstuurd. Ze staan na ongeveer een minuut in een blok."; echo "$SITE/explorer#/tx/$txid"; exit 0
+    fi
+    echo "Dat lukte niet: $txid"; exit 1 ;;
+  *) echo "Usage: $0 [run | stop | give]"; exit 1 ;;
 esac
 
 exec 9>"$DIR/lock"

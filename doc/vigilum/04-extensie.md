@@ -32,4 +32,4 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer).
 
-Met de hand uitgevoerd op 24 december 2026, tegen drie nodes op één computer: ontvangen, versturen, wisselgeld, alles versturen, herstellen in beide richtingen, een liegende server, en alle schermen in Chrome 159. **Nog niet getest:** Edge, Brave en Firefox.
+Met de hand uitgevoerd op 24 december 2026, tegen drie nodes op één computer: ontvangen, versturen, wisselgeld, alles versturen, herstellen in beide richtingen, een liegende server, en alle schermen in Chrome 159. De schermen zijn ook getest in Edge en Firefox 162 (wallet maken, ontvangen en versturen). **Nog niet getest:** Brave.

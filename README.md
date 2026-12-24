@@ -19,7 +19,7 @@ Phase 5 of 6 is done, and phase 6 (public testnet) has started: own network, iss
 | Difficulty | ASERT, adjusted at every block, 3 hours half-life | done |
 | Attacks | At most 60 blocks reorg, 240 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | public testnet, phase 6 |
 | Simple miner | `vigilum-miner`, see [03-minen.md](doc/vigilum/03-minen.md) | signed Windows version |
-| Browser extension | see [04-extensie.md](doc/vigilum/04-extensie.md), tested in Chrome | in browser stores |
+| Browser extension | see [04-extensie.md](doc/vigilum/04-extensie.md), tested in Chrome, Edge and Firefox | in browser stores |
 | Website and explorer | [contrib/vigilum/web](contrib/vigilum/web), on this computer only | public, phase 6 |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |

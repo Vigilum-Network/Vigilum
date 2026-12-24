@@ -60,3 +60,9 @@ Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest
 ## Bekende storing door de klok van WSL
 
 `interface_bitcoin_cli.py` meet een wachttijd met de gewone klok. In WSL2 kan die klok terugspringen; op 24 december 2026 was dat elke 32 seconden ongeveer 1,56 seconde. De test faalt dan soms met `AssertionError: ... < ...`, zonder dat er iets mis is. Stop ook een lokaal testnet voordat je alle tests draait: het gebruikt poorten die de tests nodig hebben.
+
+## Alles samen starten
+
+`contrib/vigilum/testnet.sh` start drie nodes, de website (http://localhost:8054) en de miner. Ctrl+C, het venster sluiten of `testnet.sh stop` stopt alles netjes. Met `VIGILUM_THREADS=0` mint hij niet. Alles luistert alleen op je eigen computer.
+
+Staat het testnet een tijd uit, dan komen er in die tijd geen blokken bij. Na een lange pauze is minen eerst makkelijker, tot de achterstand is ingehaald.

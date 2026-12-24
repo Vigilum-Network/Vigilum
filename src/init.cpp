@@ -187,7 +187,7 @@ static constexpr int MIN_CORE_FDS = MIN_LEVELDB_FDS + NUM_FDS_MESSAGE_CAPTURE;
 /**
  * The PID file facilities.
  */
-static const char* BITCOIN_PID_FILENAME = "bitcoind.pid";
+static const char* BITCOIN_PID_FILENAME = "vigilumd.pid";
 /**
  * True if this process has created a PID file.
  * Used to determine whether we should remove the PID file on shutdown.
@@ -1180,6 +1180,15 @@ bool AppInitParameterInteraction(const ArgsManager& args)
                 InitWarning(strprintf(_("Unrecognised option \"%s\" provided in -test=<option>."), option));
             }
         }
+    }
+
+    // Vigilum: only the test networks may run. Mainnet is not live, and the
+    // inherited testnet3 and signet chains are Bitcoin networks.
+    if (chainparams.GetChainType() == ChainType::MAIN) {
+        return InitError(Untranslated("Vigilum mainnet is not live yet. Use -testnet4 (Vigilum testnet) or -regtest."));
+    }
+    if (chainparams.GetChainType() != ChainType::TESTNET4 && chainparams.GetChainType() != ChainType::REGTEST) {
+        return InitError(Untranslated("This chain is not available in Vigilum. Use -testnet4 (Vigilum testnet) or -regtest."));
     }
 
     // Prevent setting deployment parameters on mainnet.

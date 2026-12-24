@@ -442,3 +442,14 @@ endif()
 if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
+
+# Vigilum: keep the upstream target names (easier to merge security fixes from
+# Bitcoin Core), but give the programs their own file names.
+foreach(tool IN ITEMS d -cli -tx -util -wallet -node)
+  if(TARGET bitcoin${tool})
+    set_target_properties(bitcoin${tool} PROPERTIES OUTPUT_NAME vigilum${tool})
+  endif()
+endforeach()
+if(TARGET bitcoin)
+  set_target_properties(bitcoin PROPERTIES OUTPUT_NAME vigilum)
+endif()

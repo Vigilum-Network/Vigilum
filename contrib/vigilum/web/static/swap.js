@@ -3,7 +3,7 @@
 // calculates and shows everything again. What this site asks is in /site.json, and becomes a part of the order.
 (async () => {
   const site = await (await fetch("/site.json")).json();
-  const rate = site.rate / 100, FEE = () => number(rate, 2) + "%", explorer = path => `${site.explorer}/explorer#/${path}`;
+  const rate = site.rate / 100, FEE = () => number(rate, 2) + "%", explorer = path => `${near(site.explorer)}/explorer#/${path}`;
   for (const node of document.querySelectorAll(".site")) node.textContent = site.name;
   document.title = site.name;
   document.getElementById("explorer").href = explorer("");
@@ -11,9 +11,16 @@
   if (site.address) treasury.href = explorer("address/" + site.address); else treasury.remove();
   const view = document.getElementById("view");
   const ASK = (text, ask, main = false) => { const b = el("button", { type: "button", className: main ? "main" : "" }, text); b.dataset.vigilum = ask; return b; };
-  const needWallet = () => el("div", { className: "nowallet box" }, el("p", {}, t("De Vigilum-extensie is hier nog niet actief. Je kunt alles bekijken, maar nog niet ruilen.", "The Vigilum extension is not active here yet. You can look at everything, but not swap.")), el("button", { type: "button", onclick: help }, t("Zet de extensie aan", "Turn on the extension")));
+  const elsewhere = () => t("Je bekijkt deze site vanaf een ander toestel. Ruilen kan alleen op de pc waar Vigilum draait, met de extensie.", "You are looking at this site from another device. Swapping is only possible on the PC that runs Vigilum, with the extension.");
+  const needWallet = () => far ? el("div", { className: "nowallet box" }, el("p", {}, elsewhere())) : el("div", { className: "nowallet box" }, el("p", {}, t("De Vigilum-extensie is hier nog niet actief. Je kunt alles bekijken, maar nog niet ruilen.", "The Vigilum extension is not active here yet. You can look at everything, but not swap.")), el("button", { type: "button", onclick: help }, t("Zet de extensie aan", "Turn on the extension")));
   // Without the extension the buttons cannot do anything, so say what is missing.
   function help() {
+    if (far) {
+      const note = el("dialog", { className: "help", onclose: () => note.remove() }, el("p", {}, elsewhere()), el("button", { type: "button", className: "main", onclick: () => note.close() }, t("Sluiten", "Close")));
+      document.body.append(note);
+      note.showModal();
+      return;
+    }
     const steps = list => el("ol", {}, ...list.map(text => el("li", {}, text)));
     const box = el("dialog", { className: "help", onclose: () => box.remove() }, el("h2", {}, t("Zet je wallet aan voor deze site", "Turn on your wallet for this site")),
       el("p", {}, t("De extensie werkt alleen op sites die jij toelaat. Dat doe je één keer.", "The extension only works on sites that you allow. You do that once.")),

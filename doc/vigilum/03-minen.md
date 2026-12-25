@@ -44,6 +44,8 @@ De map `tweede-pc` bevat alles voor een pc op hetzelfde netwerk, met de stappen 
 
 De tweede pc heeft een eigen node en controleert dus alles zelf. Valt de verbinding weg, dan wacht de miner. Anders zou die pc een eigen, losse keten maken, en na 180 blokken komen twee ketens nooit meer vanzelf samen.
 
+De website zelf bekijken op die pc of op je telefoon? Open `knoppen/site-openen.cmd` op de eerste pc. De site staat dan op `http://<adres van de eerste pc>:8154`, alleen op je eigen netwerk en zonder ruilen. `site-sluiten.cmd` zet ze weer dicht.
+
 ## Windows
 
 De Windows-versie is nog niet digitaal ondertekend. Smart App Control van Windows 11 blokkeert haar daarom. Zet die beveiliging niet uit voor Vigilum. Gebruik zolang de Linux-versie in WSL2. Omdat de testcomputer Smart App Control gebruikt, is de Windows-versie nog **niet getest**.

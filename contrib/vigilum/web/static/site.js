@@ -18,6 +18,9 @@ function coins(units, short = false) {
   const sign = negative ? "−" : "";
   return sign + group(String(value / 100000000n)) + (short ? "" : (root.lang === "nl" ? "," : ".") + rest) + " VGLM";
 }
+/** On another device in the same network the site has port 8154 and the swap site 8155: then links must go there too. */
+const far = /^815[45]$/.test(location.port);
+const near = url => far ? url.replace(/^http:\/\/localhost:80(5[45])/, `http://${location.hostname}:81$1`) : url;
 async function api(path) {
   const response = await fetch("/api/" + path);
   const answer = await response.json();

@@ -256,7 +256,7 @@ export const parseAmount = text => parseUnits(text, 8, MAX_SUPPLY);
 
 // --- What a pool gives: the same calculations as in src/consensus/pool.cpp. pool: {coins, units, shares} ---
 const LOCKED_SHARES = 1000n;
-const withoutFee = amount => amount - amount / 10000n * 30n - (amount % 10000n * 30n + 9999n) / 10000n;
+export const withoutFee = amount => amount - amount / 10000n * 30n - (amount % 10000n * 30n + 9999n) / 10000n;
 const least = (a, b) => a < b ? a : b;
 /** What a swap gets at the price of its block. others: orders that wait for the same block. */
 export function quoteSwap(pool, buys, amount, others = []) {

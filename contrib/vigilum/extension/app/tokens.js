@@ -92,6 +92,27 @@ const choice = (text, options) => {
   return { input, label: el("label", {}, text, input) };
 };
 const slippage = () => choice(t("Hoeveel minder dan verwacht is nog goed?", "How much less than expected is still good?"), [[50, percent(0.5)], [100, percent(1)], [300, percent(3)]]);
+/** For reading, not for signing: at most six digits, but never less than the whole part. */
+const rough = (value, decimals) => {
+  const cut = 10n ** BigInt(Math.max(0, Math.min(decimals, String(value).length - 6)));
+  return amount(value - value % cut, decimals);
+};
+/** The two prices of a pool: of one token and of one VGLM. */
+const prices = ({ coins: all, units: many }, facts) => {
+  const one = 10n ** BigInt(facts.decimals);
+  return [[t("Prijs", "Price"), `1 ${facts.symbol} = ${rough(all * one * 10n ** 10n / many, 18)} VGLM`, "strong"], ["", `1 VGLM = ${rough(core.COIN * many / all, facts.decimals)} ${facts.symbol}`]];
+};
+/** What the numbers in a form mean, calculated again with every key. lines: gives the lines, or null if it cannot be calculated yet. */
+function preview(inputs, lines) {
+  const out = el("div", { id: "preview" });
+  const update = () => {
+    const list = lines();
+    out.replaceChildren(...list ? [el("h2", {}, t("Berekening", "Calculation")), box(list)] : []);
+  };
+  for (const input of inputs) input.addEventListener("input", update);
+  update();
+  return out;
+}
 /** A warning that must be ticked before something can be signed. */
 const accept = text => el("label", { className: "line error" }, el("input", { type: "checkbox", required: true }), text);
 
@@ -116,18 +137,35 @@ async function swap(id, buys, typed = "", site = null) {
   many.label.prepend(text);
   direction.input.onchange = () => { text.textContent = t("Hoeveel geef je? In ", "How much do you give? In ") + (direction.input.value === "buy" ? "VGLM" : facts.symbol); };
   direction.input.onchange();
-  show(el("h1", {}, t("Ruilen", "Swap")), asks(site), box(identity(facts)), form([direction.label, many.label, limit.label], t("Verder", "Next"), async () => {
-    const buying = direction.input.value === "buy", give = buying ? core.parseAmount(many.input.value) : core.parseUnits(many.input.value, facts.decimals);
+  const typedNow = () => {
+    const buying = direction.input.value === "buy";
+    return { buying, give: buying ? core.parseAmount(many.input.value) : core.parseUnits(many.input.value, facts.decimals) };
+  };
+  // The fee of a site is on top of what you pay in VGLM, or goes off what you get in VGLM.
+  const quote = ({ pool, waiting }, buying, give) => {
+    const left = value => buying ? value : value - core.siteFee(site, value);
+    const now = core.quoteSwap(pool, buying, give), before = core.quoteSwap(pool, buying, give, waiting);
+    // The limit follows from the last block. If it followed from waiting orders, somebody could push it down with fake ones.
+    return { now, expected: left(before), minimum: core.lowest(left(now), limit.input.value), impact: core.priceImpact(pool, buying, give), fee: core.siteFee(site, buying ? give : before) };
+  };
+  const calculation = preview([direction.input, many.input, limit.input], () => {
+    const { buying, give } = typedNow();
+    if (!facts.pool) return null;
+    const market = prices(facts.pool, facts);
+    if (!give) return market;
+    const { now, expected, minimum, impact, fee } = quote(facts, buying, give), got = value => buying ? `${rough(value, facts.decimals)} ${facts.symbol}` : `${rough(value, 8)} VGLM`;
+    if (!now) return market;
+    return [...market, [t("Je krijgt ongeveer", "You get about"), got(expected), "strong"], [t("Je krijgt minstens", "You get at least"), got(minimum)], [t("Prijs verschuift", "Price moves by"), percent(impact)],
+      [t("Kost van de pool (0,30%)", "Fee of the pool (0.30%)"), (buying ? coins(give - core.withoutFee(give)) : units(give - core.withoutFee(give), facts)) + t(", al verrekend", ", already included")], ...site ? [[t(`Kost van deze site (${percent(site.rate / 100)})`, `Fee of this site (${percent(site.rate / 100)})`), coins(fee)]] : []];
+  });
+  show(el("h1", {}, t("Ruilen", "Swap")), asks(site), box(identity(facts)), form([direction.label, many.label, limit.label, calculation], t("Verder", "Next"), async () => {
+    const { buying, give } = typedNow();
     if (!give) throw new Error(buying ? "bad-amount" : "bad-units");
     const { pool, waiting } = await wallet.token(id); // as it is now
     if (!pool) throw new Error("no-pool");
-    // The limit follows from the last block. If it followed from waiting orders, somebody could push it down with fake ones.
-    // The fee of a site is on top of what you pay in VGLM, or goes off what you get in VGLM.
-    const left = value => buying ? value : value - core.siteFee(site, value);
-    const now = core.quoteSwap(pool, buying, give), minimum = core.lowest(left(now), limit.input.value), before = core.quoteSwap(pool, buying, give, waiting), expected = left(before), impact = core.priceImpact(pool, buying, give);
+    const { now, expected, minimum, impact, fee } = quote({ pool, waiting }, buying, give);
     if (!now) throw new Error("too-little");
     const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum: buying ? minimum : core.beforeSiteFee(site, minimum), site });
-    const fee = core.siteFee(site, buying ? give : before);
     const asked = site ? [[t(`Kost van deze site (${percent(site.rate / 100)})`, `Fee of this site (${percent(site.rate / 100)})`), coins(fee) + (buying ? "" : t(", al afgetrokken", ", already taken off")), "strong"],
       ...buying ? [[t("Je betaalt samen", "You pay in total"), coins(give + fee)]] : []] : [];
     const paid = value => buying ? coins(value) : units(value, facts), got = value => buying ? units(value, facts) : coins(value);
@@ -141,21 +179,32 @@ async function addLiquidity(id, typed = "") {
   const facts = await loading(() => wallet.token(id));
   if (!facts) return;
   const paid = field("VGLM", { type: "text", inputMode: "decimal", value: typed }), many = field(facts.symbol, { type: "text", inputMode: "decimal" });
+  const inRatio = (pool, second) => (second * pool.units + pool.coins - 1n) / pool.coins;
+  const calculation = preview([paid.input, many.input], () => {
+    const second = core.parseAmount(paid.input.value), { pool } = facts;
+    if (pool && !second) return prices(pool, facts);
+    const give = pool ? inRatio(pool, second) : core.parseUnits(many.input.value, facts.decimals), sum = second && give && give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
+    if (!sum) return pool ? prices(pool, facts) : null;
+    if (pool) return [...prices(pool, facts), [t("Je geeft hoogstens", "You give at most"), `${coins(second)} + ${units(give, facts)}`, "strong"], [t("Je deel van de pool", "Your part of the pool"), percent(100 * Number(sum.shares) / Number(pool.shares + sum.shares))]];
+    const part = 100 * Number(give) / Number(facts.supply), start = { coins: second, units: give };
+    return [...prices(start, facts), [t("In de pool", "In the pool"), t(`${part && part < 0.01 ? "minder dan " + percent(0.01) : percent(part)} van alle ${facts.symbol}`, `${part && part < 0.01 ? "less than " + percent(0.01) : percent(part)} of all ${facts.symbol}`)],
+      ...[1n, 10n].map(n => [t(`Iemand koopt voor ${n} VGLM`, `Somebody buys for ${n} VGLM`), t(`krijgt ${rough(core.quoteSwap(start, true, n * core.COIN), facts.decimals)} ${facts.symbol}, ${percent(core.priceImpact(start, true, n * core.COIN))} slechter dan de prijs hierboven`, `gets ${rough(core.quoteSwap(start, true, n * core.COIN), facts.decimals)} ${facts.symbol}, ${percent(core.priceImpact(start, true, n * core.COIN))} worse than the price above`)])];
+  });
   show(el("h1", {}, facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool")), box(identity(facts)),
     el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, in de verhouding van nu. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, in the ratio of now. You get shares, and a part of the 0.30% that every swap costs.")
       : t("Dit token heeft nog geen pool. De twee aantallen die je kiest, bepalen samen de eerste prijs.", "This token has no pool yet. The two amounts that you choose set the first price.")),
-    form([paid.label, facts.pool ? null : many.label].filter(Boolean), t("Verder", "Next"), async () => {
+    form([paid.label, facts.pool ? null : many.label, calculation].filter(Boolean), t("Verder", "Next"), async () => {
       const second = core.parseAmount(paid.input.value);
       if (!second) throw new Error("bad-amount");
       const { pool } = await wallet.token(id);
       if (Boolean(pool) !== Boolean(facts.pool)) return addLiquidity(id, paid.input.value); // somebody else started it
-      const give = pool ? (second * pool.units + pool.coins - 1n) / pool.coins : core.parseUnits(many.input.value, facts.decimals);
+      const give = pool ? inRatio(pool, second) : core.parseUnits(many.input.value, facts.decimals);
       if (!give) throw new Error("bad-units");
       const quote = give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
       if (!quote) throw new Error("too-little");
       const plan = await wallet.prepareOrder({ kind: "add", token: id, amount: give, second, minimum: core.lowest(quote.shares, 50) });
       review(plan, [[t("Je geeft hoogstens", "You give at most"), `${coins(second)} + ${units(give, facts)}`], ...pool ? [[t("Je deel van de pool", "Your part of the pool"), percent(100 * Number(quote.shares) / Number(pool.shares + quote.shares))]]
-        : [[t("Eerste prijs", "First price"), `1 ${facts.symbol} = ${coins(second * 10n ** BigInt(facts.decimals) / give)}`]], ...identity(facts), ...ordered(plan)],
+        : prices({ coins: second, units: give }, facts).map(([key, ...rest]) => [key && t("Eerste prijs", "First price"), ...rest]), ...identity(facts), ...ordered(plan)],
       [accept(t("Ik kan hiermee verlies maken. Verandert de prijs, dan kunnen mijn aandelen minder waard zijn dan wat ik erin legde.", "I can lose money with this. If the price changes, my shares can be worth less than what I put in."))], OUTCOME(), () => addLiquidity(id, paid.input.value));
     }, go.home));
 }

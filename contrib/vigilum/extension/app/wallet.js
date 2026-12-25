@@ -148,9 +148,9 @@ export class Wallet {
     if (!/^[0-9a-f]{64}$/.test(id)) throw new Error("bad-token");
     let facts;
     try { facts = await this.ask("token/" + id); } catch (e) { throw e.message === "not found" ? new Error("bad-token") : e; }
-    if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8)) throw new Error("no-server");
+    if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8 || !/^[1-9][0-9]{0,18}$/.test(facts.supply))) throw new Error("no-server");
     const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
-    return { id, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+    return { id, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
       waiting: (facts.waiting || []).map(o => ({ kind: o.kind, amount: BigInt(o.amount) })) };
   }
   /** Sign and send what prepare() made. */

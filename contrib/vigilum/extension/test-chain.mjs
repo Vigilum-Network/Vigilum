@@ -191,7 +191,7 @@ test("a server that lies about tokens or coins cannot make you lose them", async
 });
 test("a server with a strange token", async () => {
   const real = globalThis.fetch;
-  for (const change of [{ symbol: "<b>" }, { symbol: "\u202eICE" }, { decimals: 30 }, { decimals: -1 }, { decimals: "2" }]) {
+  for (const change of [{ symbol: "<b>" }, { symbol: "\u202eICE" }, { decimals: 30 }, { decimals: -1 }, { decimals: "2" }, { supply: "0" }, { supply: "1.5" }, { supply: undefined }]) {
     globalThis.fetch = async (...args) => new Response(JSON.stringify({ ...await (await real(...args)).json(), ...change }));
     try { await assert.rejects(wallet.token(id), /no-server/); } finally { globalThis.fetch = real; }
   }

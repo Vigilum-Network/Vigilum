@@ -36,6 +36,10 @@ De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools,
 - **Minstens** volgt alleen uit de pool na het laatste blok, min 0,5% (of 1% of 3%, als je dat kiest). Zo kan niemand met nepopdrachten je minimum omlaag duwen.
 - Een ruil die de prijs meer dan 1% verschuift, en liquiditeit toevoegen, vragen eerst een extra vinkje.
 
+### De berekening
+
+Bij ruilen, een pool starten en liquiditeit toevoegen loopt een berekening mee terwijl je typt: de prijs in beide richtingen, wat je krijgt en hoeveel de prijs verschuift. Ze is afgerond. De precieze getallen staan op het scherm "Klopt dit?", berekend met de pool van dat moment.
+
 ### Ruilsites met een eigen kost
 
 Een ruilsite mag een kost vragen: zie [06-ruilsite.md](06-ruilsite.md).

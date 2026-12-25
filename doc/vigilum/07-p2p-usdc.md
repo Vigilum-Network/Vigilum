@@ -2,6 +2,8 @@
 
 Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd**, behalve een proef met het kluisje op een testketen (deel 4).
 
+> **Dit ligt stil sinds 25 december 2026.** De eigenaar van het project vond het risico te groot dat iemand geld verliest door te laat te zijn. Een eigen brug voor USDC of BTC ligt ook stil: dan bewaar je geld van anderen, en dat is juridisch het zwaarst. Tot er een andere oplossing is, toont Vigilum geen dollarprijs.
+
 ## 1. In het kort
 
 - Koper en verkoper ruilen rechtstreeks. Niemand bewaart geld van een ander, ook ArcticOwl niet.

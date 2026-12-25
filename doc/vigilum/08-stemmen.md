@@ -1,0 +1,145 @@
+# Stemmen op Vigilum (DAO-pagina)
+
+Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd of getest.**
+
+## 1. In het kort
+
+- Wie VGLM heeft, stemt met zijn eigen munten. Je geeft ze nooit af en kunt er altijd aan.
+- Er zijn twee soorten vragen:
+
+| Soort | Voorbeeld | Wat gebeurt er met de uitslag? |
+|---|---|---|
+| **Bindend** | Wat kost een token starten? | De keten voert het zelf uit. Niemand kan het tegenhouden of aanpassen |
+| **Advies** | Wat doen we met geld uit de ArcticOwl Treasury? | Iedereen ziet de uitslag. De eigenaar van de wallet moet het zelf uitvoeren |
+
+- De belangrijkste regels van Vigilum staan vast. Daar kan niemand over stemmen.
+- De eerste stemming komt pas een jaar na de start.
+
+## 2. Waarom stemmen over de tokenkost?
+
+Een token starten kost nu 10 VGLM extra, bovenop de gewone netwerkkost. Dat geld gaat naar de fee pot. Zou één VGLM ooit 10 000 dollar waard zijn, dan kost een token 100 000 dollar. Dat is een rekenvoorbeeld, geen verwachting.
+
+De keten kent de dollarprijs niet, en mag er ook niet op vertrouwen: zo'n prijs kan iemand sturen. Mensen kunnen het wel beoordelen.
+
+## 3. Wat vaststaat en wat niet
+
+| Hier kan over gestemd worden | Hier nooit |
+|---|---|
+| De extra kost voor een token: tussen **0,01 en 10 VGLM** | Het maximum van 54 000 000 VGLM |
+| | De uitgifte: 54 jaar, elk jaar 4% minder |
+| | De fee pot en de verdeling in jaar 55 tot 108 |
+| | Munten van iemand afnemen, bevriezen of terugdraaien |
+| | De post-quantum handtekeningen |
+| | De bloktijd van 20 seconden |
+
+- De bovengrens blijft 10 VGLM: duurder dan bij de start wordt het nooit.
+- De ondergrens is er omdat elk token voor altijd plaats inneemt op alle nodes. Gratis tokens zouden de keten volspammen.
+- De kost mag dus ook weer omhoog, tot hoogstens 10. Dat is nodig als er te veel spam komt.
+
+"Nooit" betekent: niet via een stemming. Wie de code verandert, maakt een andere keten. Elke node-eigenaar kiest zelf of die meegaat.
+
+## 4. Hoe een bindende stemming verloopt
+
+Er is elke drie maanden één vaste vraag: **wat moet er met de tokenkost gebeuren?** Niemand hoeft ze aan te vragen, dus niemand kan ze ook tegenhouden.
+
+De antwoorden zijn: **de helft**, **hetzelfde** of **het dubbele**.
+
+| Dag | Wat |
+|---|---|
+| 1 tot 14 | Stemmen |
+| 15 tot 21 | De munten moeten blijven staan. Wie ze verplaatst, trekt zijn stem in |
+| 21 | Alle nodes tellen zelf en komen op dezelfde uitslag uit |
+| 28 | Is de uitslag geldig, dan geldt de nieuwe kost |
+
+De dagen worden geteld in blokken: 4 320 per dag.
+
+**Zo stem je:** je stuurt munten naar jezelf met een stembriefje eraan. Dat ziet eruit als elke andere betaling en kost ongeveer 0,0004 VGLM. De munten blijven van jou. Tijdens de stemming kun je ze gewoon uitgeven, maar dan telt die stem niet meer.
+
+**Waarom moeten de munten blijven staan?** Anders kan iemand munten kopen, stemmen en ze meteen weer verkopen. Dezelfde munt kan ook nooit twee keer tellen: ze staat maar op één plek.
+
+**Een uitslag geldt alleen als:**
+
+- minstens **10%** van alle VGLM in omloop meedoet, en
+- minstens **twee derde** van de stemmen hetzelfde wil.
+
+Anders blijft alles zoals het is.
+
+**Hoe snel kan het zakken?** Hoogstens de helft per drie maanden: 10, 5, 2,5, 1,25. Na een jaar is dat 0,625 VGLM, na tweeënhalf jaar ongeveer 0,01. Zo kan één verkeerde uitslag nooit veel schade doen.
+
+## 5. Adviesvragen, zoals over de Treasury
+
+- Je stemt op dezelfde manier, met een ander stembriefje. Iedereen kan de stemmen natellen op de keten.
+- De keten voert niets uit. De ArcticOwl Treasury is een wallet met een eigenaar.
+- Na de stemming zet de eigenaar bij de uitslag wat hij doet: uitvoeren, of niet en waarom. De betaling krijgt een link in de explorer, zoals nu al kan.
+- In het begin stelt alleen de eigenaar van ArcticOwl vragen over die Treasury. Het is zijn wallet.
+- **Er is geen winstdeling.** Een vraag als "verdeel de Treasury onder de houders" laten we niet toe zonder jurist.
+
+De fee pot is iets anders. Die heeft geen eigenaar en geen sleutel. Daar valt dus niets over te beslissen.
+
+De 5,4 VGLM die ArcticOwl zelf vraagt per token is ook geen regel van de keten. Mijn voorstel: laat die kost altijd meedalen, op 54% van de kost van de keten. Dan blijft de verhouding gelijk aan nu.
+
+## 6. Wie mag stemmen?
+
+| Manier | Voordeel | Nadeel |
+|---|---|---|
+| **Munten** (mijn keuze) | Iedereen met VGLM telt mee, en iedereen kan natellen | Wie veel heeft, beslist meer |
+| Miners | Eenvoudig te tellen | Gewone houders hebben niets te zeggen |
+| Eén persoon, één stem | Voelt het eerlijkst | Onmogelijk zonder identiteitscontrole. Iemand kan duizend wallets maken |
+
+Munten in een pool, of op een exchange, stemmen niet mee voor de eigenaar. Een exchange zou er wel zelf mee kunnen stemmen.
+
+## 7. Eerlijk over de risico's
+
+| Risico | Wat we doen | Wat blijft |
+|---|---|---|
+| **Grote houders beslissen.** In één [onderzoek naar DAO's](https://www.fdsm.fudan.edu.cn/abr2025/ABR_2025_010_full%20paper.pdf) had de grootste 10% van de stemmers ongeveer 76% van de macht | Alleen de tokenkost, met vaste grenzen en kleine stappen | Dit is niet op te lossen |
+| **Jij als oprichter.** Wie in het begin veel mint, heeft veel stemmen | Een jaar wachten. Mijn advies: zeg openbaar met welk adres je stemt, of stem niet mee | Niemand kan dat afdwingen |
+| **Weinig stemmers.** In datzelfde onderzoek deed gemiddeld ongeveer 6% mee | Onder 10% verandert er niets | Het kan zijn dat er nooit een geldige uitslag komt |
+| **Miners weigeren stemmen** | 14 dagen de tijd: één eerlijke miner is genoeg | Wie bijna alle rekenkracht heeft, kan stemmen tegenhouden |
+| **Stemmen kopen** | Weinig te winnen bij deze vraag | Niet te stoppen |
+| **Minder privé** | De wallet waarschuwt en kiest standaard zo weinig mogelijk munten | Iedereen ziet dat munten in één stem samen horen |
+| **Fout in de code** | Tests, aanvallen nabootsen, zoals bij de pools | Geen audit |
+
+Ter vergelijking: [Decred](https://docs.decred.org/governance/consensus-rule-voting/overview/), dat ook mining heeft, vraagt 10% deelname en 75% meerderheid voor nieuwe regels.
+
+## 8. De pagina
+
+De pagina komt op de site van de chain, dus bij de explorer en niet op ArcticOwl. Ze toont:
+
+1. **Nu:** de tokenkost, de lopende stemming en hoeveel tijd er nog is.
+2. **De stand:** hoeveel VGLM voor elk antwoord, en of de 10% gehaald is.
+3. **Stem:** kies een antwoord en hoeveel VGLM je laat meetellen. Tekenen doe je in de extensie.
+4. **Eerdere uitslagen,** en bij adviesvragen wat ermee gedaan is.
+5. **Wat vaststaat:** de lijst uit deel 3.
+
+Ook erbij: "Vigilum is niet geauditeerd."
+
+De site telt niet zelf. Ze toont wat de node telt. Met een eigen node kun je alles nakijken.
+
+## 9. Dit moet beslist zijn voor de livegang
+
+De kost is een regel van de keten. Een nieuwe regel later toevoegen kan alleen als **alle** nodes tegelijk een nieuwe versie nemen. Wie dat niet doet, belandt op een andere keten.
+
+Daarom drie mogelijkheden:
+
+| | Voordeel | Nadeel |
+|---|---|---|
+| **A. De bindende stemming er nu in**, eerste stemming na een jaar (mijn advies) | Later is geen grote update nodig | Meer code om te testen voor de start |
+| B. Alleen adviesstemmen | Veel minder werk, geen nieuwe regel in de keten | Verlagen kan alleen met een update van alle nodes |
+| C. Geen stemming, wel meteen een lagere kost, bijvoorbeeld 1 VGLM | Het eenvoudigst | Vast getal, en niemand kent de latere waarde |
+
+## 10. Juridisch, na te kijken door een jurist
+
+- Verandert stemrecht hoe VGLM bekeken wordt onder MiCA of andere regels?
+- Mag je houders laten adviseren over geld van ArcticOwl, en wat moet je er dan bij zeggen?
+- Een DAO is op zichzelf geen bescherming: de eigenaar van een wallet blijft verantwoordelijk.
+
+Dit is geen juridisch advies.
+
+## 11. Stappen, telkens met akkoord
+
+1. Dit ontwerp. **Wacht op akkoord.**
+2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Voor de tests duurt een stemming enkele blokken.
+3. Stemmen in de extensie, en de pagina bij de explorer.
+4. Adviesvragen.
+5. Proberen op je eigen testnet, met een stemming van een uur.

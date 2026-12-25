@@ -108,7 +108,8 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 
 - Naam en kosten staan in `contrib/vigilum/web/static/swap-sites.json`. `rate` is in stappen van 0,01%, `launch` in de kleinste eenheid. Beide mogen 0 zijn.
 - Dezelfde lijst staat op de site van de keten. Een andere ruilsite komt er met één regel bij.
-- Op de server staat alleen het adres, nooit een sleutel. Op het testnet maakt `testnet.sh` dat adres één keer aan in de wallet `test`.
+- Op de server staat alleen het adres, nooit een sleutel. Op het testnet maakt `testnet.sh` dat adres één keer aan in een aparte wallet `treasury`.
+- `--treasury-notes` is het bestand met de uitleg bij betalingen.
 - De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
 
 ### Getest
@@ -117,14 +118,24 @@ Uitkomst van 25 december 2026:
 
 - **Browsers:** kopen, verkopen, pool en tokenstart via de ruilsite in Chrome en Edge. In Firefox kopen, en van de tokenstart alleen het eerste scherm. Zonder toestemming doet de site niets.
 - **Explorer:** alle houders en alle transacties van een token zijn vergeleken met de blokken van de node, ook nadat een blok vervangen was.
-- **Ingebouwde fouten in de server:** 4 van 4 gevonden.
+- **Treasury en fee pot:** bedragen vergeleken met de node, blok per blok. Wisselgeld telt niet als inkomst of uitgave.
+- **Ingebouwde fouten in de server:** 9 van 9 gevonden.
 - **Eigen testnet:** ArcticOwl kreeg precies 0,20% van een koop en een verkoop, en precies 5,4 VGLM voor een tokenstart.
 
 Niet getest: Brave, het toestemmingsvenster van Chrome zelf, het echte internet en een audit.
 
 ## 6. Het geld van het project
 
-- Alles komt binnen op één openbaar adres. Iedereen kan de inkomsten en uitgaven volgen.
+- Alles komt binnen op één openbaar adres: **ArcticOwl Treasury**. Iedereen kan de inkomsten en uitgaven volgen.
+- Typ "ArcticOwl Treasury" of "treasury" in de explorer. Die naam komt uit de instellingen van de server, niet uit de keten: op de keten zou iedereen de naam kunnen nemen.
+- Een uitgave zonder uitleg krijgt zichtbaar "Nog niet uitgelegd". De keten bewijst het bedrag en het adres, niet waarvoor het was.
+- Wisselgeld gaat terug naar hetzelfde adres. Dat gebeurt alleen als je betaalt met `treasury.py`:
+
+      export VIGILUM_LOCAL_DIR=/root/.vigilum-testnet
+      contrib/vigilum/treasury.py pay "adres" 1,25 "server, januari" "server, January"
+      contrib/vigilum/treasury.py explain "kenmerk van de betaling" "uitleg" "explanation"
+
+- De **fee pot** is iets anders. Dat is een getal in de regels van de keten, zonder adres en zonder sleutel. Typ "fee pot" in de explorer.
 - Beter is een adres waarvoor 2 van 3 personen moeten tekenen. De keten kan dat al, de wallet nog niet. Dat moet er zijn voor er echt geld binnenkomt.
 - De sleutel staat **nooit** op de server van de site. Daar staat alleen het adres.
 - Het geld kan ontwikkeling, servers en een audit betalen. Een upgrade gaat pas in als miners en nodes ze zelf installeren.

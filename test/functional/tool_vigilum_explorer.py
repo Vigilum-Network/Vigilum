@@ -13,7 +13,6 @@ from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_approx, assert_equal, p2p_port, rpc_port
 
-SITE = "bcrt1q" + "q" * 58 # looks like an address; nothing is paid to it here
 HONEST = "raw(0020" + "11" * 32 + ")"
 
 
@@ -63,8 +62,11 @@ class ExplorerTest(BitcoinTestFramework):
         self.port, self.swap_port = p2p_port(5), p2p_port(6)
         self.database = os.path.join(self.options.tmpdir, "explorer.sqlite")
         server = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py")
+        self.notes = node.datadir_path / "notes.json"
+        node.createwallet("w")
+        self.site = node.get_wallet_rpc("w").getnewaddress() # of the swap site
         self.check_swap_settings(server)
-        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", SITE, "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
         try:
             self.run_explorer(node)
@@ -74,7 +76,7 @@ class ExplorerTest(BitcoinTestFramework):
 
     def check_swap_settings(self, server):
         self.log.info("A swap site does not start with a wrong address or name")
-        for extra, error in (([], "--swap-address"), (["--swap-address", "x"], "--swap-address"), (["--swap-address", SITE, "--swap-name", "Nobody"], "swap-sites.json")):
+        for extra, error in (([], "--swap-address"), (["--swap-address", "x"], "--swap-address"), (["--swap-address", self.site, "--swap-name", "Nobody"], "swap-sites.json")):
             result = subprocess.run([sys.executable, server, "--rpc-port", "1", "--cookie", "x", "--database", "x", "--swap-port", "1", *extra], capture_output=True, text=True)
             assert_equal((result.returncode, error in result.stderr), (2, True))
 
@@ -117,6 +119,56 @@ class ExplorerTest(BitcoinTestFramework):
         facts = self.ask(f"/api/token/{token}")
         assert_equal((facts["holder_count"], facts["move_count"]), (len(owned), len(moves)))
 
+    def check_treasury(self, node, w):
+        self.log.info("Names: the treasury of the swap site, and the fee pot that has no address")
+        assert_equal(self.ask("/api/names"), {"names": [{"name": "ArcticOwl Treasury", "address": self.site}]})
+        for text in ("treasury", "ArcticOwl%20Treasury", "arcticowltreasury", "Arctic-Owl%20TREASURY"):
+            assert_equal(self.ask(f"/api/search?q={text}"), {"type": "address", "id": self.site, "name": "ArcticOwl Treasury"})
+        for text in ("fee%20pot", "Feepot", "spaarpot"):
+            assert_equal(self.ask(f"/api/search?q={text}"), {"type": "pot"})
+        for text in ("arcticowl%20treasury2", "treasur", "fee"):
+            self.ask(f"/api/search?q={text}", code=404)
+        assert "named" not in self.ask(f"/api/address/{w.getnewaddress()}")
+
+        self.log.info("What came into the treasury and went out, without change that came back")
+        before = self.ask(f"/api/address/{self.site}")["named"]
+        first = w.sendtoaddress(self.site, 2)
+        second = w.sendtoaddress(self.site, 1)
+        self.wait_until(lambda: {p["txid"] for p in self.ask(f"/api/address/{self.site}")["pending"]} == {first, second})
+        self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+        coin = next({"txid": first, "vout": out["n"]} for out in w.gettransaction(first, verbose=True)["decoded"]["vout"] if out["scriptPubKey"].get("address") == self.site)
+        spent = node.sendrawtransaction(w.signrawtransactionwithwallet(node.createrawtransaction([coin], [{w.getnewaddress(): 0.5}, {self.site: 1.499}]))["hex"])
+        self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+        self.wait_for_tip()
+        answer = self.ask(f"/api/address/{self.site}")
+        assert_equal((answer["named"]["in"] - before["in"], answer["named"]["out"] - before["out"], answer["named"]["count"] - before["count"]), (300_000_000, 50_100_000, 3))
+        assert_equal(answer["named"]["in"] - answer["named"]["out"], answer["balance"])
+        assert_equal([(x["change"], x["kind"]) for x in answer["transactions"] if x["txid"] == spent], [(-50_100_000, "payment")])
+
+        self.log.info("Explanations of payments: only from the file, and a wrong file does no harm")
+        assert_equal(answer["named"]["notes"], {})
+        note = {"nl": "server <b>januari</b>", "en": "server, January"}
+        self.notes.write_text(json.dumps({spent: note, "00" * 32: note}), encoding="utf-8")
+        assert_equal(self.ask(f"/api/address/{self.site}")["named"]["notes"], {spent: note})
+        for wrong in ("{", "[]", "3", json.dumps({spent: 5}), json.dumps({spent: {"nl": "x"}})):
+            self.notes.write_text(wrong, encoding="utf-8")
+            assert_equal(self.ask(f"/api/address/{self.site}")["named"]["notes"], {})
+
+        self.log.info("The fee pot is what the node says, block by block")
+        self.wait_until(lambda: self.ask("/api/pot")["height"] == node.getblockcount())
+        pot, supply = self.ask("/api/pot"), node.getsupplyinfo()
+        for key in ("pot", "pot_miners", "pot_airdrop", "issued", "circulating"):
+            assert_equal(pot[key], int(supply[key] * COIN))
+        assert_equal(pot["pot"] + pot["circulating"], pot["issued"])
+        expected, height = [], node.getblockcount()
+        while len(expected) < 10 and height:
+            if node.getblock(node.getblockhash(height))["nTx"] > 1:
+                after, earlier = (int(node.getsupplyinfo(height - n)["pot"] * COIN) for n in (0, 1))
+                expected.append((height, after - earlier, after))
+            height -= 1
+        assert_equal([(b["height"], b["change"], b["pot"]) for b in pot["blocks"]], expected)
+        assert expected[0][1] > 0
+
     def run_explorer(self, node):
         def ready():
             try:
@@ -124,7 +176,6 @@ class ExplorerTest(BitcoinTestFramework):
             except (OSError, AssertionError): # not started, or the index is not ready (503)
                 return False
         self.wait_until(ready)
-        node.createwallet("w")
         w = node.get_wallet_rpc("w")
         address = w.getnewaddress()
         self.generatetoaddress(node, 3, address)
@@ -280,7 +331,7 @@ class ExplorerTest(BitcoinTestFramework):
 
         self.log.info("The swap site: its own page and fee, the same data")
         site = self.ask("/site.json", port=self.swap_port)
-        assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "address": SITE, "explorer": None})
+        assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "address": self.site, "explorer": None})
         assert b"swap.js" in self.ask("/", port=self.swap_port)
         assert_equal(self.ask("/api/tokens", port=self.swap_port), self.ask("/api/tokens"))
         for path in ("/explorer", "/explorer.html", "/index.html", "/server.py"):
@@ -292,6 +343,8 @@ class ExplorerTest(BitcoinTestFramework):
             self.ask(f"/api/token/{token}/{name}?page=-1", code=400)
             self.ask(f"/api/token/{token}/{name}?page=x", code=400)
             assert_equal(self.ask(f"/api/token/{token}/{name}?page=999999")[name], [])
+
+        self.check_treasury(node, w)
 
         self.log.info("Bad requests")
         for path in ("/api/token/" + "0" * 64, "/api/token/ICE", "/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):

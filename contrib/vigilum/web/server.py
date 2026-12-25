@@ -31,6 +31,8 @@ SETTLEMENT = 56 # version of the transaction that carries out the orders for poo
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
 HEIGHT = re.compile(r"[0-9]{1,9}")
 PAGE = 25
+POT_WORDS = {"feepot", "pot", "spaarpot", "kostenpot"} # what people type to find the fee pot, that has no address
+POT_BLOCKS = 10
 MAX_COINS = 2000
 MAX_TX_HEX = 1_000_000
 MAX_MEMPOOL = 5000
@@ -131,6 +133,8 @@ class Explorer:
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.status_cache = (0, None)
+        self.pot_cache = (None, None)
+        self.names, self.notes_file = [], None # names of addresses that this server knows, and what their payments were for
         self.supply = None # at the last block in the index
         with self.connect() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
@@ -385,7 +389,7 @@ class Explorer:
                 FROM coins WHERE address = ?""", (address,)).fetchone()
             changes = """SELECT txid, height, kind, token, units, value FROM coins WHERE address = :a AND kind IN (0, 1)
                 UNION ALL SELECT spent_txid, spent_height, kind, token, -units, -value FROM coins WHERE address = :a AND kind IN (0, 1) AND spent_txid IS NOT NULL"""
-            rows = db.execute(f"SELECT txid, height, SUM(CASE WHEN kind = 0 THEN value ELSE 0 END) AS change FROM ({changes}) GROUP BY txid, height ORDER BY height DESC, txid LIMIT :l OFFSET :o",
+            rows = db.execute(f"SELECT txid, height, time, change, {self.KINDS} AS kind FROM (SELECT txid, height, SUM(CASE WHEN kind = 0 THEN value ELSE 0 END) AS change FROM ({changes}) GROUP BY txid, height) JOIN txs USING (txid, height) JOIN blocks USING (height) ORDER BY height DESC, txid LIMIT :l OFFSET :o",
                               {"a": address, "l": PAGE, "o": page * PAGE}).fetchall()
             transactions = {row["txid"]: {**dict(row), "tokens": []} for row in rows}
             if rows:
@@ -394,6 +398,10 @@ class Explorer:
                 for row in moved:
                     if row["txid"] in transactions:
                         transactions[row["txid"]]["tokens"].append({"token": row["token"], "units": str(row["units"])})
+            named = self.name_of(address)
+            if named: # money that came back as change did not come in, and did not go out
+                came, went = db.execute(f"SELECT COALESCE(SUM(MAX(change, 0)), 0), COALESCE(SUM(MIN(change, 0)), 0) FROM (SELECT SUM(value) AS change FROM ({changes}) WHERE kind = 0 GROUP BY txid)", {"a": address}).fetchone()
+                named = {"name": named, "in": came, "out": -went, "count": db.execute(f"SELECT COUNT(DISTINCT txid) FROM ({changes})", {"a": address}).fetchone()[0], "notes": self.notes([*transactions, *(unconfirmed[1].values() if not page else ())])}
             tokens = db.execute("SELECT token, SUM(units) AS units FROM coins WHERE address = ? AND kind = 1 AND spent_txid IS NULL GROUP BY token", (address,)).fetchall()
             waiting, orders = {}, []
             def change(txid, kind, token, amount, value):
@@ -414,7 +422,38 @@ class Explorer:
             db.close()
         text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
         return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
-                "orders": orders, "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values())}
+                "orders": orders, "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
+
+    def name_of(self, address):
+        return next((n["name"] for n in self.names if n["address"] == address), None)
+
+    def notes(self, txids):
+        """What the owner of the treasury wrote about payments. It is only a text: nothing on the chain proves it."""
+        try:
+            notes = json.loads(self.notes_file.read_text(encoding="utf-8")) if self.notes_file else {}
+            return {txid: {lang: str(notes[txid][lang])[:300] for lang in ("nl", "en")} for txid in txids if txid in notes}
+        except (OSError, ValueError, KeyError, TypeError): # none yet, or not right
+            return {}
+
+    def pot(self):
+        """The fee pot, and the last blocks that put something in it. Every node keeps this number: it is not an address."""
+        supply = self.supply
+        if not supply:
+            raise OSError("the index is not ready")
+        cached, answer = self.pot_cache
+        if cached != supply["blockhash"]:
+            db = self.connect()
+            try:
+                rows = db.execute("SELECT height, time FROM blocks WHERE txs > 1 AND height <= ? ORDER BY height DESC LIMIT ?", (supply["height"], POT_BLOCKS)).fetchall()
+            finally:
+                db.close()
+            blocks = []
+            for row in rows:
+                after, before = (units(self.rpc("getsupplyinfo", row["height"] - n)["pot"]) for n in (0, 1))
+                blocks.append({**dict(row), "change": after - before, "pot": after})
+            answer = {"height": supply["height"], "year": supply["year"], **{key: units(supply[key]) for key in ("pot", "pot_miners", "pot_airdrop", "issued", "circulating")}, "blocks": blocks}
+            self.pot_cache = (supply["blockhash"], answer)
+        return answer
 
     def coins(self, address):
         """What a wallet needs to make a payment. Coins with tokens are apart, so that they are never spent as ordinary ones."""
@@ -522,6 +561,12 @@ class Explorer:
             self.block(text, 0)
             return {"type": "block", "id": text}
         text = text.lower()
+        word = re.sub(r"[^a-z0-9]", "", text)
+        if word in POT_WORDS:
+            return {"type": "pot"}
+        for name in self.names:
+            if word in name["words"]:
+                return {"type": "address", "id": name["address"], "name": name["name"]}
         if ADDRESS.fullmatch(text) and self.rpc("validateaddress", text)["isvalid"]:
             return {"type": "address", "id": text}
         if HASH.fullmatch(text):
@@ -558,6 +603,10 @@ class Explorer:
                 return self.address(address, page)
             case ["address", address, "coins"] if ADDRESS.fullmatch(address):
                 return self.coins(address)
+            case ["names"]:
+                return {"names": [{"name": n["name"], "address": n["address"]} for n in self.names]}
+            case ["pot"]:
+                return self.pot()
             case ["latest"]:
                 return self.latest()
             case ["token", token, "holders"] if HASH.fullmatch(token):
@@ -656,6 +705,13 @@ def swap_site(parser, args):
     return {"name": site["name"], "rate": site["rate"], "launch": site["launch"], "address": args.swap_address if paid else None, "explorer": args.explorer_url.rstrip("/")}
 
 
+def treasury(site):
+    """The name of the address of a swap site, and what people type to find it. It comes from the settings of this server, never from the chain: there
+    anybody could take the name."""
+    name = f"{site['name']} Treasury"
+    return {"name": name, "address": site["address"], "words": {"treasury", re.sub(r"[^a-z0-9]", "", name.lower())}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--listen", default="127.0.0.1")
@@ -667,11 +723,14 @@ def main():
     parser.add_argument("--swap-port", type=int, help="also start a swap site on this port, that asks a fee")
     parser.add_argument("--swap-address", help="who gets the fee of the swap site. Only an address: never put a key on a server")
     parser.add_argument("--swap-name", help="which swap site of static/swap-sites.json this is; the first by default")
+    parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     args = parser.parse_args()
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
+    if site and site["address"]:
+        explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()
     if site:
         swap = ThreadingHTTPServer((args.listen, args.swap_port), make_handler(explorer, SWAP_PAGES, site))

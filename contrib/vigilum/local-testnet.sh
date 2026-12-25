@@ -14,7 +14,8 @@ DIR="${VIGILUM_LOCAL_DIR:-$HOME/.vigilum-local}"
 P2P=15460
 RPC=15470
 
-cli() { local n=$1; shift; "$BIN/vigilum-cli" -testnet4 -datadir="$DIR/node$n" -rpcport=$((RPC + n)) "$@"; }
+# Every node has a wallet "test". The first can have another one, for the treasury of a swap site.
+cli() { local n=$1; shift; "$BIN/vigilum-cli" -testnet4 -datadir="$DIR/node$n" -rpcport=$((RPC + n)) -rpcwallet=test "$@"; }
 
 case "${1:-}" in
   start)

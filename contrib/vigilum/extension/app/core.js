@@ -293,6 +293,9 @@ export function quoteAdd(pool, coins, units) {
   const up = part => (shares * part + pool.shares - 1n) / pool.shares;
   return shares > 0n ? { coins: up(pool.coins), units: up(pool.units), shares } : null;
 }
+/** The other side of a new pool. price: units of 10^-8 token for one VGLM. */
+export const unitsAt = (price, coins, decimals) => coins * price * 10n ** BigInt(decimals) / (COIN * COIN);
+export const coinsAt = (price, units, decimals) => units * COIN * COIN / (price * 10n ** BigInt(decimals));
 export const quoteRemove = (pool, shares) => ({ coins: shares * pool.coins / pool.shares, units: shares * pool.units / pool.shares });
 /** slippage: how much less than expected is still good, in hundredths of a percent. */
 export const lowest = (expected, slippage) => expected - expected * BigInt(slippage) / 10000n;

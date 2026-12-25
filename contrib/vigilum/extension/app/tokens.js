@@ -179,8 +179,20 @@ async function addLiquidity(id, typed = "") {
   const facts = await loading(() => wallet.token(id));
   if (!facts) return;
   const paid = field("VGLM", { type: "text", inputMode: "decimal", value: typed }), many = field(facts.symbol, { type: "text", inputMode: "decimal" });
+  // To start a pool you first set the price, and then one of the two amounts. The other one follows.
+  const price = field(t(`Eerste prijs: hoeveel ${facts.symbol} voor 1 VGLM?`, `First price: how many ${facts.symbol} for 1 VGLM?`), { type: "text", inputMode: "decimal" });
+  let leading = paid.input;
+  const follow = () => {
+    const rate = core.parseUnits(price.input.value, 8);
+    if (!rate) return;
+    const plain = (value, decimals) => value > 0n ? amount(value, decimals).replaceAll("\u00a0", "") : "";
+    const second = core.parseAmount(paid.input.value), give = core.parseUnits(many.input.value, facts.decimals);
+    if (leading === paid.input) many.input.value = second ? plain(core.unitsAt(rate, second, facts.decimals), facts.decimals) : "";
+    else paid.input.value = give ? plain(core.coinsAt(rate, give, facts.decimals), 8) : "";
+  };
+  for (const { input } of facts.pool ? [] : [price, paid, many]) input.addEventListener("input", () => { if (input !== price.input) leading = input; follow(); });
   const inRatio = (pool, second) => (second * pool.units + pool.coins - 1n) / pool.coins;
-  const calculation = preview([paid.input, many.input], () => {
+  const calculation = preview([price.input, paid.input, many.input], () => {
     const second = core.parseAmount(paid.input.value), { pool } = facts;
     if (pool && !second) return prices(pool, facts);
     const give = pool ? inRatio(pool, second) : core.parseUnits(many.input.value, facts.decimals), sum = second && give && give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
@@ -192,8 +204,8 @@ async function addLiquidity(id, typed = "") {
   });
   show(el("h1", {}, facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool")), box(identity(facts)),
     el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, in de verhouding van nu. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, in the ratio of now. You get shares, and a part of the 0.30% that every swap costs.")
-      : t("Dit token heeft nog geen pool. De twee aantallen die je kiest, bepalen samen de eerste prijs.", "This token has no pool yet. The two amounts that you choose set the first price.")),
-    form([paid.label, facts.pool ? null : many.label, calculation].filter(Boolean), t("Verder", "Next"), async () => {
+      : t("Dit token heeft nog geen pool. Kies eerst de prijs. Vul daarna één bedrag in: het andere volgt vanzelf.", "This token has no pool yet. First choose the price. Then enter one amount: the other one follows.")),
+    form([facts.pool ? null : price.label, paid.label, facts.pool ? null : many.label, calculation].filter(Boolean), t("Verder", "Next"), async () => {
       const second = core.parseAmount(paid.input.value);
       if (!second) throw new Error("bad-amount");
       const { pool } = await wallet.token(id);

@@ -116,3 +116,13 @@ test("the fee of a site: the same numbers as src/test/vigilum_pool_tests.cpp, an
   }
   for (const bad of [{ address, rate: 0 }, { address, rate: 101 }, { address, rate: 0.5 }, { address, rate: NaN }, { address, rate: "20" }, { address: address.slice(1), rate: 20 }, { address: "", rate: 20 }, { address: await core.deriveAddress(zero, false, 0, "vglm"), rate: 20 }]) assert.equal(core.validSite(bad), false);
 });
+test("a new pool: the other amount follows from the price", () => {
+  assert.equal(core.unitsAt(core.parseUnits("1850", 8), 54n * core.COIN, 8), 99_900n * core.COIN);
+  assert.equal(core.coinsAt(core.parseUnits("1850", 8), 99_900n * core.COIN, 8), 54n * core.COIN);
+  assert.equal(core.unitsAt(core.parseUnits("0,5", 8), 3n * core.COIN, 0), 1n);
+  for (let round = 0; round < 5000; ++round) {
+    const decimals = round % 9, price = 1n + BigInt(Math.floor(10 ** (Math.random() * 15))), coins = 1n + BigInt(Math.floor(10 ** (Math.random() * 14)));
+    const units = core.unitsAt(price, coins, decimals);
+    assert.ok(units * core.COIN * core.COIN <= coins * price * 10n ** BigInt(decimals) && core.coinsAt(price, units, decimals) <= coins); // never more than you typed
+  }
+});

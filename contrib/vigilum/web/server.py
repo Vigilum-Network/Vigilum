@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
 HASH = re.compile(r"[0-9a-f]{64}")
+TOKEN = re.compile("28[0-9a-f]{80}750020[0-9a-f]{64}")
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
 HEIGHT = re.compile(r"[0-9]{1,9}")
 PAGE = 25
@@ -264,11 +265,15 @@ class Explorer:
                 if not coin and vin["txid"] in self.mempool:
                     out = self.mempool[vin["txid"]]["vout"][vin["vout"]]
                     coin = {"address": out["scriptPubKey"].get("address", ""), "value": units(out["value"])}
-                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if coin else None, "value": coin["value"] if coin else None})
+                # Outputs without an address are in the index with their script. If that holds tokens, the first part is the id and the amount.
+                script = coin["address"] if coin and not ADDRESS.fullmatch(coin["address"]) else ""
+                token = {"id": bytes.fromhex(script[2:66])[::-1].hex(), "units": str(int.from_bytes(bytes.fromhex(script[66:82]), "little"))} if TOKEN.fullmatch(script) else None
+                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if coin and not script else None, "value": coin["value"] if coin else None, "token": token})
             outputs = []
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
                 outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address"),
+                                "token": out.get("token"), "launch": out.get("token_launch"),
                                 "data": out["scriptPubKey"]["hex"] if out["scriptPubKey"]["type"] == "nulldata" else None, "spent_by": spent["spent_txid"] if spent else None})
         finally:
             db.close()

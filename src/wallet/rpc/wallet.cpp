@@ -1119,6 +1119,9 @@ RPCMethod encryptwallet();
 
 // vigilum
 RPCMethod claimairdrop();
+RPCMethod createtoken();
+RPCMethod sendtoken();
+RPCMethod listtokens();
 RPCMethod getrecoverywords();
 RPCMethod restorewords();
 
@@ -1159,6 +1162,9 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &psbtbumpfee},
         {"wallet", &createwallet},
         {"wallet", &claimairdrop},
+        {"wallet", &createtoken},
+        {"wallet", &sendtoken},
+        {"wallet", &listtokens},
         {"wallet", &getrecoverywords},
         {"wallet", &restorewords},
         {"wallet", &createwalletdescriptor},

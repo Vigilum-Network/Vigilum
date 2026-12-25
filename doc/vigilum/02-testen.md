@@ -21,6 +21,7 @@ Bouw niets terwijl deze tests lopen: de nodes reageren dan te traag en tests val
 | `feature_vigilum_randomx_dos.py` | Nepblokken die een node telkens een nieuwe RandomX-sleutel van 256 MB willen laten maken |
 | `feature_vigilum_double_spend.py` | Een aanvaller met de meeste rekenkracht draait een betaling terug: lukt tot 180 blokken, niet bij 181 |
 | `feature_vigilum_many_nodes.py` | 16 nodes met splitsingen, netwerkbreuken, crashes en betalingen tegelijk. Daarna moet elke munt kloppen |
+| `feature_vigilum_tokens.py` | Tokens starten, versturen en ruilen. Tokens bijmaken, verliezen of stelen lukt niet, ook niet voor een miner |
 | `feature_vigilum_stress.py` | Volle blokken van 1,33 MB, het zwaarst mogelijke rekenwerk en een volle wachtrij |
 
 De laatste drie duren langer en draaien niet standaard mee. Start ze zo:
@@ -32,6 +33,13 @@ build/test/functional/test_runner.py feature_vigilum_double_spend.py feature_vig
 `feature_vigilum_many_nodes.py` gebruikt telkens ander toeval. Het gebruikte getal staat bovenaan in de uitvoer; met `--randomseed=<getal>` herhaal je dezelfde keuzes.
 
 `contrib/vigilum/attack-simulation.py` berekent wat oneerlijke miners kunnen winnen. Dat is een model, geen test van de node.
+
+## Verspreiding meten
+
+    sudo contrib/vigilum/measure-spreading.py --delay 100 --mbit 20
+    sudo contrib/vigilum/measure-spreading.py --slow-payments
+
+Dit start een paar nodes, elk in een eigen netwerk met vertraging en een begrensde uploadsnelheid, en meet hoelang blokken en betalingen onderweg zijn. De uitkomsten staan in [05-dex.md](05-dex.md).
 
 ## Fuzzing
 
@@ -53,6 +61,7 @@ Het tweede getal is de duur in seconden. Eén bewaarde invoer herhalen: `FUZZ=<t
 | `vigilum_sign` | Een handtekening van de wallet is geldig, en ongeldig zodra de betaling verandert |
 | `vigilum_mldsa_verify` | Alleen precies de juiste handtekening, sleutel en boodschap zijn geldig |
 | `vigilum_words` | 24 woorden hebben hooguit één betekenis |
+| `vigilum_tokens` | Per token gaat er evenveel in als uit; een tweede, eenvoudige telling geeft hetzelfde antwoord |
 | `vigilum_asert` | De moeilijkheid blijft binnen haar grenzen en daalt nooit doordat een blok sneller kwam |
 
 Met `TEST_VIGILUM_RULES=1` draaien de geërfde fuzztests die de keten op regtest gebruiken met de handtekeningregels van Vigilum. Zonder die instelling gelden de regels van Bitcoin.

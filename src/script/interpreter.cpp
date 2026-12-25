@@ -5,6 +5,8 @@
 
 #include <script/interpreter.h>
 
+#include <consensus/token.h>
+
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
@@ -2084,9 +2086,10 @@ bool VerifyScript(const CScript& scriptSig, const CScript& scriptPubKey, const C
 
     if (flags & SCRIPT_VERIFY_MLDSA) {
         // There is one type of output. No code for Bitcoin's other types can be reached from here.
-        if (!scriptPubKey.IsPayToWitnessScriptHash()) return set_error(serror, SCRIPT_ERR_MLDSA_OUTPUT_TYPE);
+        const CScript owner{Consensus::WithoutToken(scriptPubKey)};
+        if (!owner.IsPayToWitnessScriptHash()) return set_error(serror, SCRIPT_ERR_MLDSA_OUTPUT_TYPE);
         if (!scriptSig.empty()) return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED);
-        const std::vector<unsigned char> program(scriptPubKey.begin() + 2, scriptPubKey.end());
+        const std::vector<unsigned char> program(owner.begin() + 2, owner.end());
         if (!VerifyWitnessProgram(*witness, /*witversion=*/0, program, flags, checker, serror, /*is_p2sh=*/false)) return false;
         return set_success(serror);
     }
@@ -2227,7 +2230,8 @@ size_t CountWitnessSigOps(const CScript& scriptSig, const CScript& scriptPubKey,
 
     int witnessversion;
     std::vector<unsigned char> witnessprogram;
-    if (scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
+    const bool is_token{(flags & SCRIPT_VERIFY_MLDSA) && Consensus::IsTokenScript(scriptPubKey)};
+    if ((is_token ? Consensus::WithoutToken(scriptPubKey) : scriptPubKey).IsWitnessProgram(witnessversion, witnessprogram)) {
         return WitnessSigOps(witnessversion, witnessprogram, witness);
     }
 

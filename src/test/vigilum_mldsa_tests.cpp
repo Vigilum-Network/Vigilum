@@ -7,6 +7,7 @@
 #include <addresstype.h>
 #include <coins.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <key.h>
@@ -67,7 +68,7 @@ struct Spend {
     {
         const PrecomputedTransactionData data{Data()};
         ScriptError error;
-        const bool ok{VerifyScript(tx.vin[input].scriptSig, spent[input].scriptPubKey, &tx.vin[input].scriptWitness, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_MLDSA,
+        const bool ok{VerifyScript(tx.vin[input].scriptSig, spent[input].scriptPubKey, &tx.vin[input].scriptWitness, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY | SCRIPT_VERIFY_MLDSA,
                                    MutableTransactionSignatureChecker{&tx, input, spent[input].nValue, data, MissingDataBehavior::FAIL}, &error)};
         BOOST_CHECK_EQUAL(ok, error == SCRIPT_ERR_OK);
         return error;
@@ -333,6 +334,72 @@ BOOST_AUTO_TEST_CASE(scripts)
     Spend too_large{{PayTo(large)}};
     too_large.SetWitness({}, large);
     BOOST_CHECK_EQUAL(too_large.Verify(), SCRIPT_ERR_SCRIPT_SIZE);
+}
+
+//! What a payment channel needs, as in Lightning: two owners, a penalty for an old state, and payments with a secret.
+//! This does not make channels. It shows that the scripts of today are enough to build them later.
+BOOST_AUTO_TEST_CASE(channel_building_blocks)
+{
+    const MLDSAKey alice{Key(1)}, bob{Key(2)}, stranger{Key(3)}, penalty{Key(4)};
+
+    // The money of the channel: both must sign.
+    const CScript both{CScript{} << alice.PublicKey() << OP_CHECKSIG << bob.PublicKey() << OP_CHECKSIGADD << OP_2 << OP_NUMEQUAL};
+    Spend close{{PayTo(both)}};
+    close.SetWitness({close.Sign(bob, both), close.Sign(alice, both)}, both);
+    BOOST_CHECK_EQUAL(close.Verify(), SCRIPT_ERR_OK);
+    CCoinsViewCache coins{&CoinsViewEmpty::Get()};
+    coins.AddCoin(close.tx.vin[0].prevout, Coin{close.spent[0], 1, false}, false);
+    BOOST_CHECK(IsWitnessStandard(CTransaction{close.tx}, coins)); // nodes relay it
+    // The id does not change with the signatures, so both can sign how to get out before the money goes in.
+    const Txid id{close.tx.GetHash()};
+    close.SetWitness({valtype{}, close.Sign(alice, both)}, both);
+    BOOST_CHECK(id == close.tx.GetHash());
+    BOOST_CHECK(close.Verify() != SCRIPT_ERR_OK);
+    close.SetWitness({close.Sign(stranger, both), close.Sign(alice, both)}, both);
+    BOOST_CHECK(close.Verify() != SCRIPT_ERR_OK);
+
+    // Alice can leave alone, but has to wait. If she used an old state, Bob has the key for the penalty and takes all.
+    const int64_t wait{2160}; // half a day
+    const CScript leave{CScript{} << OP_IF << penalty.PublicKey() << OP_ELSE << wait << OP_CHECKSEQUENCEVERIFY << OP_DROP << alice.PublicKey() << OP_ENDIF << OP_CHECKSIG};
+    Spend later{{PayTo(leave)}};
+    later.tx.vin[0].nSequence = wait;
+    later.SetWitness({later.Sign(alice, leave), {}}, leave);
+    BOOST_CHECK_EQUAL(later.Verify(), SCRIPT_ERR_OK);
+    later.tx.vin[0].nSequence = wait - 1;
+    later.SetWitness({later.Sign(alice, leave), {}}, leave);
+    BOOST_CHECK_EQUAL(later.Verify(), SCRIPT_ERR_UNSATISFIED_LOCKTIME);
+    later.SetWitness({later.Sign(penalty, leave), {1}}, leave);
+    BOOST_CHECK_EQUAL(later.Verify(), SCRIPT_ERR_OK);
+    later.SetWitness({later.Sign(alice, leave), {1}}, leave);
+    BOOST_CHECK(later.Verify() != SCRIPT_ERR_OK);
+
+    // A payment through others: Bob needs the secret, or Alice gets it back after a certain block.
+    const valtype secret(32, 0x5a);
+    uint256 hash;
+    CSHA256().Write(secret.data(), secret.size()).Finalize(hash.begin());
+    const int64_t end{5000};
+    const CScript payment{CScript{} << OP_IF << OP_SHA256 << ToByteVector(hash) << OP_EQUALVERIFY << bob.PublicKey()
+                                    << OP_ELSE << end << OP_CHECKLOCKTIMEVERIFY << OP_DROP << alice.PublicKey() << OP_ENDIF << OP_CHECKSIG};
+    Spend pay{{PayTo(payment)}};
+    pay.SetWitness({pay.Sign(bob, payment), secret, {1}}, payment);
+    BOOST_CHECK_EQUAL(pay.Verify(), SCRIPT_ERR_OK);
+    pay.SetWitness({pay.Sign(bob, payment), valtype(32, 0x5b), {1}}, payment);
+    BOOST_CHECK_EQUAL(pay.Verify(), SCRIPT_ERR_EQUALVERIFY);
+    pay.tx.vin[0].nSequence = 0;
+    pay.tx.nLockTime = end;
+    pay.SetWitness({pay.Sign(alice, payment), {}}, payment);
+    BOOST_CHECK_EQUAL(pay.Verify(), SCRIPT_ERR_OK);
+    pay.tx.nLockTime = end - 1;
+    pay.SetWitness({pay.Sign(alice, payment), {}}, payment);
+    BOOST_CHECK_EQUAL(pay.Verify(), SCRIPT_ERR_UNSATISFIED_LOCKTIME);
+
+    // The same locks work for tokens.
+    Spend tokens{{Consensus::MakeTokenScript({uint256{7}, 1000}, PayTo(both))}};
+    tokens.SetWitness({tokens.Sign(bob, both), tokens.Sign(alice, both)}, both);
+    BOOST_CHECK_EQUAL(tokens.Verify(), SCRIPT_ERR_OK);
+    // A signature is only good for this amount of tokens.
+    tokens.spent[0].scriptPubKey = Consensus::MakeTokenScript({uint256{7}, 1001}, PayTo(both));
+    BOOST_CHECK(tokens.Verify() != SCRIPT_ERR_OK);
 }
 
 BOOST_AUTO_TEST_CASE(sizes_and_weight)

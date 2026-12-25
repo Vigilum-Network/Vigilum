@@ -51,7 +51,11 @@
   }
   async function tx(id) {
     const x = await api("tx/" + id);
-    const place = i => i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    const units = n => n.replace(/\B(?=(\d{3})+$)/g, "\u00a0"); // text, because the number can be too large
+    const token = i => i.launch
+      ? el("span", {}, t("Nieuw token: ", "New token: "), `${i.launch.symbol} (${i.launch.name}) `, el("span", { className: "id" }, i.launch.id))
+      : el("span", {}, t(`${units(i.token.units)} eenheden van token `, `${units(i.token.units)} units of token `), el("span", { className: "id" }, i.token.id));
+    const place = i => i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : t("Betaling", "Payment")), info([
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],

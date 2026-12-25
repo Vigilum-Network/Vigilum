@@ -122,6 +122,7 @@ BASE_SCRIPTS = [
     'tool_vigilum_explorer.py',
     'tool_vigilum_miner.py',
     'feature_vigilum_economy.py',
+    'feature_vigilum_tokens.py',
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',
     'feature_vigilum_randomx_dos.py',

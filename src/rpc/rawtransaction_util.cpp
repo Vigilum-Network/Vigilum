@@ -436,6 +436,18 @@ std::vector<RPCResult> TxDoc(const TxDocOptions& opts)
                     {RPCResult::Type::STR_AMOUNT, "value", "The value in " + CURRENCY_UNIT},
                     {RPCResult::Type::NUM, "n", "index"},
                     {RPCResult::Type::OBJ, "scriptPubKey", "", ScriptPubKeyDoc()},
+                    {RPCResult::Type::OBJ, "token", /*optional=*/true, "The tokens in this output", {
+                        {RPCResult::Type::STR_HEX, "id", "The id of the token"},
+                        {RPCResult::Type::STR, "units", "The amount, in the smallest units of the token"},
+                        {RPCResult::Type::STR, "address", "The address that owns the tokens"},
+                    }},
+                    {RPCResult::Type::OBJ, "token_launch", /*optional=*/true, "The new token that this transaction makes", {
+                        {RPCResult::Type::STR_HEX, "id", "The id of the token"},
+                        {RPCResult::Type::STR, "symbol", "The symbol. Not unique: only the id is"},
+                        {RPCResult::Type::STR, "name", "The name. Not unique: only the id is"},
+                        {RPCResult::Type::NUM, "decimals", "The number of decimals"},
+                        {RPCResult::Type::STR, "supply", "All units that will ever exist"},
+                    }},
                 },
                 opts.wallet ?
                     std::vector<RPCResult>{{RPCResult::Type::BOOL, "ischange", /*optional=*/true, "Output script is change (only present if true)"}} :

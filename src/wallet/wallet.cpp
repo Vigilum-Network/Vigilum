@@ -18,6 +18,7 @@
 #include <common/signmessage.h>
 #include <common/system.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
@@ -1690,7 +1691,7 @@ bool CWallet::IsMine(const CScript& script) const
     AssertLockHeld(cs_wallet);
 
     // Search the cache so that IsMine is called only on the relevant SPKMs instead of on everything in m_spk_managers
-    const auto& it = m_cached_spks.find(script);
+    const auto& it = m_cached_spks.find(Consensus::g_mldsa_rules ? Consensus::WithoutToken(script) : script);
     if (it != m_cached_spks.end()) {
         bool res = false;
         for (const auto& spkm : it->second) {
@@ -2089,7 +2090,9 @@ bool CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& wtx,
     // If broadcast fails for any reason, trying to set wtx.m_state here would be incorrect.
     // If transaction was previously in the mempool, it should be updated when
     // TransactionRemovedFromMempool fires.
-    bool ret = chain().broadcastTransaction(wtx.GetTx(), m_default_max_tx_fee, broadcast_method, err_string);
+    // The fixed cost of a new token is not a mistake with the fee rate.
+    const CAmount max_fee{m_default_max_tx_fee + (Consensus::GetTokenLaunch(*wtx.GetTx()) ? Consensus::TOKEN_LAUNCH_FEE : 0)};
+    bool ret = chain().broadcastTransaction(wtx.GetTx(), max_fee, broadcast_method, err_string);
     if (ret) wtx.m_state = TxStateInMempool{};
     return ret;
 }
@@ -3504,7 +3507,7 @@ std::set<ScriptPubKeyMan*> CWallet::GetScriptPubKeyMans(const CScript& script) c
     std::set<ScriptPubKeyMan*> spk_mans;
 
     // Search the cache for relevant SPKMs instead of iterating m_spk_managers
-    const auto& it = m_cached_spks.find(script);
+    const auto& it = m_cached_spks.find(Consensus::g_mldsa_rules ? Consensus::WithoutToken(script) : script);
     if (it != m_cached_spks.end()) {
         spk_mans.insert(it->second.begin(), it->second.end());
     }
@@ -3531,7 +3534,7 @@ std::unique_ptr<SigningProvider> CWallet::GetSolvingProvider(const CScript& scri
 std::unique_ptr<SigningProvider> CWallet::GetSolvingProvider(const CScript& script, SignatureData& sigdata) const
 {
     // Search the cache for relevant SPKMs instead of iterating m_spk_managers
-    const auto& it = m_cached_spks.find(script);
+    const auto& it = m_cached_spks.find(Consensus::g_mldsa_rules ? Consensus::WithoutToken(script) : script);
     if (it != m_cached_spks.end()) {
         // All spkms for a given script must already be able to make a SigningProvider for the script, so just return the first one.
         Assume(it->second.at(0)->CanProvide(script, sigdata));

@@ -4,6 +4,7 @@
 
 #include <wallet/mldsa_spkm.h>
 
+#include <consensus/token.h>
 #include <addresstype.h>
 #include <coins.h>
 #include <crypto/sha256.h>
@@ -200,7 +201,7 @@ std::vector<WalletDestination> MLDSAScriptPubKeyMan::MarkUnusedAddresses(const C
 {
     LOCK(m_mutex);
     std::vector<WalletDestination> result;
-    const auto it{m_scripts.find(script)};
+    const auto it{m_scripts.find(Consensus::WithoutToken(script))};
     if (it == m_scripts.end()) return result;
     if (it->second >= m_keychain.next_index) {
         while (m_keychain.next_index <= it->second) {
@@ -216,7 +217,7 @@ std::vector<WalletDestination> MLDSAScriptPubKeyMan::MarkUnusedAddresses(const C
 bool MLDSAScriptPubKeyMan::IsMine(const CScript& script) const
 {
     LOCK(m_mutex);
-    return m_scripts.contains(script);
+    return m_scripts.contains(Consensus::WithoutToken(script));
 }
 
 bool MLDSAScriptPubKeyMan::CanGetAddresses(bool internal) const
@@ -269,12 +270,12 @@ std::unordered_set<CScript, SaltedSipHasher> MLDSAScriptPubKeyMan::GetScriptPubK
 
 std::optional<MLDSAKey> MLDSAScriptPubKeyMan::GetKey(const CScript& script) const
 {
-    const auto it{m_scripts.find(script)};
+    const auto it{m_scripts.find(Consensus::WithoutToken(script))};
     if (it == m_scripts.end()) return std::nullopt;
     const auto seed{GetSeedLocked()};
     if (!seed) return std::nullopt;
     auto key{MLDSAKey::FromSeed(DeriveMLDSASeed(*seed, m_keychain.change, it->second))};
-    if (!key || ScriptForHash(HashScript(GetMLDSAScript(key->PublicKey()))) != script) return std::nullopt;
+    if (!key || ScriptForHash(HashScript(GetMLDSAScript(key->PublicKey()))) != it->first) return std::nullopt;
     return key;
 }
 
@@ -324,7 +325,7 @@ std::optional<PSBTError> MLDSAScriptPubKeyMan::FillPSBT(PartiallySignedTransacti
     for (unsigned int i{0}; i < psbt.inputs.size(); ++i) {
         PSBTInput& input{psbt.inputs[i]};
         CTxOut utxo;
-        if (PSBTInputSigned(input) || !input.GetUTXO(utxo) || !m_scripts.contains(utxo.scriptPubKey)) continue;
+        if (PSBTInputSigned(input) || !input.GetUTXO(utxo) || !m_scripts.contains(Consensus::WithoutToken(utxo.scriptPubKey))) continue;
         if (options.sign) {
             const int sighash{options.sighash_type.value_or(input.sighash_type.value_or(SIGHASH_DEFAULT))};
             if (input.sighash_type && *input.sighash_type != sighash) return PSBTError::SIGHASH_MISMATCH;

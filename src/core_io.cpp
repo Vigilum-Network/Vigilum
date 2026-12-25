@@ -9,6 +9,8 @@
 #include <consensus/amount.h>
 #include <consensus/issuance.h>
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/validation.h>
 #include <crypto/hex_base.h>
 #include <key_io.h>
@@ -430,6 +432,29 @@ void ScriptToUniv(const CScript& script, UniValue& out, bool include_hex, bool i
     out.pushKV("type", GetTxnOutputType(type));
 }
 
+/** Tokens are not in the "address" of an output, so that software that does not know tokens cannot take it for ordinary coins. */
+static void TokenToUniv(const CTransaction& tx, const CScript& script, UniValue& out)
+{
+    if (const auto token{Consensus::GetToken(script)}) {
+        CTxDestination owner;
+        ExtractDestination(Consensus::WithoutToken(script), owner);
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("id", token->id.GetHex());
+        // Text, because these numbers can be too large for JavaScript.
+        obj.pushKV("units", util::ToString(token->amount));
+        obj.pushKV("address", EncodeDestination(owner));
+        out.pushKV("token", std::move(obj));
+    } else if (const auto launch{Consensus::GetTokenLaunch(script)}; launch && !tx.IsCoinBase() && !tx.vin.empty()) {
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("id", Consensus::GetNewTokenId(tx.vin[0].prevout).GetHex());
+        obj.pushKV("symbol", launch->symbol);
+        obj.pushKV("name", launch->name);
+        obj.pushKV("decimals", launch->decimals);
+        obj.pushKV("supply", util::ToString(launch->supply));
+        out.pushKV("token_launch", std::move(obj));
+    }
+}
+
 void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry, bool include_hex, const CTxUndo* txundo, TxVerbosity verbosity, std::function<bool(const CTxOut&)> is_change_func)
 {
     CHECK_NONFATAL(verbosity >= TxVerbosity::SHOW_DETAILS);
@@ -508,6 +533,7 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         UniValue o(UniValue::VOBJ);
         ScriptToUniv(txout.scriptPubKey, /*out=*/o, /*include_hex=*/true, /*include_address=*/true);
         out.pushKV("scriptPubKey", std::move(o));
+        if (Consensus::g_mldsa_rules) TokenToUniv(tx, txout.scriptPubKey, out);
 
         if (is_change_func && is_change_func(txout)) {
             out.pushKV("ischange", true);

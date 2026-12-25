@@ -127,8 +127,8 @@ class VigilumPowTest(BitcoinTestFramework):
         self.set_time(self.now + 720 * 20)
         self.connect_nodes(0, 1)
         self.connect_nodes(1, 2)
-        for _ in range(7):
-            self.generate(node, 102)
+        for count in [102] * 7 + [4]:
+            self.generate(node, count)
         assert_equal(node.testmempoolaccept([tx])[0]["reject-reason"], "bad-txns-premature-spend-of-coinbase")
         self.generate(node, 1)
         assert_equal(node.testmempoolaccept([tx])[0]["allowed"], True)

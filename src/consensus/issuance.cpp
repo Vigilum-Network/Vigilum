@@ -4,6 +4,7 @@
 
 #include <consensus/issuance.h>
 
+#include <consensus/token.h>
 #include <consensus/params.h>
 
 #include <arith_uint256.h>
@@ -88,7 +89,8 @@ FeeRules GetFeeRules(const Issuance& issuance, int height, const FeePot& previou
 CAmount GetMinimumFee(const CTransaction& tx, const FeeRules& rules)
 {
     if (rules.minimum_per_vbyte == 0) return 0;
-    return rules.minimum_per_vbyte * ((GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR);
+    const CAmount fee{rules.minimum_per_vbyte * ((GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR)};
+    return GetTokenLaunch(tx) ? fee + TOKEN_LAUNCH_FEE : fee;
 }
 
 CAmount GetAirdropBonus(CAmount value, int coin_height, const FeeRules::Claim& claim)

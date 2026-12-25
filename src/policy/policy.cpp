@@ -14,6 +14,7 @@
 #include <consensus/issuance.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <consensus/token.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -86,7 +87,7 @@ std::vector<uint32_t> GetDust(const CTransaction& tx, CFeeRate dust_relay_rate)
 bool IsStandard(const CScript& scriptPubKey, TxoutType& whichType)
 {
     std::vector<std::vector<unsigned char> > vSolutions;
-    whichType = Solver(scriptPubKey, vSolutions);
+    whichType = Solver(Consensus::g_mldsa_rules ? Consensus::WithoutToken(scriptPubKey) : scriptPubKey, vSolutions);
 
     if (whichType == TxoutType::NONSTANDARD) {
         return false;
@@ -235,7 +236,7 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
         const CTxOut& prev = mapInputs.AccessCoin(tx.vin[i].prevout).out;
 
         std::vector<std::vector<unsigned char> > vSolutions;
-        TxoutType whichType = Solver(prev.scriptPubKey, vSolutions);
+        TxoutType whichType = Solver(Consensus::g_mldsa_rules ? Consensus::WithoutToken(prev.scriptPubKey) : prev.scriptPubKey, vSolutions);
         if (whichType == TxoutType::NONSTANDARD) {
             state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs", strprintf("input %u script unknown", i));
             return state;
@@ -285,7 +286,7 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         const CTxOut &prev = mapInputs.AccessCoin(tx.vin[i].prevout).out;
 
         // get the scriptPubKey corresponding to this input:
-        CScript prevScript = prev.scriptPubKey;
+        CScript prevScript = Consensus::g_mldsa_rules ? Consensus::WithoutToken(prev.scriptPubKey) : prev.scriptPubKey;
 
         // witness stuffing detected
         if (prevScript.IsPayToAnchor()) {

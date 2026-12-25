@@ -7,6 +7,7 @@
 #include <common/messages.h>
 #include <common/system.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
@@ -101,7 +102,7 @@ static std::optional<int64_t> MaxInputWeight(const Descriptor& desc, const std::
 int CalculateMaximumSignedInputSize(const CTxOut& txout, const COutPoint outpoint, const SigningProvider* provider, bool can_grind_r, const CCoinControl* coin_control)
 {
     if (!provider) return -1;
-    if (Consensus::g_mldsa_rules) return txout.scriptPubKey.IsPayToWitnessScriptHash() ? MLDSAInputSize() : -1;
+    if (Consensus::g_mldsa_rules) return Consensus::WithoutToken(txout.scriptPubKey).IsPayToWitnessScriptHash() ? MLDSAInputSize() : -1;
 
     if (const auto desc = InferDescriptor(txout.scriptPubKey, *provider)) {
         if (const auto weight = MaxInputWeight(*desc, CTxIn{outpoint}, coin_control, true, can_grind_r)) {
@@ -144,7 +145,7 @@ static std::optional<int64_t> GetSignedTxinWeight(const CWallet* wallet, const C
     }
 
     if (Consensus::g_mldsa_rules) {
-        if (!txo.scriptPubKey.IsPayToWitnessScriptHash()) return {};
+        if (!Consensus::WithoutToken(txo.scriptPubKey).IsPayToWitnessScriptHash()) return {};
         return int64_t{MLDSAInputSize()} * WITNESS_SCALE_FACTOR;
     }
 
@@ -448,6 +449,9 @@ CoinsResult AvailableCoins(const CWallet& wallet,
             continue;
 
         if (GetClaimableBonus(wtx, output, fee_rules) > 0) continue;
+
+        // Outputs with tokens are not ordinary coins.
+        if (Consensus::g_mldsa_rules && Consensus::IsTokenScript(output.scriptPubKey)) continue;
 
         // Skip manually selected coins (the caller can fetch them directly)
         if (coinControl && coinControl->HasSelected() && coinControl->IsSelected(outpoint))
@@ -1424,6 +1428,16 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // If it is not, it is a bug.
     if (fee_needed > current_fee) {
         return util::Error{Untranslated(STR_INTERNAL_BUG("Fee needed > fee paid"))};
+    }
+
+    // No node accepts a transaction that loses tokens. This can happen if somebody selects the inputs.
+    // In a launch the tokens are filled in later, and its inputs hold none.
+    if (Consensus::g_mldsa_rules && !Consensus::GetTokenLaunch(CTransaction{txNew})) {
+        Consensus::TokenTally tokens;
+        for (const auto& coin : result.GetInputSet()) {
+            if (!tokens.Spend(coin->txout.scriptPubKey)) return util::Error{_("Too many tokens")};
+        }
+        if (!tokens.Check(CTransaction{txNew})) return util::Error{_("The selected coins hold tokens. Use sendtoken to send those")};
     }
 
     // Give up if change keypool ran out and change is required

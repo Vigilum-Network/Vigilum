@@ -8,6 +8,8 @@
 #include <coins.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/validation.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -194,6 +196,13 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
         }
     }
 
+    if (g_mldsa_rules) {
+        TokenTally tokens;
+        if (!std::ranges::all_of(tx.vin, [&](const CTxIn& in) { return tokens.Spend(inputs.AccessCoin(in.prevout).out.scriptPubKey); }) || !tokens.Check(tx)) {
+            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-tokens", "tokens in and tokens out are not equal");
+        }
+    }
+
     nValueIn += GetAirdropBonus(tx, inputs, rules);
     if (!MoneyRange(nValueIn)) {
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputvalues-outofrange");
@@ -231,7 +240,9 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
 
 bool Consensus::CheckOutputTypes(const CTransaction& tx)
 {
-    return std::ranges::all_of(tx.vout, [](const CTxOut& out) {
+    return std::ranges::all_of(tx.vout, [&tx](const CTxOut& out) {
+        // A coinbase has no inputs that tokens can come from.
+        if (IsTokenScript(out.scriptPubKey)) return !tx.IsCoinBase() && GetToken(out.scriptPubKey).has_value();
         if (out.scriptPubKey.IsPayToWitnessScriptHash()) return true;
         return out.nValue == 0 && !out.scriptPubKey.empty() && out.scriptPubKey[0] == OP_RETURN;
     });

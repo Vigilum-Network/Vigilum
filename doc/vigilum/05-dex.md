@@ -1,13 +1,17 @@
-# Tokens en DEX: ontwerp (stap 1)
+# Tokens en DEX
 
-Stand: voorstel van 24 december 2026. **Er is nog niets van gebouwd.** De cijfers komen uit een model:
-`contrib/vigilum/dex-simulation.py`. Het is geen audit en geen meting op een echt netwerk.
+Stand op 25 december 2026:
+
+- **Gebouwd en getest op een eigen testnetwerk (stap 2):** blokken van 20 seconden, snellere verspreiding en tokens.
+- **Nog niet gebouwd (stap 3 en 4):** pools, ruilen en de DEX-pagina. De cijfers daarover komen uit een model, `contrib/vigilum/dex-simulation.py`.
+
+Er is geen onafhankelijke audit.
 
 ## Kort
 
 - Tokens, pools en ruilen worden vaste functies van de chain. Er komen geen vrije smart contracts.
 - Elke pool is VGLM met één token. Alle ruilen in een blok krijgen dezelfde prijs.
-- Snellere swaps: voorstel **20 seconden per blok** in plaats van 60, en een verwachte uitkomst op het scherm zodra het netwerk de ruil ziet.
+- Snellere swaps: **20 seconden per blok** in plaats van 60, en een verwachte uitkomst op het scherm zodra het netwerk de ruil ziet.
 - $LEX komt later. Dat token staat op Cronos en heeft een brug nodig.
 
 ## 1. Snelheid
@@ -17,7 +21,7 @@ Een ruil is pas echt gebeurd als hij in een blok staat. Drie manieren om dat sne
 | Manier | Snelheid | Oordeel |
 |---|---|---|
 | Eén centrale computer die de volgorde bepaalt, zoals Arbitrum | minder dan 1 s | Afgeraden: die computer kan stoppen, weigeren of voordringen. Dat past niet bij "iedereen mag minen". |
-| Kortere bloktijd | 20 s gemiddeld | **Voorstel** |
+| Kortere bloktijd | 20 s gemiddeld | **Gekozen en gebouwd** |
 | Verwachte uitkomst tonen voor het blok er is | enkele seconden | **Voorstel**, maar het is een voorspelling en geen zekerheid |
 
 ### Bloktijd (model)
@@ -36,14 +40,47 @@ Verloren blokken, als een blok er 1, 2 of 4 seconden over doet om bij iedereen t
 Onder 20 seconden gaat snel meer werk verloren en krijgen grote miners een voordeel: bij 5 s en 4 s vertraging haalt
 een miner met 30% van de kracht 37,5% van de blokken.
 
-**Nadelen van 20 seconden**
+### Gemeten: hoe snel is een blok bij iedereen?
 
-- Een nieuwe node moet drie keer zoveel blokkoppen met RandomX controleren: ongeveer 12 tot 18 uur rekentijd op één kern per jaar geschiedenis, in plaats van 4 tot 6.
-- De echte verspreidingstijd is niet gemeten. Alles draait nog op één computer. De bloktijd ligt dus pas vast na een test over het echte internet.
+Het model hierboven gaat uit van 1 tot 4 seconden. `contrib/vigilum/measure-spreading.py` meet het met de echte software: elke node krijgt
+een eigen netwerk waarin elk pakketje vertraging heeft en de uploadsnelheid begrensd is.
 
-**Wat mee verandert:** alles wat in blokken telt, gaat keer drie, en per blok gedeeld door drie. De beloning per blok wordt ongeveer
-1,54 VGLM, de reorg-grens 180 blokken, nieuwe munten staan 720 blokken vast en een blok mag 1,33 MB groot zijn.
-In tijd blijft het gelijk. Het maximum van 54 000 000 en de 54 jaar blijven gelijk. Het testnet begint opnieuw vanaf blok 0.
+Gemeten op 25 december 2026, op één pc met 8 nodes. "Dubbel werk" is hoeveel blokken er bij 20 seconden verloren gaan omdat twee miners tegelijk een blok vinden:
+
+| Wat | Gewoon internet: gemiddeld / laatste node | Dubbel werk | Traag internet: gemiddeld / laatste node | Dubbel werk |
+|---|---:|---:|---:|---:|
+| Leeg blok | 0,19 s / 0,27 s | 1,0% | 0,35 s / 0,52 s | 1,7% |
+| Vol blok (1,28 MB) | 0,17 s / 0,24 s | 0,8% | 0,32 s / 0,48 s | 1,6% |
+| Vol blok met betalingen die niemand kent | 3,19 s / 4,55 s | 14,7% | 4,76 s / 7,80 s | 21,2% |
+| Eén betaling (3,9 kB) | 2,3 s / 4,3 s | | | |
+
+Gewoon is 100 ms vertraging per richting en 20 Mbit/s upload, traag is 200 ms en 10 Mbit/s. De controle van het echte
+bewijs van werk (RandomX) kost per blok ongeveer 0,04 s extra (gemeten met 6 nodes). De derde regel is op maar 2 blokken gemeten en verschilt per keer.
+
+Waarom gaat een vol blok zo snel? De nodes kennen de betalingen al. Ze sturen elkaar alleen een korte lijst, en geven die door vóór ze
+elke betaling in het blok gecontroleerd hebben. Dat zit al in Bitcoin en werkt hier ook. Alleen een blok vol betalingen die niemand kent,
+gaat traag. Een miner die dat doet, heeft daar zelf last van: zijn blok verliest vaker.
+
+**Wat we zelf versneld hebben**
+
+| Wat | Eerst | Nu |
+|---|---|---|
+| Betaling doorgeven aan buren | na gemiddeld 2 tot 5 s | na gemiddeld 0,5 tot 1 s |
+| Betaling is bij alle nodes (gemeten) | 8,1 s gemiddeld | 2,3 s gemiddeld |
+| Miner stapt over op een nieuw blok | kijkt elke 0,25 s | kijkt elke 0,05 s |
+| Grens voor betalingen doorgeven | 20 kB/s, minder dan er in de blokken past | 200 kB/s |
+
+De prijs van sneller doorgeven: wie zelf met heel veel nodes verbonden is, kan iets beter raden waar een betaling vandaan komt.
+
+**Nadelen en grenzen**
+
+- Dubbel werk is nooit nul. Vinden twee miners tegelijk een blok, dan verliest er één zijn beloning. Er gaan geen munten van gebruikers verloren: betalingen uit het verloren blok komen in een volgend blok.
+- Een nieuwe node moet drie keer zoveel blokkoppen met RandomX controleren: ongeveer 13 uur rekentijd op één kern per jaar geschiedenis. Meer kernen helpen.
+- **Het echte internet is niet gemeten.** Daar zijn meer nodes, trage verbindingen en storingen. De bloktijd staat dus pas vast na een test met anderen, vóór mainnet.
+
+**Wat mee veranderde:** alles wat in blokken telt, gaat keer drie, en per blok gedeeld door drie. De beloning is 1,53866842 VGLM per blok
+in jaar 1, de reorg-grens 180 blokken, nieuwe munten staan 720 blokken vast en een blok mag 1.333.333 bytes groot zijn.
+In tijd blijft het gelijk. Het maximum van 54 000 000 en de 54 jaar blijven gelijk.
 
 ### Verwachte uitkomst
 
@@ -54,10 +91,28 @@ maar nooit onder het minimum dat je zelf ondertekende. Wordt dat minimum niet ge
 
 - Iedereen kan een token starten. Er is geen voorrang en geen lijst van goedgekeurde tokens.
 - Een token heeft een vast maximum, dat bij de start volledig wordt gemaakt. Bijmaken kan daarna niet.
-- Het kenmerk van een token is de ID van de betaling waarmee het gestart is. Namen zijn **niet uniek**; wallet en website tonen daarom altijd het kenmerk.
-- Een start kost een vaste som in VGLM, tegen spam. Die gaat naar de kostenpot, zoals andere kosten. Het bedrag is nog te kiezen.
-- Een node controleert bij elke betaling: per token gaat er precies evenveel uit als in.
-- Oude wallets mogen tokens nooit per ongeluk als kost weggeven: een betaling die tokens uitgeeft zonder ze door te geven, is ongeldig.
+- Het kenmerk van een token volgt uit de eerste munt die de start uitgeeft. Een munt kan maar één keer weg, dus niemand kan hetzelfde kenmerk nog eens maken.
+- Symbolen (1 tot 10 hoofdletters en cijfers) en namen (tot 40 gewone tekens) zijn **niet uniek**. Kijk altijd naar het kenmerk. Letters uit andere alfabetten zijn verboden, omdat ze op gewone letters kunnen lijken.
+- Een start kost **10 VGLM (voorlopig)**, tegen spam. Dat gaat naar de kostenpot, zoals andere kosten. Het bedrag moet vóór mainnet vastliggen.
+- Een token heeft hooguit 8 decimalen en hooguit 10^18 kleinste eenheden.
+
+**Hoe het werkt** (`src/consensus/token.h`)
+
+    <kenmerk (32 bytes) en aantal (8 bytes)> OP_DROP  OP_0 <hash van het script van de eigenaar>
+
+- Het aantal staat in het slot van de munt zelf. Elke handtekening beschermt het dus vanzelf, en de databank en de blokken houden hun vorm.
+- Voor elke betaling telt een node per token: wat erin gaat, komt er precies weer uit. Te veel **en** te weinig is ongeldig. Oude software kan tokens dus nooit per ongeluk weggooien.
+- Alleen een start mag tokens maken, precies het aantal dat in de beschrijving staat. Een miner kan er in zijn beloning geen maken.
+- Een munt met tokens heeft geen gewoon adresveld. Explorer en extensie zien ze daardoor niet aan voor gewone VGLM.
+- Ruilen in één betaling kan nu al: twee mensen tekenen samen "jouw tokens voor mijn VGLM". Beide gebeuren, of geen van beide.
+
+Opdrachten: zie [01-wallet.md](01-wallet.md).
+
+### Later: betaalkanalen, zoals Lightning
+
+Getest: de scripts van nu zijn genoeg om later kanalen te bouwen. Dat zijn een slot voor twee eigenaars, een straf voor wie een oude stand
+gebruikt, en een betaling die een geheim en een tijdslot nodig heeft. Dat werkt ook voor tokens. Er hoeft dus later geen regel van de chain
+voor te veranderen. **De kanalen zelf bestaan nog niet.** Zo'n handtekening is groot: een kanaal samen sluiten kost ongeveer 7,7 kB.
 
 ## 3. Pools
 
@@ -106,7 +161,7 @@ openbaar aanbod zijn ([ESMA](https://www.esma.europa.eu/node/222469)). Ook wie a
 
 ## 6. Stappen, telkens met akkoord
 
-1. Ontwerp en simulatie (dit document).
-2. Nieuwe bloktijd, en tokens in de chain: starten, versturen, ontvangen, met tests.
+1. Ontwerp en simulatie. **Klaar.**
+2. Nieuwe bloktijd, en tokens in de chain: starten, versturen, ontvangen, met tests. **Klaar.**
 3. Pools en ruilen in de chain, met tests, fuzzing en nagebootste aanvallen.
 4. DEX-pagina, ondertekenen met de extensie, en de eerste pool met **testmunten**.

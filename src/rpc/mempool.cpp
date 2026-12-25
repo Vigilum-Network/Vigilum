@@ -9,6 +9,7 @@
 #include <common/args.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
+#include <consensus/token.h>
 #include <core_io.h>
 #include <index/txospenderindex.h>
 #include <net.h>
@@ -145,6 +146,7 @@ static RPCMethod sendrawtransaction()
 
             int64_t virtual_size = GetVirtualTransactionSize(*tx);
             CAmount max_raw_tx_fee = max_raw_tx_fee_rate.GetFee(virtual_size);
+            if (max_raw_tx_fee && Consensus::GetTokenLaunch(*tx)) max_raw_tx_fee += Consensus::TOKEN_LAUNCH_FEE;
 
             std::string err_string;
             AssertLockNotHeld(cs_main);

@@ -119,7 +119,7 @@ BOOST_AUTO_TEST_CASE(randomx_fixed_values)
     const auto testnet{CreateChainParams(ArgsManager{}, ChainType::TESTNET4)};
     const CBlockHeader genesis{testnet->GenesisBlock()};
     BOOST_CHECK_EQUAL(GetRandomXEpoch(genesis), 2973);
-    BOOST_CHECK_EQUAL(GetRandomXHash(genesis).ToString(), "094264c78cb8d7ea2487324d0c4436f5b1a6159879cafaa578a4715e993a24be");
+    BOOST_CHECK_EQUAL(GetRandomXHash(genesis).ToString(), "0539ebe93381cb8ee4448722c02bc0d6c6a2e9d93c87cc0682ff32065eb7d494");
     BOOST_CHECK(GetRandomXHash(genesis) != genesis.GetHash());
 
     // The key changes at the first second of a new week.

@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <core_io.h>
 #include <key_io.h>
 #include <mldsakey.h>
@@ -10,9 +11,13 @@
 #include <univalue.h>
 #include <util/moneystr.h>
 #include <util/translation.h>
+#include <policy/policy.h>
+#include <util/string.h>
 #include <wallet/airdrop.h>
+#include <wallet/coincontrol.h>
 #include <wallet/receive.h>
 #include <wallet/rpc/util.h>
+#include <wallet/spend.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
@@ -160,6 +165,227 @@ RPCMethod claimairdrop()
     obj.pushKV("bonus", ValueFromAmount(bonus));
     obj.pushKV("txids", std::move(txids));
     return obj;
+},
+    };
+}
+
+namespace {
+//! What a wallet has of one token.
+struct WalletToken {
+    int64_t units{0};
+    int64_t pending{0};
+    std::vector<std::pair<COutPoint, int64_t>> coins; //!< that can be spent now
+    std::optional<Consensus::TokenLaunch> launch;     //!< if the transaction that made the token is in this wallet
+};
+
+std::map<uint256, WalletToken> GetTokens(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    std::map<uint256, WalletToken> tokens;
+    std::set<Txid> trusted_parents;
+    for (const auto& [outpoint, txo] : wallet.GetTXOs()) {
+        const auto token{Consensus::GetToken(txo.GetTxOut().scriptPubKey)};
+        if (!token || wallet.IsSpent(outpoint)) continue;
+        const CWalletTx& wtx{txo.GetWalletTx()};
+        if (CachedTxIsTrusted(wallet, wtx, trusted_parents)) {
+            WalletToken& mine{tokens[token->id]};
+            mine.units += token->amount;
+            if (!wallet.IsLockedCoin(outpoint)) mine.coins.emplace_back(outpoint, token->amount);
+        } else if (wtx.InMempool()) {
+            tokens[token->id].pending += token->amount;
+        }
+    }
+    for (const auto& [_, wtx] : wallet.mapWallet) {
+        const auto launch{Consensus::GetTokenLaunch(*wtx.GetTx())};
+        if (!launch) continue;
+        const auto it{tokens.find(Consensus::GetNewTokenId(wtx.GetTx()->vin[0].prevout))};
+        if (it != tokens.end()) it->second.launch = launch;
+    }
+    return tokens;
+}
+
+/** An output with tokens also needs a few coins, or nodes do not relay it. */
+CRecipient TokenRecipient(const CWallet& wallet, const Consensus::TokenAmount& token, const CTxDestination& owner)
+{
+    const CScript script{Consensus::MakeTokenScript(token, GetScriptForDestination(owner))};
+    return {CNoDestination{script}, GetDustThreshold(CTxOut{0, script}, wallet.chain().relayDustFee()), /*fSubtractFeeFromAmount=*/false};
+}
+} // namespace
+
+RPCMethod createtoken()
+{
+    return RPCMethod{
+        "createtoken",
+        "Launch a new token. This makes the whole supply at once and gives it to this wallet. More can never be made.\n"
+        "It costs " + FormatMoney(Consensus::TOKEN_LAUNCH_FEE) + " " + CURRENCY_UNIT + " on top of the normal fee, and cannot be undone.\n"
+        "Others can launch a token with the same symbol and name: only the id is unique." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"symbol", RPCArg::Type::STR, RPCArg::Optional::NO, strprintf("At most %d capital letters and digits", Consensus::MAX_TOKEN_SYMBOL)},
+            {"name", RPCArg::Type::STR, RPCArg::Optional::NO, strprintf("At most %d ordinary characters", Consensus::MAX_TOKEN_NAME)},
+            {"supply", RPCArg::Type::NUM, RPCArg::Optional::NO, "The number of whole tokens"},
+            {"decimals", RPCArg::Type::NUM, RPCArg::Default{Consensus::MAX_TOKEN_DECIMALS}, strprintf("In how many decimals a token can be divided, at most %d", Consensus::MAX_TOKEN_DECIMALS)},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", {
+            {RPCResult::Type::STR_HEX, "token", "The id of the token"},
+            {RPCResult::Type::STR_HEX, "txid", "The transaction that makes it"},
+        }},
+        RPCExamples{HelpExampleCli("createtoken", "\"ICE\" \"Ice token\" 1000000")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    const auto decimals{self.Arg<uint64_t>("decimals")};
+    if (decimals > Consensus::MAX_TOKEN_DECIMALS) throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("A token has at most %d decimals", Consensus::MAX_TOKEN_DECIMALS));
+    int64_t one{1};
+    for (uint64_t i{0}; i < decimals; ++i) one *= 10;
+    const int64_t whole{request.params[2].getInt<int64_t>()};
+    if (whole < 1 || whole > Consensus::MAX_TOKEN_SUPPLY / one) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("With %d decimals the supply must be from 1 to %d", decimals, Consensus::MAX_TOKEN_SUPPLY / one));
+    }
+    const Consensus::TokenLaunch launch{.symbol = std::string{self.Arg<std::string_view>("symbol")}, .name = std::string{self.Arg<std::string_view>("name")},
+                                        .decimals = static_cast<uint8_t>(decimals), .supply = whole * one};
+    if (!launch.IsValid()) throw JSONRPCError(RPC_INVALID_PARAMETER, "The symbol or the name is too long, empty or has characters that are not allowed");
+
+    LOCK(pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(*pwallet);
+    const auto dest{pwallet->GetNewChangeDestination(OutputType::BECH32)};
+    if (!dest) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(dest).original);
+
+    // The id depends on the first input, and the cost is a fee. So first let the wallet choose coins for a transaction
+    // with the cost as an output and an empty id, and then fill in both. That does not change its size.
+    const CScript description{Consensus::MakeTokenLaunchScript(launch)};
+    const std::vector<CRecipient> recipients{
+        {CNoDestination{description}, Consensus::TOKEN_LAUNCH_FEE, /*fSubtractFeeFromAmount=*/false},
+        TokenRecipient(*pwallet, {uint256{}, launch.supply}, *dest),
+    };
+    const auto created{CreateTransaction(*pwallet, recipients, /*change_pos=*/std::nullopt, CCoinControl{}, /*sign=*/false)};
+    if (!created) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(created).original);
+    CMutableTransaction tx{*created->tx};
+    const uint256 id{Consensus::GetNewTokenId(tx.vin.at(0).prevout)};
+    for (CTxOut& out : tx.vout) {
+        if (out.scriptPubKey == description) out.nValue = 0;
+        if (Consensus::IsTokenScript(out.scriptPubKey)) out.scriptPubKey = Consensus::MakeTokenScript({id, launch.supply}, GetScriptForDestination(*dest));
+    }
+    if (!pwallet->SignTransaction(tx)) throw JSONRPCError(RPC_WALLET_ERROR, "Signing transaction failed");
+    const CTransactionRef result{MakeTransactionRef(std::move(tx))};
+    pwallet->CommitTransaction(result);
+    UniValue obj{UniValue::VOBJ};
+    obj.pushKV("token", id.GetHex());
+    obj.pushKV("txid", result->GetHash().GetHex());
+    return obj;
+},
+    };
+}
+
+RPCMethod sendtoken()
+{
+    return RPCMethod{
+        "sendtoken",
+        "Send tokens to an address." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "The address of the receiver"},
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
+            {"units", RPCArg::Type::NUM, RPCArg::Optional::NO, "The amount in the smallest units. For a token with 2 decimals, 150 units are 1.50 tokens"},
+        },
+        RPCResult{RPCResult::Type::STR_HEX, "txid", "The transaction id"},
+        RPCExamples{HelpExampleCli("sendtoken", "\"" + EXAMPLE_ADDRESS[0] + "\" \"id\" 150")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    const CTxDestination dest{DecodeDestination(std::string{self.Arg<std::string_view>("address")})};
+    if (!GetScriptForDestination(dest).IsPayToWitnessScriptHash()) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Vigilum address");
+    const uint256 id{ParseHashV(request.params[1], "token")};
+    const int64_t units{request.params[2].getInt<int64_t>()};
+    if (units < 1) throw JSONRPCError(RPC_INVALID_PARAMETER, "units must be at least 1");
+
+    LOCK(pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(*pwallet);
+    auto tokens{GetTokens(*pwallet)};
+    auto& coins{tokens[id].coins};
+    // The largest first, so that a transaction does not need many inputs.
+    std::ranges::sort(coins, std::greater{}, &std::pair<COutPoint, int64_t>::second);
+    CCoinControl coin_control;
+    int64_t selected{0};
+    for (const auto& [outpoint, amount] : coins) {
+        if (selected >= units) break;
+        coin_control.Select(outpoint);
+        selected += amount;
+    }
+    if (selected < units) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("This wallet can spend only %d units of this token", selected));
+    coin_control.m_allow_other_inputs = true;
+
+    std::vector<CRecipient> recipients{TokenRecipient(*pwallet, {id, units}, dest)};
+    if (selected > units) {
+        const auto change{pwallet->GetNewChangeDestination(OutputType::BECH32)};
+        if (!change) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(change).original);
+        recipients.push_back(TokenRecipient(*pwallet, {id, selected - units}, *change));
+    }
+    const auto created{CreateTransaction(*pwallet, recipients, /*change_pos=*/std::nullopt, coin_control)};
+    if (!created) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(created).original);
+    pwallet->CommitTransaction(created->tx);
+    return created->tx->GetHash().GetHex();
+},
+    };
+}
+
+RPCMethod listtokens()
+{
+    return RPCMethod{
+        "listtokens",
+        "List the tokens in this wallet.",
+        {},
+        RPCResult{RPCResult::Type::ARR, "", "", {
+            {RPCResult::Type::OBJ, "", "", {
+                {RPCResult::Type::STR_HEX, "token", "The id of the token"},
+                {RPCResult::Type::STR, "units", "The amount, in the smallest units"},
+                {RPCResult::Type::STR, "pending", "Units that are on their way to this wallet, but not in a block yet"},
+                {RPCResult::Type::ARR, "coins", "The outputs that can be spent now", {
+                    {RPCResult::Type::OBJ, "", "", {
+                        {RPCResult::Type::STR_HEX, "txid", "The transaction id"},
+                        {RPCResult::Type::NUM, "vout", "The number of the output"},
+                        {RPCResult::Type::STR, "units", "The amount, in the smallest units"},
+                    }},
+                }},
+                {RPCResult::Type::STR, "symbol", /*optional=*/true, "The symbol, if this wallet launched the token"},
+                {RPCResult::Type::STR, "name", /*optional=*/true, "The name, if this wallet launched the token"},
+                {RPCResult::Type::NUM, "decimals", /*optional=*/true, "The number of decimals, if this wallet launched the token"},
+            }},
+        }},
+        RPCExamples{HelpExampleCli("listtokens", "")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<const CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    LOCK(pwallet->cs_wallet);
+    UniValue result{UniValue::VARR};
+    for (const auto& [id, token] : GetTokens(*pwallet)) {
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("token", id.GetHex());
+        obj.pushKV("units", util::ToString(token.units));
+        obj.pushKV("pending", util::ToString(token.pending));
+        UniValue coins{UniValue::VARR};
+        for (const auto& [outpoint, units] : token.coins) {
+            UniValue coin{UniValue::VOBJ};
+            coin.pushKV("txid", outpoint.hash.GetHex());
+            coin.pushKV("vout", outpoint.n);
+            coin.pushKV("units", util::ToString(units));
+            coins.push_back(std::move(coin));
+        }
+        obj.pushKV("coins", std::move(coins));
+        if (token.launch) {
+            obj.pushKV("symbol", token.launch->symbol);
+            obj.pushKV("name", token.launch->name);
+            obj.pushKV("decimals", token.launch->decimals);
+        }
+        result.push_back(std::move(obj));
+    }
+    return result;
 },
     };
 }

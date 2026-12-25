@@ -35,7 +35,7 @@ parser.add_argument("--mbit", type=int, default=20, help="upload speed of every 
 parser.add_argument("--nodes", type=int, default=12)
 parser.add_argument("--payments", type=int, default=330, help="payments in a full block")
 parser.add_argument("--slow-payments", action="store_true", help="also measure payments, which nodes do not pass on at once")
-parser.add_argument("--randomx", action="store_true", help="also check real proof of work; needs 300 MB for every node")
+parser.add_argument("--randomx", action="store_true", help="measure empty blocks with real proof of work; needs 300 MB for every node")
 parser.add_argument("--net", type=int, default=77, help="use another number to run this more than once at the same time")
 args = parser.parse_args()
 N, P, SPACING = args.nodes, f"vs{args.net}n", 20
@@ -139,6 +139,8 @@ try:
         block = empty_block()[1]
         wait_until(lambda: all(n.getbestblockhash() == block for n in nodes), "a block")
     measure("empty block", 10, empty_block)
+    if args.randomx:
+        raise SystemExit  # with these rules mined coins cannot be spent before block 721, so there are no payments
 
     # Coins that are in a block already, so that the payments do not depend on each other.
     count = args.payments * 5

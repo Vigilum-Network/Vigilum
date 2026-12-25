@@ -352,10 +352,10 @@ public:
         m_assumed_blockchain_size = 1;
         m_assumed_chain_state_size = 1;
 
-        genesis = CreateVigilumGenesisBlock("Vigilum testnet 24/Dec/2026 - the Arctic chain", 1798070400, 34, 0x200fffff);
+        genesis = CreateVigilumGenesisBlock("Vigilum testnet 25/Dec/2026 - blocks of 20 seconds and tokens", 1798153200, 28, 0x200fffff);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"b5f6b7f8ddef4a2073f09cb6cea23e595660c4b637e74c67a7bae50fd4310a95"});
-        assert(genesis.hashMerkleRoot == uint256{"b0e6901cf5cea0526529d5a033252e9c3b62811e311e91b128ed80ef70ea082b"});
+        assert(consensus.hashGenesisBlock == uint256{"4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478"});
+        assert(genesis.hashMerkleRoot == uint256{"dc762530f73ec4bcd07b3cfbae0bab9627e7d73bfb2a0af98b32b7de38fad248"});
 
         vFixedSeeds.clear();
         vSeeds.clear();

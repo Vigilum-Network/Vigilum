@@ -55,6 +55,22 @@ De eerste opdracht toont alleen wat je kunt claimen. De tweede claimt.
 - Geef je een munt uit zonder te claimen, dan vervalt haar bonus. De wallet gebruikt zulke munten daarom niet vanzelf.
 - Claim alleen in je eigen wallet. Een website die om je woorden vraagt, is oplichting.
 
+## Tokens
+
+    vigilum-cli -testnet4 createtoken ICE "Ice token" 1000000 2
+    vigilum-cli -testnet4 listtokens
+    vigilum-cli -testnet4 sendtoken tvglm1... <kenmerk> 150
+
+De eerste opdracht start een token met 1.000.000 stuks en 2 decimalen. Dat kost 10 VGLM (voorlopig) en is niet terug te draaien. Je wallet krijgt alle stuks; bijmaken kan nooit.
+
+- **`sendtoken` telt in de kleinste eenheid.** Bij 2 decimalen is 150 dus 1,50 token.
+- Iedereen kan een token met dezelfde naam starten. Alleen het **kenmerk** is uniek. Kijk dat altijd na.
+- Bij elk token hoort een heel klein bedrag aan VGLM (ongeveer 0,00012), anders geven nodes het niet door. Dat bedrag telt niet mee in je saldo.
+- Gewone betalingen gebruiken nooit munten waar tokens aan vastzitten.
+- De kost van een betaling met tokens kun je achteraf niet verhogen.
+- `listtokens` toont naam en decimalen alleen voor tokens die je zelf startte.
+- De 24 woorden herstellen ook je tokens. De extensie toont tokens nog niet.
+
 ## Wat nog niet kan
 
 Multisig, een wallet die alleen meekijkt, hardwarewallets en berichten ondertekenen.

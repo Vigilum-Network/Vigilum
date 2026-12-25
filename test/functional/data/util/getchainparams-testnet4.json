@@ -1,7 +1,7 @@
 {
   "chain": "testnet4",
   "test_chain": true,
-  "genesis": "b5f6b7f8ddef4a2073f09cb6cea23e595660c4b637e74c67a7bae50fd4310a95",
+  "genesis": "4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478",
   "blocks_per_year": 525960,
   "pow": {
     "limit": "0fffff0000000000000000000000000000000000000000000000000000000000",

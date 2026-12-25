@@ -8,6 +8,7 @@
 #include <arith_uint256.h>
 #include <consensus/issuance.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/tx_verify.h>
 #include <mldsa.h>
 #include <mldsakey.h>
@@ -270,4 +271,75 @@ FUZZ_TARGET(vigilum_asert)
     const arith_uint256 now{target(time, height)};
     assert(target(later, height) >= now);
     assert(target(time, height + 1) <= now);
+}
+
+/** Random outputs with tokens. A second way to count, with much larger numbers, must agree with the rules. */
+FUZZ_TARGET(vigilum_tokens)
+{
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    const CScript owner{GetScriptForDestination(WitnessV0ScriptHash{CScript{} << OP_1})};
+    CMutableTransaction mtx;
+    mtx.vin.resize(provider.ConsumeIntegralInRange<size_t>(1, 6));
+    for (size_t i{0}; i < mtx.vin.size(); ++i) mtx.vin[i].prevout = COutPoint{Txid::FromUint256(uint256{1}), uint32_t(i)};
+    std::vector<uint256> ids{uint256{1}, uint256{2}, Consensus::GetNewTokenId(mtx.vin[0].prevout), Consensus::GetNewTokenId(COutPoint{Txid::FromUint256(uint256{1}), 1})};
+    const auto some_script{[&]() -> CScript {
+        switch (provider.ConsumeIntegralInRange<int>(0, 5)) {
+        case 0: return owner;
+        case 1: { // any bytes, or a good script with some changed
+            CScript script{ConsumeScript(provider)};
+            if (provider.ConsumeBool()) {
+                script = Consensus::MakeTokenScript({ids[0], 5}, owner);
+                script[provider.ConsumeIntegralInRange<size_t>(0, script.size() - 1)] ^= provider.ConsumeIntegral<uint8_t>();
+            }
+            return script;
+        }
+        case 2: {
+            const Consensus::TokenLaunch launch{.symbol = provider.ConsumeRandomLengthString(12), .name = provider.ConsumeRandomLengthString(45),
+                                                .decimals = provider.ConsumeIntegral<uint8_t>(), .supply = provider.ConsumeIntegral<int64_t>()};
+            const CScript script{Consensus::MakeTokenLaunchScript(launch)};
+            const auto parsed{Consensus::GetTokenLaunch(script)};
+            assert(parsed.has_value() == launch.IsValid());
+            if (parsed) assert(*parsed == launch);
+            return script;
+        }
+        case 3: return Consensus::MakeTokenLaunchScript({.symbol = "A", .name = "a", .decimals = 0, .supply = provider.ConsumeIntegralInRange<int64_t>(1, 3)});
+        case 4: return Consensus::MakeTokenScript({PickValue(provider, ids), provider.ConsumeIntegral<int64_t>()}, owner);
+        default: return Consensus::MakeTokenScript({PickValue(provider, ids), provider.ConsumeIntegralInRange<int64_t>(1, 3)}, owner);
+        }
+    }};
+
+    Consensus::TokenTally tally;
+    bool ok{true};
+    std::map<uint256, __int128> in, out;
+    for (size_t i{0}; i < mtx.vin.size(); ++i) {
+        const CScript script{some_script()};
+        const auto token{Consensus::GetToken(script)};
+        if (token) {
+            assert(token->amount > 0 && token->amount <= Consensus::MAX_TOKEN_SUPPLY);
+            assert(Consensus::MakeTokenScript(*token, Consensus::WithoutToken(script)) == script);
+            in[token->id] += token->amount;
+        }
+        ok = tally.Spend(script) && ok;
+    }
+    int launches{0};
+    for (int n{provider.ConsumeIntegralInRange<int>(0, 8)}; n > 0; --n) mtx.vout.emplace_back(0, some_script());
+    const CTransaction tx{mtx};
+    bool forms_ok{true};
+    for (const CTxOut& txout : tx.vout) {
+        const CScript& script{txout.scriptPubKey};
+        if (const auto token{Consensus::GetToken(script)}) out[token->id] += token->amount;
+        if (const auto launch{Consensus::GetTokenLaunch(script)}) {
+            ++launches;
+            forms_ok = forms_ok && !in.contains(ids[2]);
+            in[ids[2]] += launch->supply;
+        }
+        // An output that has the form but not a good amount is refused before the tokens are counted.
+        CMutableTransaction single;
+        single.vin.emplace_back(mtx.vin[0].prevout);
+        single.vout.push_back(txout);
+        assert(Consensus::CheckOutputTypes(CTransaction{single}) ==
+               (script.IsPayToWitnessScriptHash() || Consensus::GetToken(script).has_value() || (!script.empty() && script[0] == OP_RETURN)));
+    }
+    const bool accepted{tally.Check(tx)};
+    if (ok) assert(accepted == (forms_ok && launches <= 1 && in == out));
 }

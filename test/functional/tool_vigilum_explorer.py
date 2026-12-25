@@ -145,6 +145,23 @@ class ExplorerTest(BitcoinTestFramework):
         self.check_stats(node)
         self.check_all_coins()
 
+        self.log.info("Outputs with tokens are not shown as ordinary coins")
+        launch = w.createtoken("ICE", "Ice token", 1000, 2)
+        owner = w.getnewaddress()
+        sent = w.sendtoken(owner, launch["token"], 150)
+        # The other node can still hold the payment of the replaced block, so do not compare the mempools.
+        self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+        self.wait_for_tip()
+        described = [o["launch"] for o in self.ask(f"/api/tx/{launch['txid']}")["outputs"] if o["launch"]]
+        assert_equal(described, [{"id": launch["token"], "symbol": "ICE", "name": "Ice token", "decimals": 2, "supply": "100000"}])
+        tx = self.ask(f"/api/tx/{sent}")
+        assert_equal(sorted(o["token"]["units"] for o in tx["outputs"] if o["token"]), ["150", "99850"])
+        assert_equal([i["token"] for i in tx["inputs"] if i["token"]], [{"id": launch["token"], "units": "100000"}])
+        assert all(o["address"] is None for o in tx["outputs"] if o["token"])
+        assert_equal(self.ask(f"/api/address/{owner}")["balance"], 0)
+        assert_equal(self.ask(f"/api/address/{owner}/coins")["coins"], [])
+        self.check_all_coins()
+
         self.log.info("Bad requests")
         for path in ("/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):
             self.ask(path, code=404)

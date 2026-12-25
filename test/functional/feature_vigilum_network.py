@@ -14,7 +14,7 @@ from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than
 
-GENESIS = "b5f6b7f8ddef4a2073f09cb6cea23e595660c4b637e74c67a7bae50fd4310a95"
+GENESIS = "4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478"
 
 
 class VigilumNetworkTest(BitcoinTestFramework):
@@ -51,7 +51,7 @@ class VigilumNetworkTest(BitcoinTestFramework):
         self.log.info("Mining is shared by all nodes and rewards are spendable")
         addr0, addr1 = n0.getnewaddress(), n1.getnewaddress()
         assert addr0.startswith("tvglm1") and addr1.startswith("tvglm1")
-        self.mine(n0, 241, addr0)
+        self.mine(n0, 721, addr0)
         assert_equal({n.getbestblockhash() for n in self.nodes}, {n0.getbestblockhash()})
         assert_greater_than(n0.getbalance(), 0)
 

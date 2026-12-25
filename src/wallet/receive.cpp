@@ -2,6 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <util/check.h>
@@ -250,6 +252,8 @@ Balance GetBalance(const CWallet& wallet, const int min_depth, bool avoid_reuse,
         LOCK(wallet.cs_wallet);
         std::set<Txid> trusted_parents;
         for (const auto& [outpoint, txo] : wallet.GetTXOs()) {
+            // The few coins in an output with tokens cannot be spent apart from the tokens.
+            if (Consensus::g_mldsa_rules && Consensus::IsTokenScript(txo.GetTxOut().scriptPubKey)) continue;
             const CWalletTx& wtx = txo.GetWalletTx();
 
             const bool is_trusted{CachedTxIsTrusted(wallet, wtx, trusted_parents)};

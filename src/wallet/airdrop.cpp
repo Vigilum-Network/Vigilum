@@ -8,6 +8,7 @@
 #include <consensus/validation.h>
 #include <policy/feerate.h>
 #include <interfaces/chain.h>
+#include <consensus/token.h>
 #include <mldsakey.h>
 #include <policy/policy.h>
 #include <util/check.h>
@@ -39,6 +40,7 @@ std::vector<ClaimableCoin> ListClaimableCoins(const CWallet& wallet)
     if (!rules.claim) return coins;
     for (const auto& [outpoint, txo] : wallet.GetTXOs()) {
         const CWalletTx& wtx{txo.GetWalletTx()};
+        if (Consensus::IsTokenScript(txo.GetTxOut().scriptPubKey)) continue;
         if (wallet.IsSpent(outpoint) || wallet.IsLockedCoin(outpoint) || wallet.IsTxImmatureCoinBase(wtx)) continue;
         if (const CAmount bonus{GetClaimableBonus(wtx, txo.GetTxOut(), rules)}) coins.push_back({outpoint, txo.GetTxOut(), bonus});
     }

@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/mldsa_rules.h>
+#include <consensus/token.h>
 #include <common/messages.h>
 #include <consensus/validation.h>
 #include <core_io.h>
@@ -1478,6 +1479,9 @@ RPCMethod sendall()
                     const CWalletTx* tx{pwallet->GetWalletTx(input.prevout.hash)};
                     if (!tx || input.prevout.n >= tx->GetTx()->vout.size() || !pwallet->IsMine(tx->GetTx()->vout[input.prevout.n])) {
                         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input not found. UTXO (%s:%d) is not part of wallet.", input.prevout.hash.ToString(), input.prevout.n));
+                    }
+                    if (Consensus::g_mldsa_rules && Consensus::IsTokenScript(tx->GetTx()->vout[input.prevout.n].scriptPubKey)) {
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, "The selected coins hold tokens. Use sendtoken to send those");
                     }
                     if (pwallet->GetTxDepthInMainChain(*tx) == 0) {
                         if (tx->GetTx()->version == TRUC_VERSION && coin_control.m_version != TRUC_VERSION) {

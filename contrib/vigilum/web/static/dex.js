@@ -72,7 +72,7 @@
         el("div", { className: "two" }, el("div", {}, el("h3", {}, t("Tokens", "Tokens")), table([owned, part], [...x.pool ? [[t("De pool", "The pool"), percent(x.pool.units, supply)]] : [], ...x.holders.map(h => row(h, supply))])),
           x.pool ? el("div", {}, el("h3", {}, t("Aandelen in de pool", "Shares in the pool")), table([owned, part], x.share_holders.map(h => row(h, shares)))) : null));
       if (x.pool) showChart("price", {
-        line: true, format: value => digits(value), column: () => t("Prijs", "Price"),
+        line: true, least: 0, format: value => digits(value), column: () => t("Prijs", "Price"),
         points: s => s.history.map(h => ({ height: h.height, value: price(h, x.decimals, per) })),
         headline: p => [`${digits(p.at(-1).value)} VGLM`, t(`per ${number(per)} ${x.symbol}. Elk punt is een blok waarin de pool veranderde`, `per ${number(per)} ${x.symbol}. Each point is a block that changed the pool`)],
       }, x);

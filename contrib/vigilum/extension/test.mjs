@@ -79,3 +79,27 @@ test("transactions: size, fresh randomness, and never a coin of someone else", a
   assert.notEqual(first.hex, second.hex);
   await assert.rejects(core.makeTransaction([{ ...input, address: outputs[0].address }], outputs), /another key/);
 });
+test("tokens: amounts, launches and choosing", () => {
+  for (const [text, decimals, units] of [["1", 0, 1n], ["1,5", 2, 150n], ["0.01", 2, 1n], ["1000000000000000000", 0, 10n ** 18n]]) assert.equal(core.parseUnits(text, decimals), units);
+  for (const [text, decimals] of [["1.5", 0], ["0.001", 2], ["0", 2], ["-1", 2], ["1000000000000000001", 0], ["", 2], ["1e3", 2]]) assert.equal(core.parseUnits(text, decimals), null);
+  const coins = [5n, 9n, 2n].map((units, n) => ({ n, token: { id: "a", units } })).concat({ n: 9, token: { id: "b", units: 100n } });
+  const { chosen, left } = core.chooseTokens(coins, "a", 11n);
+  assert.deepEqual([chosen.map(c => c.n), left], [[1, 0], 3n]);
+  assert.throws(() => core.chooseTokens(coins, "a", 17n), /not-enough-tokens/);
+  assert.throws(() => core.chooseTokens(coins, "a", 0n), /not-enough-tokens/);
+});
+test("pools: nothing for free, and the limit is never above what is expected", () => {
+  const some = digits => 1n + BigInt(Math.floor(Math.random() * 10 ** (Math.random() * digits)));
+  for (let round = 0; round < 3000; ++round) {
+    const pool = { coins: some(14) + 1000n, units: some(15) + 1000n, shares: some(14) + 1000n }, amount = some(13);
+    const bought = core.quoteSwap(pool, true, amount), after = { coins: pool.coins + amount, units: pool.units - bought };
+    assert.ok(bought < pool.units && after.coins * after.units >= pool.coins * pool.units);
+    assert.ok(core.quoteSwap(after, false, bought) <= amount);
+    assert.ok(core.lowest(bought, 50) <= bought && core.lowest(bought, 0) === bought);
+    const added = core.quoteAdd(pool, amount, some(13));
+    if (!added) continue;
+    assert.ok(added.coins <= amount);
+    const back = core.quoteRemove({ coins: pool.coins + added.coins, units: pool.units + added.units, shares: pool.shares + added.shares }, added.shares);
+    assert.ok(back.coins <= added.coins && back.units <= added.units);
+  }
+});

@@ -65,7 +65,7 @@
     if (!points.length || !width) return;
 
     const target = chart.target?.(stats);
-    const highest = Math.max(...points.map(p => p.value), target || 0, chart.seconds ? 10 : 1);
+    const highest = Math.max(...points.map(p => p.value), target || 0, chart.seconds ? 10 : chart.least ?? 1);
     const clipped = chart.seconds && highest > CLIP;
     const every = step(clipped ? CLIP : highest, chart.seconds);
     const max = Math.ceil((clipped ? CLIP : highest) / every) * every;

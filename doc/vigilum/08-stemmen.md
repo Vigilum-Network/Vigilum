@@ -17,6 +17,8 @@ Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd of ge
 
 ## 2. Waarom stemmen over de tokenkost?
 
+De kost is er om rugpulls en neptokens af te remmen. Alleen daarmee stop je ze niet: zie [09-rugpulls.md](09-rugpulls.md).
+
 Een token starten kost nu 10 VGLM extra, bovenop de gewone netwerkkost. Dat geld gaat naar de fee pot. Zou één VGLM ooit 10 000 dollar waard zijn, dan kost een token 100 000 dollar. Dat is een rekenvoorbeeld, geen verwachting.
 
 De keten kent de dollarprijs niet, en mag er ook niet op vertrouwen: zo'n prijs kan iemand sturen. Mensen kunnen het wel beoordelen.
@@ -34,6 +36,7 @@ De keten kent de dollarprijs niet, en mag er ook niet op vertrouwen: zo'n prijs 
 
 - De bovengrens blijft 10 VGLM: duurder dan bij de start wordt het nooit.
 - De ondergrens is er omdat elk token voor altijd plaats inneemt op alle nodes. Gratis tokens zouden de keten volspammen.
+- De ondergrens van 0,01 is beslist op 25 december 2026.
 - De kost mag dus ook weer omhoog, tot hoogstens 10. Dat is nodig als er te veel spam komt.
 
 "Nooit" betekent: niet via een stemming. Wie de code verandert, maakt een andere keten. Elke node-eigenaar kiest zelf of die meegaat.

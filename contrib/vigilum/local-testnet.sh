@@ -28,7 +28,7 @@ case "${1:-}" in
         cli "$n" createwallet test >/dev/null
       fi
     done
-    echo "Three nodes are running. Next: $0 mine 241"
+    echo "Three nodes are running. Next: $0 mine 721"
     ;;
   mine)
     cli 0 generatetoaddress "${2:-1}" "$(cli 0 getnewaddress)" 50000000 >/dev/null

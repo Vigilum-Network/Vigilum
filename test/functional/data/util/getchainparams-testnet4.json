@@ -2,7 +2,7 @@
   "chain": "testnet4",
   "test_chain": true,
   "genesis": "4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478",
-  "blocks_per_year": 525960,
+  "blocks_per_year": 1577880,
   "pow": {
     "limit": "0fffff0000000000000000000000000000000000000000000000000000000000",
     "target_spacing": 20,

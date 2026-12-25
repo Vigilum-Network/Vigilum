@@ -2,7 +2,7 @@
   "chain": "main",
   "test_chain": false,
   "genesis": "c81d650f65891cfd12ca905c60e378c741f76026fb8ab0ced21e1acaa5a09a47",
-  "blocks_per_year": 525960,
+  "blocks_per_year": 1577880,
   "pow": {
     "limit": "0000ffff00000000000000000000000000000000000000000000000000000000",
     "target_spacing": 20,

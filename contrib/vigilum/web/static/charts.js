@@ -21,6 +21,19 @@
     while (rate >= 1000 && unit < 5) { rate /= 1000; ++unit; }
     return `${number(rate, unit && rate < 100 ? 1 : 0)} ${["H/s", "kH/s", "MH/s", "GH/s", "TH/s", "PH/s"][unit]}`;
   };
+  /** Ahead of the schedule, or behind it. */
+  const lead = seconds => {
+    const s = Math.abs(Math.round(seconds)), days = Math.floor(s / 86400), long = days >= 2 ? `${number(days)} ${t("dagen", "days")}` + (Math.floor(s % 86400 / 3600) ? ` ${Math.floor(s % 86400 / 3600)} ${t("u", "h")}` : "") : time(s);
+    return !s ? t("op schema", "on schedule") : `${long} ${seconds > 0 ? t("voor", "ahead") : t("achter", "behind")}`;
+  };
+  const leadAxis = s => {
+    const a = Math.abs(s), [size, unit] = a >= 172800 && a % 86400 === 0 ? [86400, "d"] : a >= 3600 && a % 3600 === 0 ? [3600, t("u", "h")] : a >= 60 ? [60, "min"] : [1, "s"];
+    return s ? `${s > 0 ? "+" : "−"}${number(a / size)} ${unit}` : "0";
+  };
+  const LEADS = [5, 10, 20, 60, 120, 300, 600, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 432000, 864000, 1728000, 4320000];
+  const ahead = { line: true, signed: true, format: lead, axis: leadAxis, column: () => t("Voor of achter", "Ahead or behind") };
+  const attempts = value => number(value, value < 100 && value % 1 ? 1 : 0);
+  const harder = (now, first) => { const ratio = now / first; return ratio >= 1 ? t(`pogingen per blok; ${number(ratio, ratio < 10 ? 1 : 0)} keer zo moeilijk als blok 1`, `attempts per block; ${number(ratio, ratio < 10 ? 1 : 0)} times as hard as block 1`) : t("pogingen per blok; makkelijker dan blok 1", "attempts per block; easier than block 1"); };
   const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
   const step = (max, seconds) => {
     if (seconds) return [5, 10, 20, 30, 60, 120, 180, 300].find(s => max / s <= 4) || 600;
@@ -53,6 +66,15 @@
       points: s => s.points.map(p => ({ time: p.time, value: p.measured ? p.waited / p.measured : null, count: p.measured, none: t("geen betalingen", "no payments") })),
       headline: (p, s) => { const n = total(s.points.map(x => x.measured)); return [time(total(s.points.map(x => x.waited)) / n), t(`gemiddeld tot in een blok, over ${number(n)} gemeten ${n === 1 ? "betaling" : "betalingen"}`, `average until in a block, over ${number(n)} measured ${n === 1 ? "payment" : "payments"}`)]; },
     },
+    schedule: {
+      ...ahead, points: s => s.points.map(p => ({ time: p.time, value: p.lead, none: t("nog geen blokken", "no blocks yet") })),
+      headline: p => [lead(p.at(-1).value), t("op dit moment, tegenover één blok per 20 seconden sinds blok 1", "right now, compared with one block per 20 seconds since block 1")],
+    },
+    difficulty: {
+      format: attempts, column: () => t("Pogingen per blok", "Attempts per block"),
+      points: s => s.points.map(p => ({ time: p.time, value: p.blocks ? p.work / p.blocks : null, none: t("geen blokken", "no blocks") })),
+      headline: (p, s) => { const now = p.findLast(x => x.value !== null).value; return [attempts(now), harder(now, s.start_work)]; },
+    },
   };
   const charts = {
     count: {
@@ -80,6 +102,15 @@
       points: s => s.hashrate.map(b => ({ height: b.height, value: b.rate })),
       headline: p => [power(p.at(-1).value), t("geschat uit de laatste 30 blokken, voor alle miners samen", "estimated from the last 30 blocks, for all miners together")],
     },
+    schedule: {
+      ...ahead, points: s => s.schedule.map(b => ({ height: b.height, value: b.lead })),
+      headline: p => [lead(p.at(-1).value), t("bij het laatste blok, tegenover één blok per 20 seconden sinds blok 1", "at the latest block, compared with one block per 20 seconds since block 1")],
+    },
+    difficulty: {
+      line: true, format: attempts, column: () => t("Pogingen", "Attempts"),
+      points: s => s.schedule.map(b => ({ height: b.height, value: b.work })),
+      headline: (p, s) => [attempts(p.at(-1).value), harder(p.at(-1).value, s.start_work)],
+    },
   };
 
   const drawn = {}; // which chart is where
@@ -99,19 +130,20 @@
     if (!seen.length || !width) return;
 
     const target = chart.target?.(stats);
-    const highest = Math.max(...seen.map(p => p.value), target || 0, chart.seconds ? 10 : chart.least ?? 1);
+    const highest = Math.max(...seen.map(p => p.value), target || 0, chart.seconds ? 10 : chart.signed ? 0 : chart.least ?? 1);
+    const lowest = chart.signed ? Math.min(0, ...seen.map(p => p.value)) : 0;
     const clipped = chart.seconds && highest > CLIP;
-    const every = chart.whole ? Math.max(1, step(highest)) : step(clipped ? CLIP : highest, chart.seconds);
-    const max = Math.ceil((clipped ? CLIP : highest) / every) * every;
+    const every = chart.signed ? LEADS.find(s => (highest - lowest) / s <= 4) || Math.ceil((highest - lowest) / 4 / 8640000) * 8640000 : chart.whole ? Math.max(1, step(highest)) : step(clipped ? CLIP : highest, chart.seconds);
+    const max = Math.ceil((clipped ? CLIP : highest) / every) * every || (chart.signed && lowest ? 0 : every), min = Math.floor(lowest / every) * every;
     if (clipped) box.querySelector(".small").textContent += t(`. Staven stoppen bij ${time(max)}`, `. Bars stop at ${time(max)}`);
     const inner = width - LEFT - 8, bottom = HEIGHT - BOTTOM;
-    const y = value => bottom - Math.min(value, max) / max * (bottom - TOP);
+    const y = value => bottom - (Math.min(value, max) - min) / (max - min) * (bottom - TOP);
     const slot = inner / (chart.line ? Math.max(points.length - 1, 1) : points.length);
     const x = i => LEFT + (chart.line ? i * slot : (i + .5) * slot);
 
     const svg = node("svg", { viewBox: `0 0 ${width} ${HEIGHT}`, width, height: HEIGHT, tabindex: 0, role: "img" }, null);
     svg.setAttribute("aria-label", `${box.querySelector("h2, h3").innerText}: ${big}, ${small}`);
-    for (let value = 0; value <= max; value += every) {
+    for (let value = min; value <= max; value += every) {
       node("line", { x1: LEFT, x2: width - 8, y1: y(value), y2: y(value), class: value ? "grid" : "axis" }, svg);
       node("text", { x: LEFT - 8, y: y(value) + 4, "text-anchor": "end" }, svg, (chart.axis || chart.format)(value));
     }
@@ -123,8 +155,8 @@
 
     const marks = [];
     if (chart.line) {
-      const path = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
-      node("path", { d: `${path}L${x(points.length - 1)} ${bottom}L${LEFT} ${bottom}Z`, class: "area" }, svg);
+      const from = points.findIndex(p => p.value !== null), path = points.map((p, i) => i < from ? "" : `${i > from ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join(""); // before the first block there is no line
+      node("path", { d: `${path}L${x(points.length - 1)} ${y(0)}L${x(from)} ${y(0)}Z`, class: "area" }, svg);
       node("path", { d: path, class: "line" }, svg);
     } else {
       const wide = Math.min(24, Math.max(1, slot - 2));
@@ -160,7 +192,7 @@
       if (dot) {
         for (const [key, v] of [["x1", x(at)], ["x2", x(at)], ["visibility", "visible"]]) hair.setAttribute(key, v);
         dot.setAttribute("cx", x(at));
-        dot.setAttribute("cy", y(p.value));
+        dot.setAttribute("cy", y(p.value ?? 0));
       }
     };
     const leave = () => {

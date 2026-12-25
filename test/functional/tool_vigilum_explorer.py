@@ -56,6 +56,10 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal([b["height"] for b in stats["hashrate"]], list(range(2, tip + 1)))
         for b in stats["hashrate"][29:]:
             assert_approx(b["rate"], float(node.getnetworkhashps(30, b["height"])), 0.001)
+        # The schedule and the difficulty: counted from block 1, as the rule for the difficulty does.
+        chainwork = {h: int(node.getblockheader(node.getblockhash(h))["chainwork"], 16) for h in range(tip + 1)}
+        assert_equal(stats["start_work"], chainwork[1] - chainwork[0])
+        assert_equal(stats["schedule"], [{"height": h, "lead": 20 * (h - 1) - (times[h] - times[1]), "work": chainwork[h] - chainwork[h - 1]} for h in range(2, tip + 1)])
         # The same over time: every block and every payment is in one point, and the work is that of all blocks together.
         blocks = [node.getblock(node.getblockhash(h), 2) for h in range(1, tip + 1)]
         paid = {b["height"]: sum(tx["version"] != 56 for tx in b["tx"][1:]) for b in blocks}
@@ -68,11 +72,16 @@ class ExplorerTest(BitcoinTestFramework):
             if name == "all":
                 assert_equal(len(inside), tip)
             assert_equal((sum(p["blocks"] for p in points), sum(p["payments"] for p in points)), (len(inside), sum(paid[b["height"]] for b in inside)))
+            assert_equal(answer["start_work"], stats["start_work"])
             for p in points[:-1]:
+                end = p["time"] + step
+                last = max((h for h in times if times[h] < end), default=0)
+                assert_equal(p["lead"], 20 * (last - 1) - (end - times[1]) if last else None)
                 assert_equal(p["blocks"], sum(p["time"] <= b["time"] < p["time"] + step for b in inside))
             if inside:
                 work = int(inside[-1]["chainwork"], 16) - int(node.getblock(node.getblockhash(inside[0]["height"] - 1))["chainwork"], 16)
                 assert_approx(sum(p["rate"] * p["seconds"] for p in points), work, work * 1e-6)
+                assert_equal(sum(p["work"] for p in points), work)
         self.ask("/api/network?range=year", code=400)
 
     def run_test(self):

@@ -322,6 +322,14 @@ class Explorer:
         self.status_cache = (time.time(), answer)
         return answer
 
+    @staticmethod
+    def schedule(db):
+        """Where the schedule starts: the time of block 1, as in GetNextWorkASERT, and the attempts that block 1 needed."""
+        first = db.execute("SELECT time, work FROM blocks JOIN stats USING (height) WHERE height = 1").fetchone()
+        if not first:
+            return None, None
+        return first["time"], int(first["work"], 16) - int(db.execute("SELECT work FROM stats WHERE height = 0").fetchone()["work"], 16)
+
     def stats(self):
         """The numbers of the charts: seconds per block, how long payments waited, and hashes per second."""
         when, answer = self.stats_cache
@@ -331,8 +339,11 @@ class Explorer:
         try:
             rows = db.execute("SELECT height, time, work, payments FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT ?", (CHART_POINTS + RATE_BLOCKS,)).fetchall()[::-1]
             paid = db.execute("SELECT height, waited / measured AS seconds, measured AS count FROM stats WHERE measured > 0 ORDER BY height DESC LIMIT ?", (CHART_BLOCKS,)).fetchall()[::-1]
+            begin, start_work = self.schedule(db)
         finally:
             db.close()
+        # How many seconds the chain is ahead at each block, and how many attempts that block needed on average.
+        ahead = [{"height": b["height"], "lead": TARGET * (b["height"] - 1) - (b["time"] - begin), "work": int(b["work"], 16) - int(a["work"], 16)} for a, b in zip(rows, rows[1:])][-CHART_POINTS:]
         rates = []
         for i in range(max(1, len(rows) - CHART_POINTS), len(rows)):
             first, last = rows[max(0, i - RATE_BLOCKS)], rows[i]
@@ -340,7 +351,7 @@ class Explorer:
             rates.append({"height": last["height"], "rate": work / max(1, last["time"] - first["time"])})
         # Miners write the time in their block, so a block can seem older than the one before it.
         intervals = [{"height": b["height"], "seconds": max(0, b["time"] - a["time"])} for a, b in zip(rows, rows[1:])][-CHART_BLOCKS:]
-        answer = {"target": TARGET, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates, "transactions": [{"height": row["height"], "count": row["payments"]} for row in rows[-CHART_BLOCKS:]]}
+        answer = {"target": TARGET, "start_work": start_work, "schedule": ahead, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates, "transactions": [{"height": row["height"], "count": row["payments"]} for row in rows[-CHART_BLOCKS:]]}
         self.stats_cache = (time.time(), answer)
         return answer
 
@@ -363,7 +374,9 @@ class Explorer:
                 start = int(math.ceil(now / step) - count) * step
             rows = {row["slot"]: row for row in db.execute("""SELECT (time - ?) / ? AS slot, COUNT(*) AS blocks, SUM(payments) AS payments, SUM(waited) AS waited, SUM(measured) AS measured, MAX(height) AS last
                 FROM blocks JOIN stats USING (height) WHERE time >= ? AND height > 0 GROUP BY slot""", (start, step, start))}
-            before = db.execute("SELECT work FROM blocks JOIN stats USING (height) WHERE time < ? ORDER BY height DESC LIMIT 1", (start,)).fetchone() or db.execute("SELECT work FROM stats WHERE height = 0").fetchone()
+            before = db.execute("SELECT height, work FROM blocks JOIN stats USING (height) WHERE time < ? ORDER BY height DESC LIMIT 1", (start,)).fetchone() or db.execute("SELECT height, work FROM stats WHERE height = 0").fetchone()
+            begin, start_work = self.schedule(db)
+            height = before["height"] if before else 0
             done, points = int(before["work"], 16) if before else 0, []
             for slot in range(count):
                 # The clock of a miner can be a little ahead: what is in the future belongs to the last point.
@@ -371,13 +384,15 @@ class Explorer:
                 total = {key: sum(row[key] for row in found) for key in ("blocks", "payments", "waited", "measured")}
                 work = done
                 if found:
+                    height = max(height, *(row["last"] for row in found))
                     work = max(done, int(db.execute("SELECT work FROM stats WHERE height = ?", (max(row["last"] for row in found),)).fetchone()["work"], 16))
                 seconds = max(1, min(step, now - start - slot * step))
-                points.append({"time": start + slot * step, "seconds": seconds, "rate": (work - done) / seconds, **total})
+                points.append({"time": start + slot * step, "seconds": seconds, "rate": (work - done) / seconds, "work": work - done,
+                               "lead": TARGET * (height - 1) - (start + slot * step + seconds - begin) if height > 0 else None, **total})
                 done = work
         finally:
             db.close()
-        answer = {"target": TARGET, "step": step, "points": points}
+        answer = {"target": TARGET, "start_work": start_work, "step": step, "points": points}
         self.network_cache[name] = (time.time(), answer, supply)
         return answer
 

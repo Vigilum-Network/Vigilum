@@ -38,6 +38,12 @@ Op de site, bij **Netwerk**, staat "Wat levert het minen op?": je beloningen van
 
 Op het testnet op je eigen computer gaan de beloningen naar de wallet van de node. Wil je ze in je extensie? Voer dan `testnet.sh miner` uit, of open `knoppen/miner.cmd`, en plak een ontvangstadres uit je extensie. Het geldt vanaf de volgende start. Wat al gemined is, blijft in de wallet van de node.
 
+## Een tweede computer laten meeminen
+
+De map `tweede-pc` bevat alles voor een pc op hetzelfde netwerk, met de stappen in `LEES-MIJ.txt`. Op de eerste pc zet `knoppen/tweede-pc-openen.cmd` één poort open (15465), alleen voor je eigen netwerk. `tweede-pc-sluiten.cmd` zet ze weer dicht.
+
+De tweede pc heeft een eigen node en controleert dus alles zelf. Valt de verbinding weg, dan wacht de miner. Anders zou die pc een eigen, losse keten maken, en na 180 blokken komen twee ketens nooit meer vanzelf samen.
+
 ## Windows
 
 De Windows-versie is nog niet digitaal ondertekend. Smart App Control van Windows 11 blokkeert haar daarom. Zet die beveiliging niet uit voor Vigilum. Gebruik zolang de Linux-versie in WSL2. Omdat de testcomputer Smart App Control gebruikt, is de Windows-versie nog **niet getest**.

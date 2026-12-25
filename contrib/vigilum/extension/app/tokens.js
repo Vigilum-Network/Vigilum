@@ -1,0 +1,192 @@
+// Copyright (c) 2026-present The Vigilum Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+// The screens for tokens, pools and swaps. A website can only ask to open one of these with some fields filled in. What is
+// signed is always calculated here, and shown first.
+import * as core from "./core.js";
+import { amount, button, coins, current, el, explain, field, form, go, review, show, t, wallet } from "./ui.js";
+
+const short = id => id.slice(0, 6) + "…" + id.slice(-6);
+const known = new Map(); // names and decimals never change
+async function name(id) {
+  if (!known.has(id)) {
+    const facts = await wallet.token(id);
+    known.set(id, facts.sharesOf ? { ...facts, symbol: t("aandelen", "shares"), of: await name(facts.sharesOf) } : facts);
+  }
+  return known.get(id);
+}
+const title = facts => facts.of ? t(`aandelen ${facts.of.symbol}-pool`, `shares of ${facts.of.symbol} pool`) : facts.symbol;
+const units = (value, facts) => amount(value, facts.decimals) + " " + title(facts);
+
+// --- On the first screen ---
+export async function tokenNames({ tokens, payments, orders }) {
+  const ids = new Set([...tokens.keys(), ...orders.map(o => o.token), ...payments.slice(0, 20).flatMap(p => [...p.tokens.keys()])]);
+  return new Map(await Promise.all([...ids].map(async id => [id, await name(id)])));
+}
+/** What a payment changed: [[text, whether it came in]] */
+export function changes(payment, names) {
+  const list = [...payment.tokens].filter(([, value]) => value).map(([id, value]) => [(value > 0n ? "+" : "") + units(value, names.get(id)), value > 0n]);
+  return [...list, ...payment.change || !list.length ? [[(payment.change > 0 ? "+" : "") + coins(BigInt(payment.change)), payment.change > 0]] : []];
+}
+const KINDS = { buy: () => t("Koop", "Buy"), sell: () => t("Verkoop", "Sell"), add: () => t("Liquiditeit toevoegen", "Add liquidity"), remove: () => t("Liquiditeit opnemen", "Remove liquidity") };
+export function tokenList({ tokens, orders }, names) {
+  const mine = [...tokens].filter(([, value]) => value > 0n);
+  return [
+    ...orders.map(o => el("p", { className: "box" }, t("Wacht op een blok: ", "Waiting for a block: ") + `${KINDS[o.kind]()} ${names.get(o.token).symbol}`)),
+    ...mine.length ? [el("h2", {}, "Tokens"), ...mine.map(([id, value]) => el("button", { type: "button", className: "token", onclick: () => tokenScreen(id, value) },
+      el("span", {}, title(names.get(id)), el("small", {}, short(names.get(id).sharesOf || id))), el("span", {}, amount(value, names.get(id).decimals))))] : []];
+}
+
+// --- One token ---
+const identity = facts => [[t("Token", "Token"), `${facts.symbol} (${facts.name})`], [t("Kenmerk", "Id"), facts.id, "id"]];
+const NAMES = () => el("p", { className: "soft" }, t("Iedereen kan een token met dezelfde naam maken. Vergelijk het kenmerk met dat van de maker.", "Anyone can make a token with the same name. Compare the id with that of its maker."));
+/** Show that something is loading, and errors with a way back. */
+async function loading(work, back = go.home) {
+  show(el("p", { className: "soft" }, t("Even geduld…", "One moment…")));
+  const mine = current();
+  try {
+    const result = await work();
+    return mine === current() ? result : null;
+  } catch (e) {
+    if (mine === current()) show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), back));
+    return null;
+  }
+}
+const box = lines => el("dl", { className: "box" }, ...lines.flatMap(([key, value, cls]) => [el("dt", {}, key), el("dd", { className: cls || "" }, value)]));
+async function tokenScreen(id, value) {
+  const facts = await loading(async () => { await name(id); return wallet.token(id); });
+  if (!facts) return;
+  if (facts.sharesOf) {
+    const token = await loading(() => wallet.token(facts.sharesOf));
+    if (!token?.pool) return;
+    const part = core.quoteRemove(token.pool, value);
+    return show(el("h1", {}, title(known.get(id))), box([...identity(token), [t("Waard nu", "Worth now"), `${coins(part.coins)} + ${units(part.units, token)}`], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(value) / Number(token.pool.shares))]]),
+      el("div", { className: "row" }, button(t("Opnemen", "Remove"), () => removeLiquidity(token.id), true), button(t("Versturen", "Send"), () => sendTokens(known.get(id))), button(t("Terug", "Back"), go.home)));
+  }
+  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), NAMES(),
+    el("div", { className: "row" }, facts.pool ? button(t("Ruilen", "Swap"), () => swap(id, false), true) : null, button(t("Versturen", "Send"), () => sendTokens(facts)),
+      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Terug", "Back"), go.home)));
+}
+function sendTokens(facts) {
+  const to = field(t("Naar adres", "To address"), { rows: 3 }), many = field(t("Aantal", "Amount"), { type: "text", inputMode: "decimal" });
+  const again = () => sendTokens(facts);
+  show(el("h1", {}, t("Tokens versturen", "Send tokens")), box([[t("Token", "Token"), title(facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"]]), form([to.label, many.label], t("Verder", "Next"), async () => {
+    const value = core.parseUnits(many.input.value, facts.decimals);
+    if (!value) throw new Error("bad-units");
+    const plan = await wallet.prepareTokens(to.input.value.trim(), facts.id, value);
+    review(plan, [[t("Naar", "To"), plan.outputs[0].address, "id"], [t("Aantal", "Amount"), units(value, facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"], [t("Gaat mee met de tokens", "Goes along with the tokens"), coins(core.DUST)], [t("Kosten", "Fee"), coins(plan.fee)]],
+      [el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden. Gebruik alleen een adres van een wallet die tokens kent.", "A payment cannot be undone. Only use an address of a wallet that knows tokens."))],
+      t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds."), again);
+  }, go.home));
+}
+
+// --- Pools ---
+const percent = value => amount(BigInt(Math.round(value * 100)), 2, 2) + "%";
+const OUTCOME = () => t("De uitkomst komt in hetzelfde blok, gemiddeld na 20 seconden. Kan het niet binnen jouw grens, dan krijg je alles terug, behalve de netwerkkost.", "The result comes in the same block, after 20 seconds on average. If it is not possible within your limit, you get everything back except the network fee.");
+const ordered = plan => [[t("Netwerkkost", "Network fee"), coins(plan.fee)], [t("Gaat mee en komt terug", "Goes along and comes back"), coins(2n * core.DUST)]];
+const choice = (text, options) => {
+  const input = el("select", {}, ...options.map(([value, label]) => el("option", { value }, label)));
+  return { input, label: el("label", {}, text, input) };
+};
+const slippage = () => choice(t("Hoeveel minder dan verwacht is nog goed?", "How much less than expected is still good?"), [[50, percent(0.5)], [100, percent(1)], [300, percent(3)]]);
+/** A warning that must be ticked before something can be signed. */
+const accept = text => el("label", { className: "line error" }, el("input", { type: "checkbox", required: true }), text);
+
+export async function pickToken(text = "") {
+  const list = await loading(() => wallet.ask("tokens?q=" + encodeURIComponent(text)));
+  if (!list) return;
+  const search = field(t("Symbool of kenmerk", "Symbol or id"), { type: "text", value: text, maxLength: 64 });
+  show(el("h1", {}, t("Ruilen", "Swap")), form([search.label], t("Zoeken", "Search"), () => pickToken(search.input.value.trim()), go.home), NAMES(),
+    ...list.tokens.map(token => el("button", { type: "button", className: "token", disabled: !token.pool, onclick: () => swap(token.id, true) },
+      el("span", {}, `${token.symbol} (${token.name})`, el("small", {}, short(token.id))), el("span", {}, token.pool ? coins(BigInt(token.pool.coins)) : t("geen pool", "no pool")))),
+    list.tokens.length ? null : el("p", {}, t("Niets gevonden.", "Nothing found.")),
+    el("h2", {}, t("Zelf een token starten", "Launch your own token")), button(t("Token starten", "Launch a token"), launch));
+}
+async function swap(id, buys, typed = "") {
+  const facts = await loading(() => wallet.token(id));
+  if (!facts) return;
+  const direction = choice(t("Wat wil je doen?", "What do you want to do?"), [["buy", t(`${facts.symbol} kopen met VGLM`, `Buy ${facts.symbol} with VGLM`)], ["sell", t(`${facts.symbol} verkopen voor VGLM`, `Sell ${facts.symbol} for VGLM`)]]);
+  direction.input.value = buys ? "buy" : "sell";
+  const many = field("", { type: "text", inputMode: "decimal", value: typed }), text = el("span"), limit = slippage();
+  many.label.prepend(text);
+  direction.input.onchange = () => { text.textContent = t("Hoeveel geef je? In ", "How much do you give? In ") + (direction.input.value === "buy" ? "VGLM" : facts.symbol); };
+  direction.input.onchange();
+  show(el("h1", {}, t("Ruilen", "Swap")), box(identity(facts)), form([direction.label, many.label, limit.label], t("Verder", "Next"), async () => {
+    const buying = direction.input.value === "buy", give = buying ? core.parseAmount(many.input.value) : core.parseUnits(many.input.value, facts.decimals);
+    if (!give) throw new Error(buying ? "bad-amount" : "bad-units");
+    const { pool, waiting } = await wallet.token(id); // as it is now
+    if (!pool) throw new Error("no-pool");
+    // The limit follows from the last block. If it followed from waiting orders, somebody could push it down with fake ones.
+    const now = core.quoteSwap(pool, buying, give), minimum = core.lowest(now, limit.input.value), expected = core.quoteSwap(pool, buying, give, waiting), impact = core.priceImpact(pool, buying, give);
+    if (!now) throw new Error("too-little");
+    const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum });
+    const paid = value => buying ? coins(value) : units(value, facts), got = value => buying ? units(value, facts) : coins(value);
+    review(plan, [[t("Je geeft", "You give"), paid(give)], [t("Je krijgt, verwacht", "You get, expected"), got(expected)], [t("Je krijgt, minstens", "You get, at least"), got(minimum), "strong"], [t("Prijs verschuift", "Price moves by"), percent(impact)], ...identity(facts), ...ordered(plan)],
+      [...expected < minimum ? [el("p", { className: "error" }, t("Er wachten andere ruilen. Hierdoor gaat deze waarschijnlijk niet door.", "Other swaps are waiting. Because of them this one probably fails."))] : [],
+        ...impact > 1 ? [accept(t(`Deze ruil is groot voor de pool: de prijs wordt ${percent(impact)} slechter, en een miner kan daar misbruik van maken. Kleinere delen zijn veiliger. Ik wil dit toch.`, `This swap is large for the pool: the price gets ${percent(impact)} worse, and a miner can take advantage of that. Smaller parts are safer. I still want this.`))] : []],
+      OUTCOME(), () => swap(id, buying, many.input.value));
+  }, () => pickToken()));
+}
+async function addLiquidity(id, typed = "") {
+  const facts = await loading(() => wallet.token(id));
+  if (!facts) return;
+  const paid = field("VGLM", { type: "text", inputMode: "decimal", value: typed }), many = field(facts.symbol, { type: "text", inputMode: "decimal" });
+  show(el("h1", {}, facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool")), box(identity(facts)),
+    el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, in de verhouding van nu. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, in the ratio of now. You get shares, and a part of the 0.30% that every swap costs.")
+      : t("Dit token heeft nog geen pool. De twee aantallen die je kiest, bepalen samen de eerste prijs.", "This token has no pool yet. The two amounts that you choose set the first price.")),
+    form([paid.label, facts.pool ? null : many.label].filter(Boolean), t("Verder", "Next"), async () => {
+      const second = core.parseAmount(paid.input.value);
+      if (!second) throw new Error("bad-amount");
+      const { pool } = await wallet.token(id);
+      if (Boolean(pool) !== Boolean(facts.pool)) return addLiquidity(id, paid.input.value); // somebody else started it
+      const give = pool ? (second * pool.units + pool.coins - 1n) / pool.coins : core.parseUnits(many.input.value, facts.decimals);
+      if (!give) throw new Error("bad-units");
+      const quote = give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
+      if (!quote) throw new Error("too-little");
+      const plan = await wallet.prepareOrder({ kind: "add", token: id, amount: give, second, minimum: core.lowest(quote.shares, 50) });
+      review(plan, [[t("Je geeft hoogstens", "You give at most"), `${coins(second)} + ${units(give, facts)}`], ...pool ? [[t("Je deel van de pool", "Your part of the pool"), percent(100 * Number(quote.shares) / Number(pool.shares + quote.shares))]]
+        : [[t("Eerste prijs", "First price"), `1 ${facts.symbol} = ${coins(second * 10n ** BigInt(facts.decimals) / give)}`]], ...identity(facts), ...ordered(plan)],
+      [accept(t("Ik kan hiermee verlies maken. Verandert de prijs, dan kunnen mijn aandelen minder waard zijn dan wat ik erin legde.", "I can lose money with this. If the price changes, my shares can be worth less than what I put in."))], OUTCOME(), () => addLiquidity(id, paid.input.value));
+    }, go.home));
+}
+async function removeLiquidity(id) {
+  const share = await core.shareId(id), facts = await loading(() => wallet.token(id));
+  if (!facts) return;
+  const part = choice(t("Hoeveel van je aandelen?", "How many of your shares?"), [25, 50, 75, 100].map(n => [n, n + "%"]));
+  part.input.value = "100";
+  show(el("h1", {}, t("Liquiditeit opnemen", "Remove liquidity")), box(identity(facts)), form([part.label], t("Verder", "Next"), async () => {
+    const mine = (await wallet.refresh()).tokens.get(share) || 0n, shares = mine * BigInt(part.input.value) / 100n, { pool } = await wallet.token(id);
+    if (!shares || !pool) throw new Error("not-enough-tokens");
+    const quote = core.quoteRemove(pool, shares);
+    if (!quote.units) throw new Error("too-little");
+    const second = core.lowest(quote.coins, 50), minimum = core.lowest(quote.units, 50);
+    const plan = await wallet.prepareOrder({ kind: "remove", token: id, amount: shares, second, minimum });
+    review(plan, [[t("Je krijgt, verwacht", "You get, expected"), `${coins(quote.coins)} + ${units(quote.units, facts)}`], [t("Je krijgt, minstens", "You get, at least"), `${coins(second)} + ${units(minimum, facts)}`, "strong"], ...identity(facts), ...ordered(plan)], [], OUTCOME(), () => removeLiquidity(id));
+  }, go.home));
+}
+
+// --- A new token ---
+function launch() {
+  const symbol = field(t("Symbool (hoofdletters en cijfers)", "Symbol (capital letters and digits)"), { type: "text", maxLength: 10 }), long = field(t("Naam", "Name"), { type: "text", maxLength: 40 });
+  const supply = field(t("Aantal tokens", "Number of tokens"), { type: "text", inputMode: "numeric" }), decimals = choice(t("Cijfers na de komma", "Decimals"), [...Array(9).keys()].map(n => [n, String(n)]));
+  decimals.input.value = "2";
+  const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), el("p", {}, t(`Een start kost ${coins(core.LAUNCH_FEE)}. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(core.LAUNCH_FEE)}. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
+    form([symbol.label, long.label, supply.label, decimals.label], t("Verder", "Next"), async () => {
+      const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
+      const plan = await wallet.prepareLaunch(facts);
+      review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], [t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)]],
+        [el("p", {}, t("Een token uitgeven kan wettelijke plichten hebben. Vraag dat na voor je het aan anderen aanbiedt.", "Issuing a token can have legal duties. Check that before you offer it to others."))],
+        t("Je token bestaat zodra het in een blok staat. Geef anderen altijd het kenmerk, niet alleen de naam.", "Your token exists as soon as it is in a block. Always give others the id, not only the name."), again);
+    }, () => pickToken()));
+  again();
+}
+
+/** Open the screen that a website asked for. Everything in it can still be changed, and nothing is signed yet. */
+export function openRequest(request) {
+  const token = request.get("token"), typed = request.get("amount") || "";
+  const open = { buy: () => swap(token, true, typed), sell: () => swap(token, false, typed), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), launch, swap: () => pickToken() }[request.get("ask")];
+  if (!open) return false;
+  Promise.resolve(open()).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
+  return true;
+}

@@ -24,6 +24,32 @@ async function api(path) {
   if (!response.ok) throw new Error(answer.error);
   return answer;
 }
+// Units of tokens are text or BigInt, because they can be too large for a number.
+function decimal(units, decimals, keep = 0) {
+  const value = BigInt(units), digits = String(value < 0n ? -value : value).padStart(decimals + 1, "0"), at = digits.length - decimals;
+  const rest = digits.slice(at).replace(/0+$/, "").padEnd(keep, "0");
+  return (value < 0n ? "−" : "") + group(digits.slice(0, at)) + (rest ? t(",", ".") + rest : "");
+}
+const shortId = id => id.slice(0, 6) + "…" + id.slice(-6);
+const tokenCache = new Map(); // the name and the decimals of a token never change
+async function tokenName(id) {
+  if (!tokenCache.has(id)) {
+    const facts = await api("token/" + id);
+    tokenCache.set(id, { decimals: facts.decimals, id: facts.shares_of || id, symbol: facts.shares_of ? null : facts.symbol, of: facts.shares_of ? (await tokenName(facts.shares_of)).symbol : null });
+  }
+  return tokenCache.get(id);
+}
+const tokenTitle = name => name.of ? t(`aandelen ${name.of}-pool`, `shares of ${name.of} pool`) : name.symbol;
+// Build a part of the page. Text is never read as HTML.
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c !== null && c !== undefined));
+  return node;
+};
+const table = (heads, rows) => el("div", { className: "scroll" }, el("table", {},
+  el("thead", {}, el("tr", {}, ...heads.map(([text, cls]) => el("th", { className: cls || "" }, text)))),
+  el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map((c, i) => el("td", { className: heads[i][1] || "" }, c)))))));
+const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
 document.addEventListener("DOMContentLoaded", () => {
   const button = document.getElementById("language");
   const label = () => { button.textContent = t("English", "Nederlands"); };

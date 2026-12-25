@@ -1,0 +1,90 @@
+// Copyright (c) 2026-present The Vigilum Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+// The parts of all screens. Text from outside is only shown as text, never as HTML.
+import * as core from "./core.js";
+import { Wallet } from "./wallet.js";
+
+export const root = document.documentElement;
+export const view = document.getElementById("view");
+export const area = chrome.storage.local;
+export const wallet = new Wallet({
+  get: async () => (await area.get("wallet")).wallet,
+  set: state => area.set({ wallet: state }),
+});
+let timer = 0;
+let screen = 0;
+export const current = () => screen; // changes with every screen
+export const later = (work, wait) => { timer = setTimeout(work, wait); };
+export const go = {}; // the way back: go.home()
+
+export const t = (nl, en) => root.lang === "nl" ? nl : en;
+export const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c !== null && c !== undefined));
+  return node;
+};
+export const button = (text, onclick, main = false) => el("button", { type: "button", className: main ? "main" : "", onclick }, text);
+export const field = (text, props) => {
+  const input = el(props.rows ? "textarea" : "input", { autocomplete: "off", spellcheck: false, ...props });
+  return { input, label: el("label", {}, text, input) };
+};
+export const password = (text, fresh = false) => field(text, { type: "password", autocomplete: fresh ? "new-password" : "current-password" });
+export const show = (...parts) => { clearTimeout(timer); ++screen; view.replaceChildren(...parts.filter(Boolean)); view.querySelector("input,textarea")?.focus(); };
+/** Units with decimals. keep: how many decimals to show at least. */
+export const amount = (units, decimals, keep = 0) => {
+  const digits = String(units < 0n ? -units : units).padStart(decimals + 1, "0"), at = digits.length - decimals;
+  const rest = digits.slice(at).replace(/0+$/, "").padEnd(keep, "0");
+  return (units < 0n ? "−" : "") + digits.slice(0, at).replace(/\B(?=(\d{3})+$)/g, "\u00a0") + (rest ? (root.lang === "nl" ? "," : ".") + rest : "");
+};
+export const coins = units => amount(units, 8, 2) + " VGLM";
+const ERRORS = {
+  "no-server": ["Geen verbinding met de server. Controleer je internet of het serveradres bij Instellingen.", "No connection to the server. Check your internet or the server address in Settings."],
+  "wrong-network": ["Deze server hoort niet bij het Vigilum-testnet.", "This server is not for the Vigilum testnet."],
+  "bad-address": ["Dit is geen Vigilum-testnetadres. Zo'n adres begint met tvglm1.", "This is not a Vigilum testnet address. Those start with tvglm1."],
+  "bad-amount": ["Vul een bedrag in, bijvoorbeeld 1,5.", "Enter an amount, for example 1.5."],
+  "too-small": ["Dit bedrag is te klein. Het minimum is 0,00012 VGLM.", "This amount is too small. The minimum is 0.00012 VGLM."],
+  "not-enough": ["Je hebt niet genoeg voor dit bedrag plus de kosten. Pas gemined of ontvangen? Wacht dan nog even.", "You do not have enough for this amount and the fee. Just mined or received? Then wait a little."],
+  "not-enough-tokens": ["Je hebt niet genoeg van dit token. Pas ontvangen? Wacht dan op het volgende blok.", "You do not have enough of this token. Just received? Then wait for the next block."],
+  "bad-token": ["Dit token bestaat niet op deze keten. Een kenmerk heeft 64 tekens.", "This token does not exist on this chain. An id has 64 characters."],
+  "bad-units": ["Vul een aantal in. Let op het aantal cijfers na de komma.", "Enter an amount. Mind the number of decimals."],
+  "bad-launch": ["Symbool: 1 tot 10 hoofdletters of cijfers. Naam: 1 tot 40 gewone tekens. Aantal: hooguit 10^18 kleinste eenheden.", "Symbol: 1 to 10 capital letters or digits. Name: 1 to 40 ordinary characters. Supply: at most 10^18 smallest units."],
+  "too-little": ["Dit is te weinig voor deze pool.", "This is too little for this pool."],
+  "no-pool": ["Dit token heeft nog geen pool.", "This token has no pool yet."],
+  "too-many-coins": ["Dit bedrag bestaat uit te veel kleine ontvangsten. Verstuur het in delen.", "This amount consists of too many small receipts. Send it in parts."],
+  "wrong-password": ["Dit wachtwoord klopt niet.", "This password is not right."],
+  "short-password": [`Kies een wachtwoord van minstens ${core.PASSWORD_LENGTH} tekens.`, `Choose a password of at least ${core.PASSWORD_LENGTH} characters.`],
+  "other-password": ["De twee wachtwoorden zijn niet gelijk.", "The two passwords are not the same."],
+  "bad-words": ["Deze 24 woorden kloppen niet. Controleer de spelling en de volgorde.", "These 24 words are not right. Check the spelling and the order."],
+  "check-words": ["Eén of meer woorden kloppen niet. Kijk op je papier.", "One or more words are not right. Look at your paper."],
+};
+export const explain = e => ERRORS[e.message] ? t(...ERRORS[e.message]) : t("Er ging iets mis: ", "Something went wrong: ") + e.message;
+/** A form with a place for errors, that cannot be sent twice. */
+export function form(parts, text, action, back) {
+  const error = el("p", { className: "error" });
+  error.setAttribute("role", "alert");
+  const submit = el("button", { type: "submit", className: "main" }, text);
+  return el("form", {
+    onsubmit: async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      error.textContent = "";
+      submit.textContent = t("Even geduld…", "One moment…");
+      try { await action(message => { submit.textContent = message; }); } catch (e) { error.textContent = explain(e); }
+      submit.textContent = text;
+      submit.disabled = false;
+    },
+  }, ...parts, error, el("div", { className: "row" }, submit, back ? button(t("Terug", "Back"), back) : null));
+}
+
+/** Show a plan. Nothing happens before the password. lines: [[name, value, class]], after: what to say when it is sent */
+export function review(plan, lines, notes, after, back) {
+  const secret = password(t("Wachtwoord", "Password"));
+  show(el("h1", {}, t("Klopt dit?", "Is this right?")), el("dl", { className: "box" }, ...lines.flatMap(([name, value, cls]) => [el("dt", {}, name), el("dd", { className: cls || "" }, value)])),
+    form([...notes, secret.label], t("Ondertekenen", "Sign"), async () => {
+      const txid = await wallet.pay(plan, secret.input.value);
+      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, after), el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), go.home, true));
+    }, back));
+}

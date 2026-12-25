@@ -63,20 +63,26 @@ export class Wallet {
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let job; (job = jobs.shift());) found.push({ ...job, ...await this.ask("address/" + job.address) });
     }));
-    const payments = new Map();
-    const add = (txid, height, change) => payments.set(txid, { txid, height, change: (payments.get(txid)?.change || 0) + change });
+    const payments = new Map(), tokens = new Map(), orders = [];
+    const add = ({ txid, change, tokens = [] }, height) => {
+      const payment = payments.get(txid) || { txid, change: 0, tokens: new Map() };
+      for (const { token, units } of tokens) payment.tokens.set(token, (payment.tokens.get(token) || 0n) + BigInt(units));
+      payments.set(txid, { ...payment, height, change: payment.change + change });
+    };
     let balance = 0, waiting = 0, moved = false;
     for (const item of found) {
       balance += item.balance;
-      for (const p of item.pending) { waiting += p.change; add(p.txid, null, p.change); }
-      for (const p of item.transactions) add(p.txid, p.height, p.change);
+      for (const p of item.pending) { waiting += p.change; add(p, null); }
+      for (const p of item.transactions) add(p, p.height);
+      for (const { token, units } of item.tokens || []) tokens.set(token, (tokens.get(token) || 0n) + BigInt(units));
+      orders.push(...item.orders || []);
       if (item.used && item.index >= this.state.next[item.change]) { this.state.next[item.change] = item.index + 1; moved = true; }
     }
     if (moved) await this.save();
     const list = [...payments.values()].sort((a, b) => (b.height ?? Infinity) - (a.height ?? Infinity) || 0);
-    this.funded = found.filter(item => item.balance > 0 || item.pending.length);
+    this.funded = found.filter(item => item.balance > 0 || item.pending.length || item.tokens?.length);
     this.height = status.height;
-    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, height: status.height };
+    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, height: status.height };
   }
 
   /** A new address each time. null if the stock is empty: then the password is needed once. */
@@ -88,21 +94,64 @@ export class Wallet {
     return address;
   }
 
-  /** Coins that can be spent now. */
+  /** Coins that can be spent now: ordinary ones, and those with tokens. */
   async coins() {
     await this.refresh();
-    const result = [];
+    const plain = [], tokens = [];
     for (const { change, index, address } of this.funded) {
-      for (const coin of (await this.ask(`address/${address}/coins`)).coins) {
+      const answer = await this.ask(`address/${address}/coins`);
+      for (const coin of [...answer.coins, ...answer.tokens || []]) {
         const ready = coin.height === null ? change === 1 : !coin.coinbase || this.height + 1 - coin.height >= core.MATURITY;
-        if (ready) result.push({ txid: coin.txid, n: coin.n, value: BigInt(coin.value), address, change, index });
+        if (!ready) continue;
+        const known = { txid: coin.txid, n: coin.n, value: BigInt(coin.value), address, change, index };
+        if (coin.token) tokens.push({ ...known, token: { id: coin.token, units: BigInt(coin.units) } }); else plain.push(known);
       }
     }
-    return result;
+    return { plain, tokens };
   }
+
+  // Plans: {outputs, chosen, fee, change}. An output without an address goes to this wallet itself. All plans are only
+  // about what the user asked for. Nothing in them is an instruction of a server or a website.
   async prepare(address, amount, all) {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
-    return { address: address.toLowerCase(), ...core.choose(await this.coins(), amount, all) };
+    const plan = core.choose((await this.coins()).plain, amount, all);
+    return { ...plan, address: address.toLowerCase(), outputs: [{ address: address.toLowerCase(), value: plan.amount }] };
+  }
+  async prepareWithTokens(id, units, output) {
+    const { plain, tokens } = await this.coins();
+    const { chosen, left } = id ? core.chooseTokens(tokens, id, units) : { chosen: [], left: 0n };
+    const outputs = [output, ...left ? [{ value: core.DUST, token: { id, units: left } }] : []];
+    return { outputs, ...core.fund(plain, chosen, outputs) };
+  }
+  async prepareTokens(address, id, units) {
+    if (!core.decodeAddress(address)) throw new Error("bad-address");
+    return this.prepareWithTokens(id, units, { address: address.toLowerCase(), value: core.DUST, token: { id, units } });
+  }
+  /** order: {kind, token, amount, second, minimum} */
+  async prepareOrder(order) {
+    const coins = order.kind === "buy" ? order.amount : order.kind === "add" ? order.second : 0n;
+    const id = order.kind === "buy" ? null : order.kind === "remove" ? await core.shareId(order.token) : order.token;
+    // The result can have two outputs with tokens. The coins for those come back with them.
+    return this.prepareWithTokens(id, order.amount, { value: coins + 2n * core.DUST, order });
+  }
+  async prepareLaunch(launch) {
+    if (!core.validLaunch(launch)) throw new Error("bad-launch");
+    const token = { id: "00".repeat(32), units: launch.supply };
+    const outputs = [{ value: 0n, launch }, { value: core.DUST, token }];
+    const plan = core.fund((await this.coins()).plain, [], outputs);
+    token.id = await core.newTokenId(plan.chosen[0]);
+    return { outputs, ...plan, token: token.id };
+  }
+
+  /** What the server says about a token. Its name says nothing: only the id is unique. */
+  async token(id) {
+    if (!/^[0-9a-f]{64}$/.test(id)) throw new Error("bad-token");
+    let facts;
+    try { facts = await this.ask("token/" + id); } catch (e) { throw e.message === "not found" ? new Error("bad-token") : e; }
+    if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8)) throw new Error("no-server");
+    const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
+    return { id, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+      waiting: (facts.waiting || []).map(o => ({ kind: o.kind, amount: BigInt(o.amount) })) };
   }
   /** Sign and send what prepare() made. */
   async pay(plan, password) {
@@ -110,10 +159,11 @@ export class Wallet {
     if (!seed) throw new Error("wrong-password");
     try {
       await this.fill(seed);
-      const outputs = [{ address: plan.address, value: plan.amount }];
+      const outputs = [];
+      for (const output of plan.outputs) outputs.push(output.address || output.launch ? output : { ...output, address: await this.newAddress(1) });
       if (plan.change) {
         // At a random position, so that others cannot see which one is change.
-        outputs.splice(crypto.getRandomValues(new Uint8Array(1))[0] & 1, 0, { address: await this.newAddress(1), value: plan.change });
+        outputs.splice(crypto.getRandomValues(new Uint8Array(1))[0] % (outputs.length + 1), 0, { address: await this.newAddress(1), value: plan.change });
       }
       const inputs = [];
       for (const coin of plan.chosen) inputs.push({ ...coin, seed: await core.deriveSeed(seed, coin.change === 1, coin.index) });

@@ -12,6 +12,9 @@ export const MAX_SUPPLY = 54000000n * COIN;
 export const FEE_RATE = 10n; // units per byte: a consensus rule, so never taken from a server
 export const DUST = 12000n; // smaller outputs cost more than they are worth, and nodes refuse them
 export const MAX_INPUTS = 25; // nodes pass on transactions of at most 100,000 bytes
+export const LAUNCH_FEE = 10n * COIN; // on top of the normal fee for a new token: also a consensus rule
+export const ORDER_FEE = 3800n; // on top of the normal fee for an order: its place in the settlement
+export const MAX_UNITS = 10n ** 18n; // of one token
 export const MATURITY = 720; // blocks before a mined coin can be spent
 export const PASSWORD_LENGTH = 10;
 const ITERATIONS = 1000000;
@@ -140,19 +143,44 @@ const txidBytes = txid => {
   if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error("bad transaction id");
   return fromHex(txid).reverse();
 };
-const SEQUENCE = 0xfffffffd;
-export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs * 43;
-export const minimumFee = (inputs, outputs) => BigInt(txSize(inputs, outputs)) * FEE_RATE;
+/** What the chain does with the id of a token: src/consensus/token.cpp and pool.cpp. */
+const tokenHash = async (tag, ...parts) => toHex((await tagged(tag, ...parts)).reverse());
+export const newTokenId = input => tokenHash("Vigilum/token", txidBytes(input.txid), little(input.n, 4));
+export const shareId = token => tokenHash("Vigilum/share", txidBytes(token));
 
-/** inputs: [{txid, n, value, address, seed}], outputs: [{address, value}]. Values are BigInt. */
+export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
+export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
+  Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
+/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum}} or {launch}. */
+function scriptOf({ address, token, order, launch }) {
+  if (launch) {
+    if (!validLaunch(launch)) throw new Error("bad launch");
+    const symbol = encoder.encode(launch.symbol);
+    return concat([0x6a], prefixed(concat(encoder.encode("VGLMT1"), [launch.decimals], little(launch.supply, 8), [symbol.length], symbol, encoder.encode(launch.name))));
+  }
+  const owner = outputScript(address);
+  if (token) {
+    if (token.units < 1n || token.units > MAX_UNITS) throw new Error("bad units");
+    return concat(prefixed(concat(txidBytes(token.id), little(token.units, 8))), [0x75], owner);
+  }
+  if (order) return concat(prefixed(concat([ORDERS[order.kind]], txidBytes(order.token), little(order.amount, 8), little(order.second, 8), little(order.minimum, 8))), [0x75], owner);
+  return owner;
+}
+const outputSize = ({ token, order, launch }) => 9 + (launch ? 18 + launch.symbol.length + launch.name.length : order ? 93 : token ? 76 : 34);
+
+const SEQUENCE = 0xfffffffd;
+export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
+export const minimumFee = (inputs, outputs) => BigInt(txSize(inputs, outputs)) * FEE_RATE + outputs.reduce((sum, o) => sum + (o.launch ? LAUNCH_FEE : o.order ? ORDER_FEE : 0n), 0n);
+
+/** inputs: [{txid, n, value, address, token, seed}], outputs: as for scriptOf(), with a value. Values and units are BigInt. */
 export async function makeTransaction(inputs, outputs) {
   const version = little(2, 4), lockTime = little(0, 4);
   const outpoints = inputs.map(i => concat(txidBytes(i.txid), little(i.n, 4)));
   const sequence = little(SEQUENCE, 4);
-  const outs = outputs.map(o => concat(little(o.value, 8), prefixed(outputScript(o.address))));
-  // The signature covers all amounts and addresses that are spent. If a server lies about them, it is not valid.
+  const outs = outputs.map(o => concat(little(o.value, 8), prefixed(scriptOf(o))));
+  // The signature covers all amounts, tokens and addresses that are spent. If a server lies about them, it is not valid.
   const shared = concat(await sha256(...outpoints), await sha256(...inputs.map(i => little(i.value, 8))),
-    await sha256(...inputs.map(i => prefixed(outputScript(i.address)))), await sha256(...inputs.map(() => sequence)), await sha256(...outs));
+    await sha256(...inputs.map(i => prefixed(scriptOf({ address: i.address, token: i.token })))), await sha256(...inputs.map(() => sequence)), await sha256(...outs));
   const witnesses = [];
   for (const [position, input] of inputs.entries()) {
     const script = lockScript(publicKey(input.seed));
@@ -163,40 +191,89 @@ export async function makeTransaction(inputs, outputs) {
   }
   const body = concat(compact(inputs.length), ...outpoints.map(o => concat(o, [0], sequence)), compact(outs.length), ...outs);
   const raw = concat(version, [0, 1], body, ...witnesses, lockTime);
-  if (raw.length !== txSize(inputs.length, outputs.length)) throw new Error("unexpected size");
+  if (raw.length !== txSize(inputs.length, outputs)) throw new Error("unexpected size");
   const txid = toHex((await sha256(await sha256(version, body, lockTime))).reverse());
   return { hex: toHex(raw), txid };
 }
 
-/** Choose coins. all: send everything, minus the fee. Throws an Error with a code as message. */
-export function choose(coins, amount, all = false) {
-  const sorted = [...coins].sort((a, b) => a.value < b.value ? 1 : a.value > b.value ? -1 : 0);
-  if (all) {
-    const chosen = sorted.slice(0, MAX_INPUTS);
-    const value = chosen.reduce((sum, c) => sum + c.value, 0n) - minimumFee(chosen.length, 1);
-    if (!chosen.length || value < DUST) throw new Error("not-enough");
-    return { chosen, amount: value, fee: minimumFee(chosen.length, 1), change: 0n };
-  }
-  if (amount < DUST) throw new Error("too-small");
-  let total = 0n;
-  const chosen = [];
-  for (const coin of sorted) {
+const largestFirst = (list, key) => [...list].sort((a, b) => a[key] < b[key] ? 1 : a[key] > b[key] ? -1 : 0);
+const sum = (list, key) => list.reduce((total, item) => total + item[key], 0n);
+/** Add coins to inputs until they pay for outputs and the fee. Throws an Error with a code as message, like the functions below. */
+export function fund(coins, inputs, outputs) {
+  const chosen = [...inputs], sorted = largestFirst(coins, "value"), out = sum(outputs, "value");
+  let total = sum(chosen, "value");
+  while (!chosen.length || total < out + minimumFee(chosen.length, outputs)) {
+    const coin = sorted.shift();
+    if (!coin) throw new Error("not-enough");
     chosen.push(coin);
     total += coin.value;
-    if (total < amount + minimumFee(chosen.length, 1)) continue;
-    if (chosen.length > MAX_INPUTS) throw new Error("too-many-coins");
-    const change = total - amount - minimumFee(chosen.length, 2);
-    return change >= DUST ? { chosen, amount, fee: minimumFee(chosen.length, 2), change } : { chosen, amount, fee: total - amount, change: 0n };
   }
-  throw new Error("not-enough");
+  if (chosen.length > MAX_INPUTS) throw new Error("too-many-coins");
+  const fee = minimumFee(chosen.length, [...outputs, {}]), change = total - out - fee;
+  return change >= DUST ? { chosen, fee, change } : { chosen, fee: total - out, change: 0n };
+}
+/** Choose coins. all: send everything, minus the fee. */
+export function choose(coins, amount, all = false) {
+  if (all) {
+    const chosen = largestFirst(coins, "value").slice(0, MAX_INPUTS), fee = minimumFee(chosen.length, [{}]);
+    const value = sum(chosen, "value") - fee;
+    if (!chosen.length || value < DUST) throw new Error("not-enough");
+    return { chosen, amount: value, fee, change: 0n };
+  }
+  if (amount < DUST) throw new Error("too-small");
+  return { amount, ...fund(coins, [], [{ value: amount }]) };
+}
+/** Choose coins with at least this many units of a token. left: units that must go back to the wallet. */
+export function chooseTokens(coins, id, units) {
+  const chosen = [];
+  let total = 0n;
+  for (const coin of largestFirst(coins.filter(c => c.token.id === id).map(c => ({ ...c, units: c.token.units })), "units")) {
+    if (total >= units) break;
+    chosen.push(coin);
+    total += coin.units;
+  }
+  if (units < 1n || total < units) throw new Error("not-enough-tokens");
+  return { chosen, left: total - units };
 }
 
-export function parseAmount(text) {
-  const match = /^(\d{1,8})(?:[.,](\d{1,8}))?$/.exec(text.trim());
-  if (!match) return null;
-  const units = BigInt(match[1]) * COIN + BigInt((match[2] || "").padEnd(8, "0"));
-  return units > 0n && units <= MAX_SUPPLY ? units : null;
+/** An amount with decimals as a whole number of the smallest units, or null. */
+export function parseUnits(text, decimals, max = MAX_UNITS) {
+  const match = /^(\d{1,19})(?:[.,](\d{1,8}))?$/.exec(text.trim());
+  if (!match || (match[2] || "").length > decimals) return null;
+  const units = BigInt(match[1] + (match[2] || "").padEnd(decimals, "0"));
+  return units > 0n && units <= max ? units : null;
 }
+export const parseAmount = text => parseUnits(text, 8, MAX_SUPPLY);
+
+// --- What a pool gives: the same calculations as in src/consensus/pool.cpp. pool: {coins, units, shares} ---
+const LOCKED_SHARES = 1000n;
+const withoutFee = amount => amount - amount / 10000n * 30n - (amount % 10000n * 30n + 9999n) / 10000n;
+const least = (a, b) => a < b ? a : b;
+/** What a swap gets at the price of its block. others: orders that wait for the same block. */
+export function quoteSwap(pool, buys, amount, others = []) {
+  const all = kind => others.reduce((total, o) => total + (o.kind === kind ? withoutFee(o.amount) : 0n), 0n);
+  const net = withoutFee(amount), top = pool.coins + all("buy") + (buys ? net : 0n), bottom = pool.units + all("sell") + (buys ? 0n : net);
+  return net > 0n ? buys ? net * bottom / top : net * top / bottom : 0n;
+}
+/** How much worse the price gets, in percent. */
+export function priceImpact(pool, buys, amount) {
+  const net = Number(withoutFee(amount));
+  return 100 * net / (net + Number(buys ? pool.coins : pool.units));
+}
+/** pool: null to start one. Gives what goes in and the shares for it, or null if it is too little. */
+export function quoteAdd(pool, coins, units) {
+  if (!pool) {
+    let root = 0n;
+    for (let bit = 1n << 62n; bit; bit >>= 1n) if ((root | bit) * (root | bit) <= coins * units) root |= bit;
+    return root > LOCKED_SHARES ? { coins, units, shares: root - LOCKED_SHARES } : null;
+  }
+  const shares = least(coins * pool.shares / pool.coins, units * pool.shares / pool.units);
+  const up = part => (shares * part + pool.shares - 1n) / pool.shares;
+  return shares > 0n ? { coins: up(pool.coins), units: up(pool.units), shares } : null;
+}
+export const quoteRemove = (pool, shares) => ({ coins: shares * pool.coins / pool.shares, units: shares * pool.units / pool.shares });
+/** slippage: how much less than expected is still good, in hundredths of a percent. */
+export const lowest = (expected, slippage) => expected - expected * BigInt(slippage) / 10000n;
 
 // --- The encrypted seed ---
 async function passwordKey(password, salt, iterations) {

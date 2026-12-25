@@ -1,0 +1,178 @@
+// Copyright (c) 2026-present The Vigilum Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+// Tests of the wallet of the extension with a real node: tokens, pools, swaps and a server that lies.
+// It needs a regtest node (-regtest -testmldsa) with coins in its wallet, and an explorer (web/server.py) of that node:
+//   VIGILUM_CLI="build/bin/vigilum-cli -regtest ..." node test-chain.mjs <folder made by build.sh> <address of the explorer>
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+const [source, server] = process.argv.slice(2), [program, ...options] = process.env.VIGILUM_CLI.split(" ");
+const cli = (...args) => { const text = execFileSync(program, [...options, ...args.map(String)], { encoding: "utf8" }).trim(); try { return JSON.parse(text); } catch { return text; } };
+// The extension is only for the testnet. This copy is for regtest.
+const folder = mkdtempSync(path.join(os.tmpdir(), "vigilum-extension-"));
+after(() => rmSync(folder, { recursive: true }));
+cpSync(source, folder, { recursive: true });
+for (const [file, from, to] of [["core.js", '"tvglm"', '"bcrt"'], ["wallet.js", '!== "testnet"', '!== "regtest"']]) {
+  const text = readFileSync(path.join(folder, file), "utf8");
+  assert.ok(text.includes(from));
+  writeFileSync(path.join(folder, file), text.replace(from, to));
+}
+writeFileSync(path.join(folder, "package.json"), '{"type":"module"}');
+const load = file => import(pathToFileURL(path.join(folder, file)));
+const core = await load("core.js"), { Wallet } = await load("wallet.js");
+await core.loadLibrary(readFileSync(path.join(folder, "mldsa.wasm")));
+
+const PASSWORD = "a test password";
+async function make(seed, restore = false) {
+  let state;
+  const wallet = new Wallet({ get: async () => state, set: async value => { state = structuredClone(value); } });
+  wallet.state = { server };
+  await (restore ? wallet.restore(seed, PASSWORD) : wallet.create(seed, PASSWORD));
+  return wallet;
+}
+const mine = async (blocks = 1) => {
+  const height = cli("getblockcount") + blocks;
+  cli("generatetoaddress", blocks, cli("getnewaddress"));
+  while ((await (await fetch(server + "/api/blocks")).json()).blocks[0].height < height) await new Promise(r => setTimeout(r, 50));
+};
+const has = async (w, id) => (await w.refresh()).tokens.get(id) || 0n;
+
+const seed = crypto.getRandomValues(new Uint8Array(32)), wallet = await make(seed);
+for (let i = 0; i < 4; ++i) cli("sendtoaddress", await wallet.newAddress(), 10);
+await mine();
+let id;
+
+/** Sign and send an order, and compare the outcome with what was expected. */
+async function carryOut(order, expected) {
+  const share = await core.shareId(order.token), before = await wallet.refresh();
+  const plan = await wallet.prepareOrder(order);
+  await wallet.pay(plan, PASSWORD);
+  assert.equal((await wallet.refresh()).orders.length, 1);
+  await mine();
+  const now = await wallet.refresh();
+  const change = key => (now.tokens.get(key) || 0n) - (before.tokens.get(key) || 0n);
+  // Coins that are in outputs beside tokens are not in the balance, so allow for the few that move in and out.
+  const coins = now.balance - before.balance + plan.fee - expected.coins;
+  assert.ok(coins % core.DUST === 0n && coins >= -4n * core.DUST && coins <= 4n * core.DUST, `coins ${coins}`);
+  assert.deepEqual([change(order.token), change(share), now.orders.length], [expected.units || 0n, expected.shares || 0n, 0]);
+}
+
+test("a new token", async () => {
+  const facts = { symbol: "ICE", name: "Ice token (test)", decimals: 3, supply: 5_000_000_000n };
+  const plan = await wallet.prepareLaunch(facts);
+  assert.ok(plan.fee >= core.LAUNCH_FEE && plan.fee < core.LAUNCH_FEE + 200000n);
+  await wallet.pay(plan, PASSWORD);
+  await mine();
+  id = plan.token;
+  assert.equal(await has(wallet, id), facts.supply);
+  const known = await wallet.token(id);
+  assert.deepEqual([known.symbol, known.name, known.decimals, known.pool], ["ICE", "Ice token (test)", 3, null]);
+  for (const bad of [{ symbol: "ice" }, { symbol: "" }, { name: " x" }, { name: "x\u0430" }, { decimals: 9 }, { supply: 0n }, { supply: core.MAX_UNITS + 1n }, { name: "x".repeat(41) }]) await assert.rejects(wallet.prepareLaunch({ ...facts, ...bad }), /bad-launch/);
+});
+test("sending tokens: to the node and back", async () => {
+  const [to] = [cli("getnewaddress")], plan = await wallet.prepareTokens(to, id, 1_000_000_000n);
+  await assert.rejects(wallet.pay(plan, "wrong password"), /wrong-password/);
+  await wallet.pay(plan, PASSWORD);
+  await mine();
+  assert.equal(cli("listtokens").find(token => token.token === id).units, "1000000000");
+  cli("sendtoken", await wallet.newAddress(), id, 7);
+  await mine();
+  assert.equal(await has(wallet, id), 4_000_000_007n);
+  await assert.rejects(wallet.prepareTokens(to, id, 4_000_000_008n), /not-enough-tokens/);
+  await assert.rejects(wallet.prepareTokens("bcrt1qwrong", id, 1n), /bad-address/);
+});
+test("a pool: start, buy, sell, add and remove give exactly what was calculated", async () => {
+  let quote = core.quoteAdd(null, 5n * core.COIN, 400_000_000n);
+  await carryOut({ kind: "add", token: id, amount: 400_000_000n, second: 5n * core.COIN, minimum: quote.shares }, { coins: -5n * core.COIN, units: -400_000_000n, shares: quote.shares });
+  const pool = async () => (await wallet.token(id)).pool;
+  assert.deepEqual(await pool(), { coins: 5n * core.COIN, units: 400_000_000n, shares: quote.shares + 1000n });
+  for (const amount of [1_234_567n, core.COIN]) {
+    const got = core.quoteSwap(await pool(), true, amount);
+    await carryOut({ kind: "buy", token: id, amount, second: 0n, minimum: got }, { coins: -amount, units: got });
+  }
+  for (const amount of [99_999n, 50_000_000n]) {
+    const got = core.quoteSwap(await pool(), false, amount);
+    await carryOut({ kind: "sell", token: id, amount, second: 0n, minimum: got }, { coins: got, units: -amount });
+  }
+  quote = core.quoteAdd(await pool(), 2n * core.COIN, 300_000_000n);
+  await carryOut({ kind: "add", token: id, amount: 300_000_000n, second: 2n * core.COIN, minimum: quote.shares }, { coins: -quote.coins, units: -quote.units, shares: quote.shares });
+  const back = core.quoteRemove(await pool(), quote.shares);
+  await carryOut({ kind: "remove", token: id, amount: quote.shares, second: back.coins, minimum: back.units }, { ...back, shares: -quote.shares });
+});
+test("the calculations are those of the node", async () => {
+  const { pool } = await wallet.token(id);
+  // The node gives an error for a swap that is too small to get anything.
+  const node = (...args) => { try { return cli("getpool", id, ...args); } catch (error) { assert.match(error.stderr, /too small/); return {}; } };
+  for (let i = 0; i < 25; ++i) {
+    const amount = 1n + BigInt(Math.floor(10 ** (1 + Math.random() * 9)));
+    const buy = node("coins", amount), sell = node("tokens", amount);
+    assert.equal(String(core.quoteSwap(pool, true, amount)), String(buy.get ?? 0), `buy ${amount}`);
+    assert.equal(String(core.quoteSwap(pool, false, amount)), String(sell.get ?? 0), `sell ${amount}`);
+    if (buy.impact) assert.ok(Math.abs(core.priceImpact(pool, true, amount) - buy.impact) < 1e-6);
+  }
+});
+test("other orders in the same block: the prediction is right", async () => {
+  const { pool } = await wallet.token(id), amount = core.COIN / 2n;
+  cli("buytoken", id, "0.4", 1);
+  cli("selltoken", id, 20_000_000, "0.00000001");
+  let waiting;
+  do { ({ waiting } = await wallet.token(id)); } while (waiting.length < 2);
+  const alone = core.quoteSwap(pool, true, amount), expected = core.quoteSwap(pool, true, amount, waiting);
+  assert.notEqual(alone, expected);
+  await carryOut({ kind: "buy", token: id, amount, second: 0n, minimum: 1n }, { coins: -amount, units: expected });
+});
+test("a limit that is not reached: everything comes back", async () => {
+  const { pool } = await wallet.token(id), got = core.quoteSwap(pool, true, core.COIN);
+  await carryOut({ kind: "buy", token: id, amount: core.COIN, second: 0n, minimum: got + 1n }, { coins: 0n });
+  await carryOut({ kind: "sell", token: id, amount: 1_000_000n, second: 0n, minimum: core.COIN }, { coins: 0n });
+  const share = await core.shareId(id);
+  await carryOut({ kind: "remove", token: id, amount: await has(wallet, share), second: 100n * core.COIN, minimum: 1n }, { coins: 0n });
+});
+test("a server that lies about tokens or coins cannot make you lose them", async () => {
+  const real = globalThis.fetch;
+  const lie = async (change, attempt) => {
+    globalThis.fetch = async (url, options) => {
+      const response = await real(url, options);
+      if (!/\/coins$/.test(url)) return response;
+      return new Response(JSON.stringify(change(await response.json())), { status: 200 });
+    };
+    try { await assert.rejects(attempt(), error => { assert.match(error.message, /script|signature|token|not-enough|verify|missing/i); return true; }); } finally { globalThis.fetch = real; }
+  };
+  const to = cli("getnewaddress"), before = await wallet.refresh();
+  const send = () => wallet.prepare(to, core.COIN / 10n, false).then(plan => wallet.pay(plan, PASSWORD));
+  const sendAll = () => wallet.prepare(to, 0n, true).then(plan => wallet.pay(plan, PASSWORD));
+  const tokens = amount => () => wallet.prepareTokens(to, id, amount).then(plan => wallet.pay(plan, PASSWORD));
+  // Tokens as ordinary coins, so that they would be thrown away.
+  await lie(answer => ({ coins: [...answer.coins, ...answer.tokens.map(({ token, units, ...coin }) => coin)], tokens: [] }), sendAll);
+  // Fewer tokens in a coin than there are, or more, or of another kind.
+  await lie(answer => ({ ...answer, tokens: answer.tokens.map(coin => ({ ...coin, units: String(BigInt(coin.units) - 1n) })) }), tokens(1000n));
+  await lie(answer => ({ ...answer, tokens: answer.tokens.map(coin => ({ ...coin, units: String(BigInt(coin.units) * 2n) })) }), tokens(1000n));
+  await lie(answer => ({ ...answer, tokens: answer.tokens.map(coin => ({ ...coin, token: id })) }), async () => tokens((await has(wallet, id)) + 1n)());
+  // Fewer coins, so that the rest would go to a miner.
+  await lie(answer => ({ ...answer, coins: answer.coins.map(coin => ({ ...coin, value: coin.value - 50000 })) }), send);
+  await mine();
+  const now = await wallet.refresh();
+  assert.deepEqual([now.balance, [...now.tokens]].toString(), [before.balance, [...before.tokens]].toString());
+});
+test("a server with a strange token", async () => {
+  const real = globalThis.fetch;
+  for (const change of [{ symbol: "<b>" }, { symbol: "\u202eICE" }, { decimals: 30 }, { decimals: -1 }, { decimals: "2" }]) {
+    globalThis.fetch = async (...args) => new Response(JSON.stringify({ ...await (await real(...args)).json(), ...change }));
+    try { await assert.rejects(wallet.token(id), /no-server/); } finally { globalThis.fetch = real; }
+  }
+  for (const bad of ["", "x", "0".repeat(64), "../status"]) await assert.rejects(wallet.token(bad), /bad-token/);
+});
+test("24 words bring back the tokens too", async () => {
+  const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);
+  const [a, b] = [await wallet.refresh(), await again.refresh()];
+  assert.equal(a.balance, b.balance);
+  assert.ok(a.tokens.size === 2);
+  assert.deepEqual(new Map([...a.tokens].sort()), new Map([...b.tokens].sort()));
+});

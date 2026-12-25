@@ -1,11 +1,6 @@
 "use strict";
 {
   const view = document.getElementById("view");
-  const el = (tag, props = {}, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children.filter(c => c !== null && c !== undefined)); // text is never read as HTML
-    return node;
-  };
   const link = (kind, id, text) => el("a", { href: `#/${kind}/${id}`, className: "id" }, text || id);
   const short = id => id.slice(0, 10) + "…" + id.slice(-6);
   const when = seconds => new Date(seconds * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB");
@@ -15,11 +10,11 @@
     if (s < 5400) return t(`${Math.round(s / 60)} min geleden`, `${Math.round(s / 60)} min ago`);
     return when(seconds);
   };
-  const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
-  const table = (heads, rows) => el("div", { className: "scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, ...heads.map(([text, cls]) => el("th", { className: cls || "" }, text)))),
-    el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map((c, i) => el("td", { className: heads[i][1] || "" }, c)))))));
   const change = units => el("span", { className: units < 0 ? "minus" : "plus" }, (units > 0 ? "+" : "") + coins(units));
+  const tokenLink = name => el("a", { href: "/dex#/token/" + name.id, title: name.id }, tokenTitle(name));
+  /** Load the names of tokens first, because a page is made in one go. A token that is not in a block yet has none. */
+  const names = async ids => new Map(await Promise.all([...new Set(ids)].map(async id => [id, await tokenName(id).catch(() => ({ id, symbol: shortId(id), decimals: 0 }))])));
+  const tokenAmount = ({ token, id, units }, known, sign = false) => el("div", { className: !sign ? "" : units.startsWith("-") ? "minus" : "plus" }, (sign && !units.startsWith("-") ? "+" : "") + decimal(units, known.get(token || id).decimals) + " ", tokenLink(known.get(token || id)));
   const more = (text, href) => el("p", {}, el("a", { href, className: "go" }, text));
 
   // Nodes that are online never replace more than 180 blocks by themselves.
@@ -51,15 +46,16 @@
   }
   async function tx(id) {
     const x = await api("tx/" + id);
-    const units = n => n.replace(/\B(?=(\d{3})+$)/g, "\u00a0"); // text, because the number can be too large
+    const known = await names([...x.inputs, ...x.outputs].flatMap(i => [i.token?.id, i.order?.token, i.pool?.token].filter(Boolean)));
+    const owner = i => i.token.address ? el("div", {}, link("address", i.token.address)) : null;
     const token = i => i.launch
       ? el("span", {}, t("Nieuw token: ", "New token: "), `${i.launch.symbol} (${i.launch.name}) `, el("span", { className: "id" }, i.launch.id))
-      : el("span", {}, t(`${units(i.token.units)} eenheden van token `, `${units(i.token.units)} units of token `), el("span", { className: "id" }, i.token.id));
-    const KIND = { buy: t("Koop bij pool van token ", "Buy from the pool of token "), sell: t("Verkoop aan pool van token ", "Sell to the pool of token "),
-                   add: t("Liquiditeit voor pool van token ", "Liquidity for the pool of token "), remove: t("Liquiditeit uit pool van token ", "Liquidity from the pool of token ") };
+      : el("span", {}, tokenAmount(i.token, known), owner(i));
+    const KIND = { buy: t("Koop bij pool van ", "Buy from the pool of "), sell: t("Verkoop aan pool van ", "Sell to the pool of "),
+                   add: t("Liquiditeit voor pool van ", "Liquidity for the pool of "), remove: t("Liquiditeit uit pool van ", "Liquidity from the pool of ") };
     const pool = i => i.pool?.token
-      ? el("span", {}, t(`Pool met ${units(i.pool.units)} eenheden van token `, `Pool with ${units(i.pool.units)} units of token `), el("span", { className: "id" }, i.pool.token))
-      : i.order?.token ? el("span", {}, KIND[i.order.kind], el("span", { className: "id" }, i.order.token))
+      ? el("span", {}, t("Pool met ", "Pool with "), tokenAmount({ id: i.pool.token, units: i.pool.units }, known))
+      : i.order?.token ? el("span", {}, KIND[i.order.kind], tokenLink(known.get(i.order.token)))
       : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
     const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([
@@ -72,9 +68,11 @@
   }
   async function address(id, page) {
     const a = await api(`address/${id}?page=${page}`);
-    const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), change(p.change)])),
-      ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), change(x.change)])];
-    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], [t("Ooit ontvangen", "Ever received"), coins(a.received)]]),
+    const known = await names([...a.tokens, ...a.pending.flatMap(p => p.tokens), ...a.transactions.flatMap(p => p.tokens)].map(i => i.token));
+    const changes = p => el("div", {}, ...p.tokens.map(i => tokenAmount(i, known, true)), p.change || !p.tokens.length ? change(p.change) : null);
+    const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), changes(p)])),
+      ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), changes(x)])];
+    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)]]),
       el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
       rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
       a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
@@ -97,7 +95,7 @@
     if (!text) return;
     try {
       const found = await api("search?q=" + encodeURIComponent(text));
-      location.hash = `#/${found.type}/${found.id}`;
+      if (found.type === "token") location.href = "/dex#/token/" + found.id; else location.hash = `#/${found.type}/${found.id}`;
     } catch {
       location.hash = "#/block/x";
     }

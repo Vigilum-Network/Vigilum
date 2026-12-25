@@ -10,7 +10,7 @@ h1{font-size:24px;line-height:1.2;margin:0 0 12px}h2{font-size:17px;margin:24px 
 .balance{font:700 30px/1.2 Bahnschrift,"DIN Alternate","Segoe UI",sans-serif;margin:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .soft{color:#a9c4dc}
 label{display:block;margin:0 0 14px}label.line{display:flex;gap:10px;align-items:flex-start}
-input,textarea{display:block;width:100%;margin-top:4px;padding:10px;border-radius:8px;border:1px solid #3c6590;background:#041226;color:inherit;font:inherit}
+input,textarea,select{display:block;width:100%;margin-top:4px;padding:10px;border-radius:8px;border:1px solid #3c6590;background:#041226;color:inherit;font:inherit}
 input[type=checkbox]{width:20px;height:20px;margin:2px 0 0;flex:none}
 button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #4fd2ff;background:none;color:inherit;cursor:pointer}
 button:hover{background:#4fd2ff22}button.main{background:#4fd2ff;color:#02101f}button.main:hover{background:#8be3ff}
@@ -20,6 +20,7 @@ button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c659
 .id{font-family:Consolas,ui-monospace,monospace;overflow-wrap:anywhere}
 .box{background:#07182f;border-radius:8px;padding:12px;margin:0 0 14px}
 .words{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px;padding-left:0;list-style-position:inside;font-size:15px}
-.error{color:#ffb4a8;font-weight:600}.good{color:#6ff0cf}
+.error{color:#ffb4a8;font-weight:600}.good{color:#6ff0cf}.strong{font-weight:700}.right{text-align:right}
+button.token{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border-color:#1c3a5c;margin:0 0 8px;overflow-wrap:anywhere}button.token small{display:block;color:#a9c4dc;font-weight:400}button.token span{min-width:0}
 ul.list{list-style:none;padding:0;margin:0}ul.list li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #1c3a5c}
 a{color:#4fd2ff}dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px}dt{color:#a9c4dc}dd{margin:0}

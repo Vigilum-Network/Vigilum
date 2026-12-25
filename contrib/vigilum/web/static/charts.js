@@ -1,5 +1,5 @@
 "use strict";
-// Three charts of the network. Every value is also in a table below its chart.
+// Draws charts. On the front page: three of the network. Every value is also in a table below its chart.
 {
   const NS = "http://www.w3.org/2000/svg";
   const TOP = 14, BOTTOM = 24, LEFT = 62, HEIGHT = 190, CLIP = 600;
@@ -52,8 +52,9 @@
   };
 
   const leaves = {}; // hides the value that is shown in a chart
-  function draw(id, stats) {
-    const chart = charts[id], box = document.getElementById(id), points = chart.points(stats);
+  const data = {};
+  function draw(id) {
+    const chart = charts[id], stats = data[id], box = document.getElementById(id), points = chart.points(stats);
     const plot = box.querySelector(".plot"), width = Math.floor(plot.clientWidth);
     const [big, small] = points.length ? chart.headline(points, stats) : ["–", t("Nog niets gemeten.", "Nothing measured yet.")];
     box.querySelector(".big").textContent = big;
@@ -75,7 +76,7 @@
     const x = i => LEFT + (chart.line ? i * slot : (i + .5) * slot);
 
     const svg = node("svg", { viewBox: `0 0 ${width} ${HEIGHT}`, width, height: HEIGHT, tabindex: 0, role: "img" }, null);
-    svg.setAttribute("aria-label", `${box.querySelector("h3").innerText}: ${big}, ${small}`);
+    svg.setAttribute("aria-label", `${box.querySelector("h2, h3").innerText}: ${big}, ${small}`);
     for (let value = 0; value <= max; value += every) {
       node("line", { x1: LEFT, x2: width - 8, y1: y(value), y2: y(value), class: value ? "grid" : "axis" }, svg);
       node("text", { x: LEFT - 8, y: y(value) + 4, "text-anchor": "end" }, svg, chart.format(value));
@@ -156,19 +157,29 @@
     box.querySelector(".scroll").replaceChildren(table);
   }
 
-  let stats;
-  const all = () => { if (stats) for (const id of Object.keys(charts)) draw(id, stats); };
-  const load = async () => {
+  const all = () => { for (const id of Object.keys(data)) if (document.getElementById(id)) draw(id); };
+  /** Draw a chart in the element with this id, or draw it again with other data. */
+  window.showChart = (id, chart, values) => {
     // A reader who is looking at a value keeps the chart as it is.
-    if (document.querySelector(".tip:not([hidden])") || document.querySelector(".chart details[open]")) return;
-    try { stats = await api("stats"); all(); } catch { /* the text above the charts says that the node does not answer */ }
+    if (document.querySelector(`#${id} .tip:not([hidden]), #${id} details[open]`)) return;
+    charts[id] = chart;
+    data[id] = values;
+    draw(id);
   };
-  load();
-  setInterval(load, 15000);
   document.addEventListener("language", all);
   document.addEventListener("pointerdown", e => {
-    for (const [id, leave] of Object.entries(leaves)) if (!document.querySelector(`#${id} .plot`).contains(e.target)) leave();
+    for (const [id, leave] of Object.entries(leaves)) if (!document.querySelector(`#${id} .plot`)?.contains(e.target)) leave();
   });
   let width = 0;
-  new ResizeObserver(([e]) => { const w = Math.floor(e.contentRect.width); if (w !== width) { width = w; all(); } }).observe(document.querySelector(".charts"));
+  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; all(); } });
+  if (document.getElementById("blocktime")) {
+    const load = async () => {
+      try {
+        const stats = await api("stats");
+        for (const id of Object.keys(charts)) window.showChart(id, charts[id], stats);
+      } catch { /* the text above the charts says that the node does not answer */ }
+    };
+    load();
+    setInterval(load, 15000);
+  }
 }

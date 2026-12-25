@@ -60,7 +60,7 @@ test("choosing coins: nothing is lost and the fee is at least the minimum", () =
     const all = round % 3 === 0;
     let plan;
     try { plan = core.choose(coins, amount, all); } catch (e) { assert.match(e.message, /^(not-enough|too-many-coins)$/); continue; }
-    const fee = core.minimumFee(plan.chosen.length, plan.change ? 2 : 1);
+    const fee = core.minimumFee(plan.chosen.length, plan.change ? [{}, {}] : [{}]);
     assert.equal(plan.chosen.reduce((sum, c) => sum + c.value, 0n), plan.amount + plan.fee + plan.change);
     assert.ok(plan.fee >= fee && plan.fee < fee + core.DUST + 430n && plan.chosen.length <= core.MAX_INPUTS);
     assert.ok(plan.change === 0n || plan.change >= core.DUST);
@@ -74,7 +74,7 @@ test("transactions: size, fresh randomness, and never a coin of someone else", a
   const input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed };
   const outputs = [{ address: await core.deriveAddress(zero, false, 1), value: 5n }];
   const [first, second] = [await core.makeTransaction([input], outputs), await core.makeTransaction([input], outputs)];
-  assert.equal(first.hex.length / 2, core.txSize(1, 1));
+  assert.equal(first.hex.length / 2, core.txSize(1, [{}]));
   assert.equal(first.txid, second.txid);
   assert.notEqual(first.hex, second.hex);
   await assert.rejects(core.makeTransaction([{ ...input, address: outputs[0].address }], outputs), /another key/);

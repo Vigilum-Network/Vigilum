@@ -10,7 +10,24 @@
   const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && pool.coins / 1e8 / (Number(pool.units) / 10 ** decimals) * per < 0.01) per *= 1000; return per; };
   const price = (pool, decimals, per) => pool.coins / 1e8 / (Number(pool.units) / 10 ** decimals) * per;
   const priceText = (pool, token) => { const per = scale(pool, token.decimals); return `${digits(price(pool, token.decimals, per))} VGLM` + (per > 1 ? t(" per ", " per ") + number(per) : ""); };
-  const needWallet = () => el("p", { className: "nowallet box" }, t("Om te ruilen heb je de Vigilum-extensie nodig, in een browser op je computer. Zonder extensie kun je hier alleen kijken.", "To swap you need the Vigilum extension, in a browser on your computer. Without it you can only look here."));
+  const needWallet = () => el("div", { className: "nowallet box" }, el("p", {}, t("Om te ruilen heb je de Vigilum-extensie nodig, in een browser op je computer. Zonder extensie kun je hier alleen kijken.", "To swap you need the Vigilum extension, in a browser on your computer. Without it you can only look here.")), el("button", { type: "button", onclick: help }, t("Hoe installeer ik die?", "How do I install it?")));
+  // Without the extension the buttons cannot do anything, so say what is missing.
+  function help() {
+    const box = el("dialog", { className: "help", onclose: () => box.remove() }, el("h2", {}, t("Eerst de extensie", "The extension first")),
+      el("p", {}, t("Ruilen en een token starten onderteken je in de Vigilum-extensie. Die is in deze browser niet actief. Op een telefoon werkt ze nog niet.", "You sign swaps and launches in the Vigilum extension. It is not active in this browser. It does not work on a phone yet.")),
+      el("ol", {}, ...[
+        t("Open op je computer in Chrome het adres chrome://extensions, of in Edge edge://extensions.", "On your computer, open the address chrome://extensions in Chrome, or edge://extensions in Edge."),
+        t("Zet de ontwikkelaarsmodus aan.", "Turn on developer mode."),
+        t("Klik op “Uitgepakte extensie laden” en kies de map “extensie” van Vigilum.", "Click “Load unpacked” and choose the folder “extensie” of Vigilum."),
+        t("Open de extensie, maak een wallet en schrijf je 24 woorden op papier.", "Open the extension, make a wallet and write down your 24 words on paper."),
+        t("Herlaad deze pagina, op http://localhost:8054/dex.", "Reload this page, at http://localhost:8054/dex."),
+      ].map(text => el("li", {}, text))),
+      el("p", { className: "mute" }, t("Staat ze er al? Druk dan bij Vigilum op het pijltje om te herladen, en herlaad ook deze pagina.", "Is it there already? Then press the reload arrow at Vigilum, and reload this page too.")),
+      el("button", { type: "button", className: "main", onclick: () => box.close() }, t("Sluiten", "Close")));
+    document.body.append(box);
+    box.showModal();
+  }
+  document.addEventListener("click", event => { if (!root.dataset.vigilumWallet && event.target.closest("[data-vigilum]")) help(); });
   const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. The snowflake is drawn from the id, but two flakes can look alike."));
   const failed = e => [el("h1", {}, e.message === "not found" ? t("Niet gevonden", "Not found") : t("Geen antwoord", "No answer")), el("p", {}, e.message === "not found" ? t("Dit token bestaat niet op deze keten.", "This token does not exist on this chain.") : t("De node antwoordt nu niet. Probeer het zo opnieuw.", "The node does not answer right now. Try again soon.")), el("p", {}, el("a", { href: "#/", className: "go" }, t("Alle tokens", "All tokens")))];
 

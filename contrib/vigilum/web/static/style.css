@@ -113,3 +113,5 @@ html[data-vigilum-wallet] .nowallet{display:none}
 @media(max-aspect-ratio:1/1){.hero{min-height:min(242vw,1100px)}.hero .in{align-self:start;padding-block:34px 0}.hero .back{object-position:50% 100%}.hero picture::after{background:linear-gradient(#020a18f2,#020a18b3 34%,#020a1800 58%),linear-gradient(0deg,var(--deep),#061a3000 14%)}.hero h1{max-width:13ch}}
 @media(max-width:560px){.wide{display:none}.points{grid-template-columns:minmax(0,1fr);gap:30px}table{font-size:15px}.explorer .scroll,.explorer .facts,.calc,.box,.chart{padding-inline:16px}
  dl.info{grid-template-columns:minmax(0,1fr);gap:0}dl.info dd{margin-bottom:12px}.calc dl.info dd{margin:0}.row .go{flex:1 1 auto}footer .in{grid-template-columns:40px minmax(0,1fr)}}
+.box p{margin-bottom:.8em}.help{width:min(620px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid #47709b;border-radius:22px;background:var(--panel);color:var(--ice);padding:clamp(22px,5vw,38px)}.help::backdrop{background:#020a18d9}
+.help h2{font-size:32px}.help ol{padding-left:1.3em;margin:0 0 1em;overflow-wrap:anywhere}

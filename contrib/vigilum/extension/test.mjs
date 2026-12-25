@@ -79,6 +79,31 @@ test("transactions: size, fresh randomness, and never a coin of someone else", a
   assert.notEqual(first.hex, second.hex);
   await assert.rejects(core.makeTransaction([{ ...input, address: outputs[0].address }], outputs), /another key/);
 });
+test("locks: the script is that of OP_CHECKLOCKTIMEVERIFY, and the size and fee are right", async () => {
+  const seed = await core.deriveSeed(zero, false, 0), until = 1_800_000_000, address = await core.lockedAddress(seed, until);
+  const sha = async bytes => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), units = { id: "ab".repeat(32), units: 5n };
+  const input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed, lock: until, token: units }, outputs = [{ address: await core.deriveAddress(zero, false, 1), value: 5n, token: units }];
+  const { hex } = await core.makeTransaction([input], outputs), script = core.fromHex(hex.slice(-(1323 + 4) * 2, -8));
+  assert.deepEqual([...script.slice(0, 10)], [4, 0x00, 0xd2, 0x49, 0x6b, 0xb1, 0x75, 0x4d, 0x20, 0x05]);
+  assert.equal(core.encodeAddress(await sha(script)), address);
+  assert.equal(hex.slice(-8), "00d2496b"); // the transaction itself is not valid before that moment either
+  assert.equal(hex.length / 2, core.txSize(1, outputs) + 7);
+  const plan = core.fund([{ value: 10n ** 9n }], [{ value: core.DUST, lock: until }], outputs), size = core.txSize(plan.chosen.length, [...outputs, {}]) + 7;
+  assert.equal(plan.fee, core.minimumFee(plan.chosen.length, [...outputs, {}]) + BigInt(7) * (core.minimumFee(1, [{}]) / BigInt(core.txSize(1, [{}]))));
+  assert.ok(size > 0);
+  await assert.rejects(core.makeTransaction([{ ...input, lock: until + 1 }], outputs), /another key/);
+  await assert.rejects(core.makeTransaction([{ ...input, lock: undefined }], outputs), /another key/);
+  for (const bad of [0, 499_999_999, 0x80000000, 1.5, NaN, "1800000000"]) await assert.rejects(core.lockedAddress(seed, bad), /bad-lock/);
+});
+test("locks: when a pool counts as locked", () => {
+  const now = 1_800_000_000, day = 86400, state = (...locks) => core.lockState(locks.map(([units, days]) => ({ units: BigInt(units), until: now + days * day })), 1000n, now);
+  assert.deepEqual(state(), { part: 0, until: null, good: false });
+  assert.deepEqual(state([800, 30]), { part: 80, until: now + 30 * day, good: true });
+  assert.deepEqual(state([799, 300]), { part: 79.9, until: null, good: false });
+  assert.deepEqual(state([800, 29]), { part: 80, until: now + 29 * day, good: false });
+  assert.deepEqual(state([500, 300], [300, 40], [200, 1]), { part: 100, until: now + 40 * day, good: true });
+  assert.deepEqual(state([900, 0], [900, -1]), { part: 0, until: null, good: false });
+});
 test("tokens: amounts, launches and choosing", () => {
   for (const [text, decimals, units] of [["1", 0, 1n], ["1,5", 2, 150n], ["0.01", 2, 1n], ["1000000000000000000", 0, 10n ** 18n]]) assert.equal(core.parseUnits(text, decimals), units);
   for (const [text, decimals] of [["1.5", 0], ["0.001", 2], ["0", 2], ["-1", 2], ["1000000000000000001", 0], ["", 2], ["1e3", 2]]) assert.equal(core.parseUnits(text, decimals), null);

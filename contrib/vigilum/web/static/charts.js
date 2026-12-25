@@ -1,5 +1,5 @@
 "use strict";
-// Draws charts. On the front page: three of the network. Every value is also in a table below its chart.
+// Draws charts. On the pages about the network: over time, or for each block. Every value is also in a table below its chart.
 {
   const NS = "http://www.w3.org/2000/svg";
   const TOP = 14, BOTTOM = 24, LEFT = 62, HEIGHT = 190, CLIP = 600;
@@ -28,7 +28,38 @@
     return [1, 2, 5, 10].map(n => n * ten).find(s => max / s <= 4);
   };
 
+  const clock = (seconds, step) => new Date(seconds * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", step < 10000 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+  const period = (p, step) => new Date(p.time * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + t(", tijdens ", ", during ") + time(step);
+  const total = list => list.reduce((a, b) => a + b, 0);
+  // Over time: every point is a part of the period, also if no block came in it.
+  const inTime = {
+    power: {
+      line: true, format: power, column: () => t("Rekenkracht", "Computing power"),
+      points: s => s.points.map(p => ({ time: p.time, value: p.rate })),
+      headline: (p, s) => [power(total(s.points.map(x => x.rate * x.seconds)) / total(s.points.map(x => x.seconds))), t(`gemiddeld in deze periode, stille uren tellen mee; hoogste ${power(Math.max(...p.map(x => x.value)))}`, `average in this period, quiet hours included; highest ${power(Math.max(...p.map(x => x.value)))}`)],
+    },
+    count: {
+      format: value => number(value), whole: true, column: () => t("Transacties", "Transactions"),
+      points: s => s.points.map(p => ({ time: p.time, value: p.payments })),
+      headline: (p, s) => [number(total(p.map(x => x.value))), t(`transacties in ${number(total(s.points.map(x => x.blocks)))} blokken`, `transactions in ${number(total(s.points.map(x => x.blocks)))} blocks`)],
+    },
+    blocktime: {
+      seconds: true, format: time, column: () => t("Tijd per blok", "Time per block"), target: s => s.target,
+      points: s => s.points.map(p => ({ time: p.time, value: p.blocks ? p.seconds / p.blocks : null, none: t("geen blokken", "no blocks") })),
+      headline: (p, s) => { const some = s.points.filter(x => x.blocks); return [time(total(some.map(x => x.seconds)) / total(some.map(x => x.blocks))), t(`gemiddeld, zonder de tijd dat er geen blokken kwamen; het doel is ${time(s.target)}`, `average, without the time when no blocks came; the target is ${time(s.target)}`)]; },
+    },
+    paytime: {
+      seconds: true, format: time, column: () => t("Wachttijd", "Waiting time"),
+      points: s => s.points.map(p => ({ time: p.time, value: p.measured ? p.waited / p.measured : null, count: p.measured, none: t("geen betalingen", "no payments") })),
+      headline: (p, s) => { const n = total(s.points.map(x => x.measured)); return [time(total(s.points.map(x => x.waited)) / n), t(`gemiddeld tot in een blok, over ${number(n)} gemeten ${n === 1 ? "betaling" : "betalingen"}`, `average until in a block, over ${number(n)} measured ${n === 1 ? "payment" : "payments"}`)]; },
+    },
+  };
   const charts = {
+    count: {
+      format: value => number(value), whole: true, column: () => t("Transacties", "Transactions"),
+      points: s => s.transactions.map(b => ({ height: b.height, value: b.count })),
+      headline: p => [number(total(p.map(x => x.value))), t(`transacties in de laatste ${p.length} blokken`, `transactions in the last ${p.length} blocks`)],
+    },
     blocktime: {
       seconds: true, format: time, column: () => t("Tijd", "Time"),
       points: s => s.intervals.map(b => ({ height: b.height, value: b.seconds })),
@@ -51,23 +82,26 @@
     },
   };
 
+  const drawn = {}; // which chart is where
   const leaves = {}; // hides the value that is shown in a chart
   const data = {};
   function draw(id) {
-    const chart = charts[id], stats = data[id], box = document.getElementById(id), points = chart.points(stats);
-    const plot = box.querySelector(".plot"), width = Math.floor(plot.clientWidth);
-    const [big, small] = points.length ? chart.headline(points, stats) : ["–", t("Nog niets gemeten.", "Nothing measured yet.")];
+    const chart = drawn[id], stats = data[id], box = document.getElementById(id), points = chart.points(stats), seen = points.filter(p => p.value !== null);
+    const plot = box.querySelector(".plot");
+    plot.hidden = !seen.length;
+    const width = Math.floor(plot.clientWidth);
+    const [big, small] = seen.length ? chart.headline(points, stats) : ["–", t("Nog niets gemeten.", "Nothing measured yet.")];
     box.querySelector(".big").textContent = big;
     box.querySelector(".small").textContent = small;
-    box.querySelector(".note").textContent = points.length && chart.note?.(points, stats) || "";
-    box.querySelector("details").hidden = !points.length;
+    box.querySelector(".note").textContent = seen.length && chart.note?.(points, stats) || "";
+    box.querySelector("details").hidden = !seen.length;
     plot.replaceChildren();
-    if (!points.length || !width) return;
+    if (!seen.length || !width) return;
 
     const target = chart.target?.(stats);
-    const highest = Math.max(...points.map(p => p.value), target || 0, chart.seconds ? 10 : chart.least ?? 1);
+    const highest = Math.max(...seen.map(p => p.value), target || 0, chart.seconds ? 10 : chart.least ?? 1);
     const clipped = chart.seconds && highest > CLIP;
-    const every = step(clipped ? CLIP : highest, chart.seconds);
+    const every = chart.whole ? Math.max(1, step(highest)) : step(clipped ? CLIP : highest, chart.seconds);
     const max = Math.ceil((clipped ? CLIP : highest) / every) * every;
     if (clipped) box.querySelector(".small").textContent += t(`. Staven stoppen bij ${time(max)}`, `. Bars stop at ${time(max)}`);
     const inner = width - LEFT - 8, bottom = HEIGHT - BOTTOM;
@@ -79,11 +113,13 @@
     svg.setAttribute("aria-label", `${box.querySelector("h2, h3").innerText}: ${big}, ${small}`);
     for (let value = 0; value <= max; value += every) {
       node("line", { x1: LEFT, x2: width - 8, y1: y(value), y2: y(value), class: value ? "grid" : "axis" }, svg);
-      node("text", { x: LEFT - 8, y: y(value) + 4, "text-anchor": "end" }, svg, chart.format(value));
+      node("text", { x: LEFT - 8, y: y(value) + 4, "text-anchor": "end" }, svg, (chart.axis || chart.format)(value));
     }
-    const label = p => `${t("blok", "block")} ${number(p.height)}`;
-    node("text", { x: LEFT, y: HEIGHT - 5 }, svg, label(points[0]));
-    if (points.length > 1) node("text", { x: width - 8, y: HEIGHT - 5, "text-anchor": "end" }, svg, label(points.at(-1)));
+    const label = chart.label || (p => p.time ? period(p, stats.step) : `${t("blok", "block")} ${number(p.height)}`);
+    const edge = p => p.time ? clock(p.time, stats.step) : label(p);
+    node("text", { x: LEFT, y: HEIGHT - 5 }, svg, edge(points[0]));
+    if (points.length > 1) node("text", { x: width - 8, y: HEIGHT - 5, "text-anchor": "end" }, svg, edge(points.at(-1)));
+    if (points.length > 20) for (const i of width > 440 ? [1, 2, 3].map(k => Math.round(points.length * k / 4)) : [points.length >> 1]) node("text", { x: x(i), y: HEIGHT - 5, "text-anchor": "middle" }, svg, edge(points[i]));
 
     const marks = [];
     if (chart.line) {
@@ -93,6 +129,7 @@
     } else {
       const wide = Math.min(24, Math.max(1, slot - 2));
       points.forEach((p, i) => {
+        if (!p.value) { marks.push(null); return; } // nothing to draw, but you can still read it
         const h = Math.max(1, bottom - y(p.value)), r = Math.min(4, wide / 2, h);
         marks.push(node("path", { class: "bar", d: `M${x(i) - wide / 2} ${bottom}v${r - h}q0 ${-r} ${r} ${-r}h${wide - 2 * r}q${r} 0 ${r} ${r}v${h - r}z` }, svg));
       });
@@ -116,8 +153,8 @@
       at = Math.max(0, Math.min(points.length - 1, i));
       marks[at]?.classList.add("on");
       const p = points[at];
-      value.textContent = chart.format(p.value);
-      where.textContent = label(p) + (p.count ? `, ${number(p.count)} ${p.count === 1 ? t("betaling", "payment") : t("betalingen", "payments")}` : "") + (target ? `, ${t("doel", "target")} ${time(target)}` : "");
+      value.textContent = p.tip || (p.value === null ? p.none : chart.format(p.value));
+      where.textContent = label(p) + (p.more ? `, ${p.more}` : "") + (p.count ? `, ${number(p.count)} ${p.count === 1 ? t("betaling", "payment") : t("betalingen", "payments")}` : "") + (target ? `, ${t("doel", "target")} ${time(target)}` : "");
       tip.hidden = false;
       tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, x(at) - tip.offsetWidth / 2)) + "px";
       if (dot) {
@@ -152,17 +189,17 @@
       const tr = table.insertRow();
       for (const text of cells) { const c = document.createElement(kind); c.textContent = text; tr.append(c); }
     };
-    row([t("Blok", "Block"), chart.column(), ...(id === "paytime" ? [t("Betalingen", "Payments")] : [])], "th");
-    for (const p of [...points].reverse()) row([number(p.height), chart.format(p.value), ...(id === "paytime" ? [number(p.count)] : [])], "td");
+    row([chart.first ? chart.first() : points[0].time ? t("Vanaf", "From") : t("Blok", "Block"), chart.column(), ...(id === "paytime" ? [t("Betalingen", "Payments")] : [])], "th");
+    for (const p of chart.first ? points : [...points].reverse()) row([p.time ? new Date(p.time * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "short", timeStyle: "short" }) : number(p.height), p.tip || (p.value === null ? "–" : chart.format(p.value)), ...(id === "paytime" ? [number(p.count)] : [])], "td");
     box.querySelector(".scroll").replaceChildren(table);
   }
 
   const all = () => { for (const id of Object.keys(data)) if (document.getElementById(id)) draw(id); };
   /** Draw a chart in the element with this id, or draw it again with other data. */
-  window.showChart = (id, chart, values) => {
+  window.showChart = (id, chart, values, force = false) => {
     // A reader who is looking at a value keeps the chart as it is.
-    if (document.querySelector(`#${id} .tip:not([hidden]), #${id} details[open]`)) return;
-    charts[id] = chart;
+    if (!force && document.querySelector(`#${id} .tip:not([hidden]), #${id} details[open]`)) return;
+    drawn[id] = chart;
     data[id] = values;
     draw(id);
   };
@@ -172,13 +209,17 @@
   });
   let width = 0;
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; all(); } });
-  if (document.getElementById("blocktime")) {
-    const load = async () => {
+  const place = document.querySelector(".charts[data-range]");
+  if (place) {
+    const load = async force => {
+      const range = place.dataset.range;
       try {
-        const stats = await api("stats");
-        for (const id of Object.keys(charts)) window.showChart(id, charts[id], stats);
+        const stats = await api(range === "blocks" ? "stats" : "network?range=" + range), list = range === "blocks" ? charts : inTime;
+        if (range !== place.dataset.range) return; // the reader chose another one in the meantime
+        for (const id of Object.keys(inTime)) if (document.getElementById(id)) window.showChart(id, list[id], stats, force === true);
       } catch { /* the text above the charts says that the node does not answer */ }
     };
+    place.addEventListener("range", () => load(true));
     load();
     setInterval(load, 15000);
   }

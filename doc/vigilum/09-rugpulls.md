@@ -1,6 +1,6 @@
 # Bescherming tegen rugpulls
 
-Stand: 25 december 2026. **Dit is een ontwerp. Alleen het vastzetten van een pool is geprobeerd, op een testketen** (deel 3).
+Stand: 25 december 2026. **Gebouwd en getest op het testnet: vastzetten, terughalen en de waarschuwingen.** Niet geauditeerd.
 
 ## 1. Wat we willen
 
@@ -41,6 +41,22 @@ Geprobeerd op een testketen, op 25 december 2026:
 - De maker verdient intussen gewoon zijn deel van de 0,30%.
 - Met hetzelfde slot kan de maker ook zijn eigen tokens vastzetten.
 
+### Zelf vastzetten
+
+1. Open je aandelen in de extensie en kies "Vastzetten", of klik op ArcticOwl op "Pool vastzetten".
+2. Kies hoeveel (25 tot 100%) en hoelang (10 minuten om te proberen, of 1 tot 24 maanden).
+3. Vink aan dat je er niet aan kunt tot die datum, en onderteken.
+
+Na de datum staat er "het slot is open" in je wallet. Dan kies je "Terughalen". De keten kijkt naar de middelste tijd van de laatste 11 blokken, dus het kan enkele minuten langer duren dan de klok zegt. Een slot kan uiterlijk tot januari 2038 lopen.
+
+### Hoe het precies werkt
+
+- Script van het slot: `<tijd> OP_CHECKLOCKTIMEVERIFY OP_DROP <publieke sleutel> OP_CHECKSIG`. Het adres is de SHA-256 van dat script, zoals bij elk adres.
+- De sleutel is die van de eerste munt die je in dezelfde transactie uitgeeft. Die sleutel is dus al te zien in de transactie zelf.
+- Het briefje is een `OP_RETURN` met `VGLML1` en de tijd (4 bytes).
+- De explorer neemt de sleutel en de tijd, rekent het adres uit, en telt het slot alleen als de aandelen echt naar dat adres gingen. Een vals briefje doet dus niets.
+- Met alleen je 24 woorden vindt je wallet het slot terug.
+
 ## 4. Wat een koper ziet
 
 Elke tokenpagina en het ruilscherm tonen feiten, geen oordeel:
@@ -49,11 +65,11 @@ Elke tokenpagina en het ruilscherm tonen feiten, geen oordeel:
 |---|---|
 | Hoeveel van de pool vaststaat, en tot wanneer | minder dan 80%, of korter dan 30 dagen |
 | Hoeveel tokens het grootste adres heeft, zonder de pool | meer dan 20% |
-| Hoeveel de maker nog heeft op zijn startadres | meer dan 20% |
 | Hoe oud het token is | jonger dan 7 dagen |
-| Hoeveel VGLM er in de pool zit | te weinig om jouw bedrag goed te verkopen |
+| Hoeveel de prijs verschuift door jouw ruil | meer dan 1% |
 
 - Bij een rood punt vraagt de extensie een extra bevestiging, met de reden erbij.
+- De maker telt mee als "grootste adres". Een adres dat 30 dagen of langer vaststaat telt niet mee.
 - De grenzen zijn een voorstel. Ze staan in de site, niet in de keten.
 - **We schrijven nooit "veilig" of "gecontroleerd".** Alleen wat er te zien is.
 - **Vastzetten is niet verplicht** (beslist op 25 december 2026). ArcticOwl stelt 12 maanden voor, en de maker mag weigeren. Dan krijgt het token overal het label **"Pool staat niet vast: de maker kan die leeghalen"**. De maker kan dat label niet weghalen, behalve door de pool alsnog vast te zetten.
@@ -64,10 +80,11 @@ Elke tokenpagina en het ruilscherm tonen feiten, geen oordeel:
 - Iemand wacht tot het slot opengaat.
 - Een maker verkoopt zijn eigen tokens in de vastgezette pool. De pool blijft staan, maar de prijs zakt.
 - Iemand maakt een token met de naam van een bekend project. Alleen het nummer van het token is uniek.
+- De extensie krijgt deze feiten van de server die je gebruikt. Een server die liegt, kan een waarschuwing weglaten. Hij kan je munten niet nemen.
 - Een andere site kan deze waarschuwingen weglaten. De extensie toont ze daarom zelf ook.
 
 ## 6. Stappen, telkens met akkoord
 
-1. Dit ontwerp. **Wacht op akkoord.**
-2. Vastzetten en terughalen in de extensie, met tests.
-3. De feiten en waarschuwingen in de explorer, op ArcticOwl en in de extensie.
+1. Dit ontwerp. Goedgekeurd op 25 december 2026.
+2. Gebouwd: vastzetten en terughalen in de extensie, met tests.
+3. Gebouwd: de feiten en waarschuwingen in de explorer, op ArcticOwl en in de extensie.

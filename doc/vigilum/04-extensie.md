@@ -40,6 +40,14 @@ De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools,
 
 Je kiest eerst de prijs, bijvoorbeeld 1 VGLM = 1 000 stuks. Daarna vul je één kant in, en de extensie rekent de andere uit. Zo klopt de verhouding altijd met je prijs.
 
+### De pool vastzetten
+
+Je kunt je aandelen vastzetten tot een datum. Niemand kan het slot vroeger openen. Doe je het niet, dan krijgt je token een waarschuwing. Zie [09-rugpulls.md](09-rugpulls.md).
+
+### Je saldo
+
+Onder elk vak waar je een bedrag typt, staat hoeveel je hebt. Bij tokens vult "Alles" het hele aantal in.
+
 ### De berekening
 
 Bij ruilen, een pool starten en liquiditeit toevoegen loopt een berekening mee terwijl je typt: de prijs in beide richtingen, wat je krijgt en hoeveel de prijs verschuift. Ze is afgerond. De precieze getallen staan op het scherm "Klopt dit?", berekend met de pool van dat moment.
@@ -79,9 +87,9 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer) test de berekeningen.
 
-`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Elf tests:
+`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Dertien tests:
 token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
-gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, en herstellen met 24 woorden.
+gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, en herstellen met 24 woorden.
 
 Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
 
@@ -96,6 +104,9 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Kost van een ruilsite: tonen, ondertekenen, precies zo betaald | ja | ja | ja |
 | Site zonder toestemming doet niets | ja | nee | ja |
 | Site toelaten en weer intrekken | nee | nee | ja |
+| Pool vastzetten, labels, te vroeg openen, terughalen | ja | ja | nee |
+| Kopen uit een losse pool vraagt een vinkje | ja | ja | nee |
+| Saldo onder elk vak, en "Alles" | ja | ja | nee |
 | Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
 
 De test in Firefox vond een echte fout: Firefox geeft een extensie toegang tot heel `localhost`, ook als ze maar één pagina vraagt. Daarom telt een site nu pas mee als ze in je eigen lijst staat én de browser toestemming heeft.

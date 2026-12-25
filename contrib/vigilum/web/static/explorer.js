@@ -29,8 +29,10 @@
   const kind = x => el("span", { className: "tag " + x.kind }, KIND[x.kind]());
   const tabs = (now, list) => el("nav", { className: "tabs" }, ...list.map(([key, text, href]) => { const a = el("a", { href }, text); if (key === now) a.setAttribute("aria-current", "page"); return a; }));
   const pages = (page, count, href) => count > 25 ? el("p", { className: "row" }, page ? el("a", { className: "go", href: href(page - 1) }, t("Vorige", "Previous")) : null, el("span", { className: "place" }, t(`Pagina ${number(page + 1)} van ${number(Math.ceil(count / 25))}`, `Page ${number(page + 1)} of ${number(Math.ceil(count / 25))}`)), (page + 1) * 25 < count ? el("a", { className: "go", href: href(page + 1) }, t("Volgende", "Next")) : null) : null;
-  const tokenCell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id))));
+  const tokenCell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
 
+  /** The lists of the explorer, above the pages that are a list. */
+  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
   async function home(before) {
     const [s, list, last10] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : "")), before ? null : api("latest")]);
     const numbers = facts([
@@ -41,13 +43,13 @@
     ]);
     if (!before) {
       const { transactions } = last10;
-      return [el("h1", {}, "Explorer"), numbers, el("p", { className: "public" }, t("Voor iedereen te volgen: ", "Open for everybody: "), el("a", { href: "#/pot" }, "Fee pot"), ...known.flatMap(n => [" · ", el("a", { href: "#/address/" + n.address }, n.name)])), el("div", { className: "two lists" },
-        el("section", {}, el("h2", {}, t("Laatste blokken", "Latest blocks")), table([[t("Blok", "Block")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"]], list.blocks.slice(0, 10).map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs)])), more(t("Alle blokken", "All blocks"), "#/before/" + (list.blocks[0].height + 1))),
+      return [el("h1", {}, "Explorer"), lists("overview"), numbers, el("div", { className: "two lists" },
+        el("section", {}, el("h2", {}, t("Laatste blokken", "Latest blocks")), table([[t("Blok", "Block")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"]], list.blocks.slice(0, 10).map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs)])), more(t("Alle blokken", "All blocks"), "#/blocks")),
         el("section", {}, el("h2", {}, t("Laatste betalingen", "Latest payments")), transactions.length ? table([[t("Betaling", "Payment")], [t("Soort", "Kind")], [t("Tijd", "Time"), "num"]], transactions.map(x => [link("tx", x.txid, shortId(x.txid)), kind(x), ago(x.time)])) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")), more(t("Alle tokens", "All tokens"), "#/tokens")))];
     }
     const rows = list.blocks.map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs), number(b.size / 1000, 1) + " kB", link("block", b.hash, short(b.hash))]);
     const last = list.blocks.at(-1);
-    return [el("h1", {}, t("Blokken", "Blocks")),
+    return [el("h1", {}, t("Blokken", "Blocks")), lists("blocks"),
       table([[t("Hoogte", "Height")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"], [t("Grootte", "Size"), "num wide"], ["Hash", "wide"]], rows),
       last && last.height > 0 ? more(t("Oudere blokken", "Older blocks"), "#/before/" + last.height) : null];
   }
@@ -66,7 +68,7 @@
     const owner = i => i.token.address ? el("div", {}, link("address", i.token.address)) : null;
     const token = i => i.launch
       ? el("span", {}, t("Nieuw token: ", "New token: "), `${i.launch.symbol} (${i.launch.name}) `, el("span", { className: "id" }, i.launch.id))
-      : el("span", {}, tokenAmount(i.token, known), owner(i));
+      : el("span", {}, tokenAmount(i.token, known), owner(i), untilTag(i.token.until));
     const ORDER = { buy: t("Koop bij pool van ", "Buy from the pool of "), sell: t("Verkoop aan pool van ", "Sell to the pool of "),
                    add: t("Liquiditeit voor pool van ", "Liquidity for the pool of "), remove: t("Liquiditeit uit pool van ", "Liquidity from the pool of ") };
     const pool = i => i.pool?.token
@@ -74,7 +76,7 @@
       : i.order?.token ? el("span", {}, ORDER[i.order.kind], tokenLink(known.get(i.order.token)),
           i.order.site ? el("div", {}, t("Kost van de site: ", "Fee of the site: "), number(i.order.site_rate / 100, 2) + t("% voor ", "% for "), link("address", i.order.site)) : "")
       : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
-    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.lock ? t("Dit hoort bij een slot tot ", "This belongs to a lock until ") + when(i.lock) : i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],
@@ -88,7 +90,7 @@
     const { name, notes } = a.named, note = x => notes[x.txid]?.[root.lang] || "", missing = () => el("span", { className: "tag missing" }, t("Nog niet uitgelegd", "Not explained yet"));
     const what = x => x.change < 0 ? note(x) || missing() : x.kind === "settlement" ? t("Kost van ruilen", "Fee of swaps") : x.kind === "launch" ? t("Kost van een tokenstart", "Fee of a token launch") : note(x) || t("Betaling", "Payment");
     const rows = [...(page ? [] : a.pending.map(p => [t("wacht", "waiting"), what(p), link("tx", p.txid, shortId(p.txid)), change(p.change)])), ...a.transactions.map(x => [ago(x.time), what(x), link("tx", x.txid, shortId(x.txid)), change(x.change)])];
-    return [el("h1", {}, name), facts([[t("Zit er nu in", "In it now"), coins(a.balance)], [t("Ooit binnengekomen", "Ever came in"), coins(a.named.in)], [t("Ooit uitgegeven", "Ever spent"), coins(a.named.out)]]),
+    return [el("h1", {}, name), lists(id), facts([[t("Zit er nu in", "In it now"), coins(a.balance)], [t("Ooit binnengekomen", "Ever came in"), coins(a.named.in)], [t("Ooit uitgegeven", "Ever spent"), coins(a.named.out)]]),
       info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Wie kan eraan?", "Who can spend it?"), t("De maker van de ruilsite, met een sleutel.", "The maker of the swap site, with a key.")]]),
       el("p", {}, t("Dit is een echte wallet. Hier komt de kost aan die de ruilsite vraagt. Alles wat erin en eruit gaat, komt rechtstreeks uit de keten.", "This is a real wallet. The fee that the swap site asks arrives here. Everything that comes in and goes out is read from the chain.")),
       el("p", {}, t("De uitleg bij een uitgave schrijft de maker zelf. De keten bewijst het bedrag en het adres, niet waarvoor het was.", "The maker writes what a payment was for. The chain proves the amount and the address, not the purpose.")),
@@ -98,7 +100,7 @@
   /** The fee pot has no address, so it has a page of its own. */
   async function pot() {
     const p = await api("pot"), named = known[0];
-    return [el("h1", {}, t("Fee pot, de spaarpot van de keten", "Fee pot, the savings of the chain")),
+    return [el("h1", {}, t("Fee pot, de spaarpot van de keten", "Fee pot, the savings of the chain")), lists("pot"),
       facts([[t("Zit er nu in", "In it now"), coins(p.pot)], [t("Het is nu jaar", "It is now year"), number(p.year)], [t("Gaat open na jaar", "Opens after year"), "54"]]),
       el("h2", {}, t("Waarom is dit geen wallet?", "Why is this not a wallet?")),
       el("p", {}, t("Een wallet is een sleutel. Wie de sleutel heeft, kan de munten uitgeven. De fee pot heeft geen sleutel en geen adres. Hij is een getal dat elke node zelf uitrekent, bij elk blok.", "A wallet is a key. Whoever has the key can spend the coins. The fee pot has no key and no address. It is a number that every node calculates itself, for every block.")),
@@ -118,11 +120,12 @@
   async function address(id, page) {
     const a = await api(`address/${id}?page=${page}`);
     if (a.named) return treasury(a, id, page);
-    const known = await names([...a.tokens, ...a.pending.flatMap(p => p.tokens), ...a.transactions.flatMap(p => p.tokens)].map(i => i.token));
+    const known = await names([...a.tokens, ...a.locks, ...a.pending.flatMap(p => p.tokens), ...a.transactions.flatMap(p => p.tokens)].map(i => i.token));
     const changes = p => el("div", {}, ...p.tokens.map(i => tokenAmount(i, known, true)), p.change || !p.tokens.length ? change(p.change) : null);
     const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), changes(p)])),
       ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), changes(x)])];
-    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)]]),
+    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
+      ...a.locks.length ? [[t("Vastgezet", "Locked"), el("div", {}, ...a.locks.map(l => el("div", {}, tokenAmount(l, known), t("tot ", "until ") + when(l.until) + " ", link("address", l.address, shortId(l.address)))))]] : []]),
       el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
       rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
       a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
@@ -132,7 +135,7 @@
     const list = await api(`tokens?page=${page}&q=${encodeURIComponent(text)}`);
     if (other && !list.tokens.length) { location.replace(other[0]); return null; }
     const next = list.tokens.length === 25 ? `#/tokens/${page + 1}` + (text && "/" + text) : null;
-    return [el("h1", {}, text ? t(`Tokens met symbool ${text}`, `Tokens with symbol ${text}`) : "Tokens"), other ? el("p", {}, t("Zocht je geen token, maar ", "Were you not looking for a token, but for "), el("a", { href: other[0] }, other[1]), "?") : null, sameName(),
+    return [el("h1", {}, text ? t(`Tokens met symbool ${text}`, `Tokens with symbol ${text}`) : "Tokens"), lists("tokens"), other ? el("p", {}, t("Zocht je geen token, maar ", "Were you not looking for a token, but for "), el("a", { href: other[0] }, other[1]), "?") : null, sameName(),
       list.tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Houders", "Holders"), "num"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], list.tokens.map(x => [tokenCell(x), x.pool ? priceText(x.pool, x) : t("geen pool", "no pool"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"])) : el("p", {}, t("Geen token gevonden.", "No token found.")),
       el("p", {}, t("De volgorde is alleen hoeveel VGLM er in de pool zit. Dat zegt niet of een token te vertrouwen is.", "The order is only how much VGLM is in the pool. That does not say whether a token can be trusted.")), next ? more(t("Volgende", "Next"), next) : null];
   }
@@ -149,20 +152,20 @@
         pages(page, list.count, p => `${base}/transactions/${p}`), el("p", {}, t("Het aantal telt wisselgeld mee dat naar de betaler terugging.", "The amount includes change that went back to the payer."))];
     } else if (tab === "pool") {
       part = !x.pool ? [el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price."))] : [
-        priceBox(), el("h2", { className: "gap" }, t("Wie vulde de pool?", "Who filled the pool?")), table([[t("Eigenaar", "Owner")], [t("Deel van de pool", "Part of the pool"), "num"]], x.share_holders.map(h => [link("address", h.address, shortId(h.address)), percent(h.units, x.pool.shares)])),
-        el("p", {}, t("Wie een groot deel heeft, kan dat elk moment opnemen. Dan verschuift de prijs sneller bij elke ruil.", "Whoever has a large part can take it out at any moment. Then the price moves faster with every swap."))];
+        priceBox(), el("h2", { className: "gap" }, t("Wie vulde de pool?", "Who filled the pool?")), table([[t("Eigenaar", "Owner")], [t("Deel van de pool", "Part of the pool"), "num"]], x.share_holders.map(h => [el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until)), percent(h.units, x.pool.shares)])),
+        el("p", {}, t("Wie een groot deel heeft dat niet vaststaat, kan dat elk moment opnemen. Dan verschuift de prijs sneller bij elke ruil.", "Whoever has a large part that is not locked can take it out at any moment. Then the price moves faster with every swap."))];
     } else {
       const list = await api(`token/${id}/holders?page=${page}`), row = (rank, who, units) => {
         const bar = el("i"); bar.style.width = Number(BigInt(units) * 1000n / BigInt(x.supply)) / 10 + "%";
         return [rank, who, amount(units), el("span", { className: "part" }, percent(units, x.supply), el("span", { className: "track" }, bar))];
       };
-      part = [table([["#"], [t("Adres", "Address")], [t("Aantal", "Amount"), "num"], [t("Deel van alles", "Part of all"), "num"]], [...x.pool && !page ? [row("", el("a", { href: base + "/pool" }, t("De pool", "The pool")), x.pool.units)] : [], ...list.holders.map((h, i) => row(number(page * 25 + i + 1), link("address", h.address, shortId(h.address)), h.units))]),
+      part = [table([["#"], [t("Adres", "Address")], [t("Aantal", "Amount"), "num"], [t("Deel van alles", "Part of all"), "num"]], [...x.pool && !page ? [row("", el("a", { href: base + "/pool" }, t("De pool", "The pool")), x.pool.units)] : [], ...list.holders.map((h, i) => row(number(page * 25 + i + 1), el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until)), h.units))]),
         pages(page, list.count, p => `${base}/holders/${p}`), el("p", {}, t("Een houder is een adres. Eén persoon kan veel adressen hebben, dus het echte deel kan groter zijn en er kunnen minder mensen zijn. Wie veel heeft, kan alles in één keer verkopen.", "A holder is an address. One person can have many addresses, so the real part can be larger and there can be fewer people. Whoever has much can sell it all at once."))];
     }
     const parts = [el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, flake(id), el("span", {}, x.symbol + " ", el("small", {}, x.name))),
       facts([[t("Houders", "Holders"), number(x.holder_count)], [t("Transacties", "Transactions"), number(x.move_count)], x.pool ? priceFact(x) : ["Pool", t("geen", "none")], [t("In de pool", "In the pool"), x.pool ? coins(x.pool.coins, true) : "–"]]),
       info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Alle stuks", "All units"), `${amount(x.supply)} ${x.symbol}. ` + t("Bijmaken kan nooit.", "More can never be made.")], [t("Cijfers na de komma", "Decimals"), number(x.decimals)], [t("Gestart", "Launched"), el("span", {}, link("tx", x.txid, shortId(x.txid)), t(" in blok ", " in block "), link("block", x.height, number(x.height)))]]),
-      sameName(), tabs(tab, [["holders", t("Houders", "Holders"), base + "/holders"], ["transactions", t("Transacties", "Transactions"), base + "/transactions"], ["pool", "Pool", base + "/pool"]]), ...part];
+      riskBox(x), sameName(), tabs(tab, [["holders", t("Houders", "Holders"), base + "/holders"], ["transactions", t("Transacties", "Transactions"), base + "/transactions"], ["pool", "Pool", base + "/pool"]]), ...part];
     return { parts, after: () => { if (tab === "pool" && x.pool) showPrice(x); } };
   }
   let turn = 0;
@@ -176,7 +179,7 @@
         const made = await token(encodeURIComponent(id), ["transactions", "pool"].includes(page) ? page : "holders", Number(rest) || 0);
         if (!made) return;
         ({ parts, after } = made);
-      } else parts = kind === "pot" ? await pot() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : 0);
+      } else parts = kind === "pot" ? await pot() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : kind === "blocks" ? 999999999 : 0);
     } catch (e) {
       parts = [el("h1", {}, t("Niet gevonden", "Not found")), el("p", {}, e.message === "not found" || e.message === "bad request" ? t("Dit blok, deze betaling, dit adres of dit token bestaat niet op deze keten.", "This block, payment, address or token does not exist on this chain.") : t("De node antwoordt nu niet. Probeer het zo opnieuw.", "The node does not answer right now. Try again soon.")), more(t("Naar de laatste blokken", "To the latest blocks"), "#/")];
     }

@@ -56,17 +56,35 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal([b["height"] for b in stats["hashrate"]], list(range(2, tip + 1)))
         for b in stats["hashrate"][29:]:
             assert_approx(b["rate"], float(node.getnetworkhashps(30, b["height"])), 0.001)
+        # The same over time: every block and every payment is in one point, and the work is that of all blocks together.
+        blocks = [node.getblock(node.getblockhash(h), 2) for h in range(1, tip + 1)]
+        paid = {b["height"]: sum(tx["version"] != 56 for tx in b["tx"][1:]) for b in blocks}
+        assert_equal(stats["transactions"], [{"height": h, "count": paid[h]} for h in range(tip - 59, tip + 1)])
+        for name in ("day", "week", "month", "all"):
+            answer = self.ask(f"/api/network?range={name}")
+            points, step = answer["points"], answer["step"]
+            assert all(b["time"] - a["time"] == step for a, b in zip(points, points[1:]))
+            inside = [b for b in blocks if b["time"] >= points[0]["time"]]
+            if name == "all":
+                assert_equal(len(inside), tip)
+            assert_equal((sum(p["blocks"] for p in points), sum(p["payments"] for p in points)), (len(inside), sum(paid[b["height"]] for b in inside)))
+            for p in points[:-1]:
+                assert_equal(p["blocks"], sum(p["time"] <= b["time"] < p["time"] + step for b in inside))
+            if inside:
+                work = int(inside[-1]["chainwork"], 16) - int(node.getblock(node.getblockhash(inside[0]["height"] - 1))["chainwork"], 16)
+                assert_approx(sum(p["rate"] * p["seconds"] for p in points), work, work * 1e-6)
+        self.ask("/api/network?range=year", code=400)
 
     def run_test(self):
         node = self.nodes[0]
         self.port, self.swap_port = p2p_port(5), p2p_port(6)
         self.database = os.path.join(self.options.tmpdir, "explorer.sqlite")
         server = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py")
-        self.notes = node.datadir_path / "notes.json"
+        self.notes, self.miners = node.datadir_path / "notes.json", node.datadir_path / "miners.txt"
         node.createwallet("w")
         self.site = node.get_wallet_rpc("w").getnewaddress() # of the swap site
         self.check_swap_settings(server)
-        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
         try:
             self.run_explorer(node)
@@ -346,6 +364,28 @@ class ExplorerTest(BitcoinTestFramework):
 
         self.check_treasury(node, w)
 
+        self.log.info("What miners earned, also if a reward was spent or a block was replaced")
+        tip, rewards = node.getblockcount(), {}
+        for height in range(1, tip + 1):
+            for out in node.getblock(node.getblockhash(height), 2)["tx"][0]["vout"]:
+                if address := out["scriptPubKey"].get("address"):
+                    rewards.setdefault(address, []).append((height, int(out["value"] * COIN)))
+        def check_miner(answer, addresses):
+            mine = sorted({pair for a in addresses for pair in rewards[a]}, reverse=True)
+            assert_equal((answer["one"]["blocks"], answer["one"]["mined"]), (len(mine), sum(value for _, value in mine)))
+            assert_equal([(b["height"], b["value"]) for b in answer["one"]["latest"]], mine[:5])
+        some = sorted(rewards)
+        assert len(some) > 1
+        for address in some:
+            check_miner(self.ask(f"/api/miners?address={address}"), [address])
+        assert_equal(self.ask("/api/miners")["one"], None)
+        self.miners.write_text("\n".join([*some[:2], "<script>", ""]), encoding="utf-8")
+        answer = self.ask("/api/miners")
+        check_miner(answer, some[:2])
+        assert not any(m["address"] in some[:2] for m in answer["miners"])
+        assert_equal(self.ask("/api/miners?address=" + w.getnewaddress())["one"]["blocks"], 0)
+        self.ask("/api/miners?address=%27x", code=400)
+
         self.log.info("Bad requests")
         for path in ("/api/token/" + "0" * 64, "/api/token/ICE", "/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):
             self.ask(path, code=404)
@@ -358,7 +398,11 @@ class ExplorerTest(BitcoinTestFramework):
                 self.ask("/api/tx", body=body, code=400)
             except (BrokenPipeError, ConnectionResetError):
                 assert len(body) > 1_000_000 # refused before it was sent
-        assert b"<html" in self.ask("/")
+        for path in ("/", "/explorer", "/network", "/coins", "/trade", "/how", "/join"):
+            page = self.ask(path)
+            assert_equal([page.count(part) for part in (b"<html", b"<nav>", b"<footer>", b"</html>", b"<!-- ")], [1, 1, 1, 1, 0])
+        for path in ("/header.html", "/footer.html", "/network.html"):
+            self.ask(path, code=404)
 
 
 if __name__ == '__main__':

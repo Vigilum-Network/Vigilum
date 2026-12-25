@@ -174,6 +174,78 @@ test("a limit that is not reached: everything comes back", async () => {
   const share = await core.shareId(id);
   await carryOut({ kind: "remove", token: id, amount: await has(wallet, share), second: 100n * core.COIN, minimum: 1n }, { coins: 0n });
 });
+const sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Math.floor(Date.now() / 1000), ask = async path => (await fetch(server + "/api/" + path)).json();
+test("a lock on shares: everybody sees it, nobody can open it early, and afterwards everything comes back", async () => {
+  const share = await core.shareId(id), before = await wallet.refresh(), all = before.tokens.get(share), part = all / 2n, until = now() + 45;
+  for (const bad of [now() - 5, 0x80000000, 1.5]) await assert.rejects(wallet.prepareLock(share, part, bad), /bad-lock/);
+  await assert.rejects(wallet.prepareLock(share, all + 1n, until), /not-enough-tokens/);
+  await wallet.pay(await wallet.prepareLock(share, part, until), PASSWORD);
+  assert.deepEqual((await wallet.token(id)).locks, []); // it counts from the block
+  await mine();
+  let facts = await wallet.token(id), data = await wallet.refresh();
+  assert.deepEqual(facts.locks, [{ until, units: part }]);
+  assert.equal(facts.pool.shares > part, true);
+  const [lock] = data.locks;
+  assert.deepEqual([data.tokens.get(share), data.locks.length, lock.token, lock.units, lock.until], [all - part, 1, share, part, until]);
+  const page = await ask("address/" + lock.address);
+  assert.deepEqual([page.until, page.tokens], [until, [{ token: share, units: String(part) }]]);
+  // The node refuses it before the moment, also if the wallet says something else about the moment.
+  await assert.rejects(wallet.prepareUnlock(lock).then(plan => wallet.pay(plan, PASSWORD)), /not-yet/);
+  await assert.rejects(wallet.prepareUnlock({ ...lock, until: until - 20 }).then(plan => wallet.pay(plan, PASSWORD)), /another key/);
+  const remove = { kind: "remove", token: id, amount: all, second: 1n, minimum: 1n };
+  await assert.rejects(wallet.prepareOrder(remove), /not-enough-tokens/);
+  // Swaps go on.
+  await carryOut({ kind: "buy", token: id, amount: core.COIN / 10n, second: 0n, minimum: 1n }, { coins: -core.COIN / 10n, units: core.quoteSwap(facts.pool, true, core.COIN / 10n) });
+  // The 24 words are enough to find it, and a block that is replaced takes it away and brings it back.
+  const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);
+  assert.deepEqual((await again.refresh()).locks, (await wallet.refresh()).locks);
+  const tip = cli("getblockcount"), hash = cli("getblockhash", tip - 1);
+  cli("invalidateblock", hash);
+  for (let i = 0; i < 100 && (await ask("status")).height >= tip - 1; ++i) await sleep(50);
+  assert.deepEqual((await ask("token/" + id)).locks, []);
+  cli("reconsiderblock", hash);
+  for (let i = 0; i < 100 && (await ask("status")).height < tip; ++i) await sleep(50);
+  assert.deepEqual((await wallet.token(id)).locks, [{ until, units: part }]);
+  while (now() <= until) await sleep(500);
+  assert.deepEqual((await ask("token/" + id)).locks, []);
+  await mine(12); // the chain looks at the middle of the last 11 blocks
+  const plan = await again.prepareUnlock((await again.refresh()).locks[0]);
+  await again.pay(plan, PASSWORD);
+  assert.equal((await wallet.refresh()).locks.length, 0); // already on its way
+  await mine();
+  data = await wallet.refresh();
+  assert.deepEqual([data.tokens.get(share), data.locks], [all, []]);
+});
+test("a lock that is not real is not shown", async () => {
+  const share = await core.shareId(id), until = now() + 90 * 86400, half = (await has(wallet, share)) / 2n, address = await wallet.newAddress(), little = Buffer.alloc(4);
+  little.writeUInt32LE(until);
+  // The record says it is locked, but the shares go to an ordinary address.
+  const plan = await wallet.prepareLock(share, half, until), locked = plan.outputs[0];
+  plan.outputs[0] = { value: locked.value, token: locked.token, address };
+  const txid = await wallet.pay(plan, PASSWORD);
+  await mine();
+  assert.equal((await ask("tx/" + txid)).outputs.find(o => o.lock)?.lock, until);
+  assert.deepEqual([(await wallet.token(id)).locks, (await wallet.refresh()).locks, (await ask("address/" + address)).until], [[], [], null]);
+  // A record with another moment than the one in the lock.
+  const other = await wallet.prepareLock(share, 1000n, now() + 5);
+  other.outputs[1].record = until;
+  await wallet.pay(other, PASSWORD);
+  await mine();
+  assert.deepEqual((await wallet.token(id)).locks, []);
+  // A record that is too short, or a height, by somebody else.
+  for (const data of ["VGLML1", "VGLML1" + "\u0001\u0000\u0000\u0000", "VGLML1xxxxx"]) {
+    const raw = cli("createrawtransaction", "[]", JSON.stringify([{ data: Buffer.from(data, "latin1").toString("hex") }, { [cli("getnewaddress")]: 1 }]));
+    cli("sendrawtransaction", cli("signrawtransactionwithwallet", cli("fundrawtransaction", raw).hex).hex);
+  }
+  await mine();
+  assert.ok((await ask("status")).height === cli("getblockcount"));
+  // A real one, of most of the pool.
+  await wallet.pay(await wallet.prepareLock(share, await has(wallet, share), until), PASSWORD);
+  await mine();
+  const facts = await wallet.token(id), [item] = (await ask("tokens?q=" + id)).tokens;
+  assert.deepEqual([facts.locks.length, facts.locks[0].until, item.locks[0].units], [1, until, String(facts.locks[0].units)]);
+  assert.equal((await ask("token/" + id)).share_holders[0].until, until);
+});
 test("a server that lies about tokens or coins cannot make you lose them", async () => {
   const real = globalThis.fetch;
   const lie = async (change, attempt) => {
@@ -212,6 +284,8 @@ test("24 words bring back the tokens too", async () => {
   const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);
   const [a, b] = [await wallet.refresh(), await again.refresh()];
   assert.equal(a.balance, b.balance);
-  assert.equal(a.tokens.size, 3); // the token, the share of its pool, and the token launched at a site
+  assert.equal(a.tokens.size, 2); // the token and the token launched at a site; the shares are locked
+  assert.equal(b.locks.length, 1);
+  assert.deepEqual(a.locks, b.locks);
   assert.deepEqual(new Map([...a.tokens].sort()), new Map([...b.tokens].sort()));
 });

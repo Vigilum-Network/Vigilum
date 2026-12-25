@@ -73,6 +73,34 @@ const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && price(pool,
 const priceText = (pool, token) => { const per = scale(pool, token.decimals); return `${digits(price(pool, token.decimals, per))} VGLM` + (per > 1 ? ` per ${number(per)} ${token.symbol}` : ""); };
 const priceFact = x => { const per = scale(x.pool, x.decimals); return [t("Prijs", "Price") + (per > 1 ? ` per ${number(per)} ${x.symbol}` : ""), `${digits(price(x.pool, x.decimals, per))} VGLM`]; };
 const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
+// Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
+const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });
+function lockState({ locks, pool }) {
+  const now = Date.now() / 1000, list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until), part = units => Number(units * 10000n / BigInt(pool.shares)) / 100;
+  let units = 0n, until = null;
+  for (const lock of list) {
+    units += BigInt(lock.units);
+    if (until === null && part(units) >= 80) until = lock.until;
+  }
+  return { part: part(units), until, good: until !== null && until >= now + 30 * 86400 };
+}
+const lockTag = x => {
+  if (!x.pool) return "";
+  const { part, until, good } = lockState(x);
+  return el("span", { className: "tag " + (good ? "locked" : "missing") }, until ? t("Pool vast tot ", "Pool locked until ") + day(until) : part ? t(`Maar ${number(part, 0)}% van de pool vast`, `Only ${number(part, 0)}% of pool locked`) : t("Pool niet vast", "Pool not locked"));
+};
+const untilTag = until => until ? el("span", { className: "tag locked" }, t("vast tot ", "locked until ") + day(until)) : "";
+/** What a buyer must know. Nobody can take this away, except by locking the pool. */
+function riskBox(x) {
+  if (!x.pool) return null;
+  const { part, until, good } = lockState(x), free = x.holders.find(h => !(h.until >= Date.now() / 1000 + 30 * 86400)), large = free ? 100 * Number(free.units) / Number(x.supply) : 0;
+  const lock = until ? t(`80% of meer van de pool staat vast tot ${day(until)}.`, `80% or more of the pool is locked until ${day(until)}.`) + (good ? "" : t(" Dat is minder dan 30 dagen.", " That is less than 30 days."))
+    : part ? t(`Maar ${number(part, 0)}% van de pool staat vast: de rest kan er elk moment uit.`, `Only ${number(part, 0)}% of the pool is locked: the rest can be taken out at any moment.`) : t("Pool staat niet vast: de maker kan die leeghalen.", "Pool is not locked: the maker can empty it.");
+  const list = [...good ? [] : [lock], ...large > 20 ? [t(`Eén adres heeft ${number(large, 1)}% van alle ${x.symbol} en kan dat in één keer verkopen.`, `One address has ${number(large, 1)}% of all ${x.symbol} and can sell it at once.`)] : [],
+    ...Date.now() / 1000 - x.time < 7 * 86400 ? [t("Dit token bestaat nog geen 7 dagen.", "This token is less than 7 days old.")] : []];
+  return el("section", { className: "risks" }, good ? el("p", { className: "safe" }, lock) : null, list.length ? el("div", { className: "alert" }, el("h2", {}, t("Let op bij dit token", "Mind this with this token")), el("ul", {}, ...list.map(text => el("li", {}, text)))) : null,
+    el("p", { className: "mute" }, t("Dit zijn feiten uit de keten, geen oordeel. Ook een token met een vaste pool kan alles van zijn waarde verliezen.", "These are facts from the chain, not a judgement. A token with a locked pool can lose all of its value too.")));
+}
 const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. The snowflake is drawn from the id, but two flakes can look alike."));
 const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }), el("div", { className: "plot" }), el("p", { className: "note" }),
   el("p", { className: "what" }, t("Een prijs van vroeger zegt niets over later.", "A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
@@ -85,7 +113,10 @@ const showPrice = x => {
   }, x);
 };
 const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+/** Show in the menu which page this is. */
+const here = () => { for (const a of document.querySelectorAll("header nav a")) if (a.pathname === location.pathname && a.origin === location.origin && !a.hash && a.getAttribute("href") !== "/") a.setAttribute("aria-current", "page"); };
 document.addEventListener("DOMContentLoaded", () => {
+  here();
   const button = document.getElementById("language");
   const label = () => { button.textContent = t("English", "Nederlands"); };
   label();

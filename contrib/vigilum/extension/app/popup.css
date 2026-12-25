@@ -14,7 +14,7 @@ input,textarea,select{display:block;width:100%;margin-top:4px;padding:10px;borde
 input[type=checkbox]{width:20px;height:20px;margin:2px 0 0;flex:none}
 button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #4fd2ff;background:none;color:inherit;cursor:pointer}
 button:hover{background:#4fd2ff22}button.main{background:#4fd2ff;color:#02101f}button.main:hover{background:#8be3ff}
-button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c6590}button:disabled{opacity:.55;cursor:default}
+button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c6590}[hidden]{display:none!important}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
 .id{font-family:Consolas,ui-monospace,monospace;overflow-wrap:anywhere}
@@ -22,5 +22,7 @@ button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c659
 .words{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px;padding-left:0;list-style-position:inside;font-size:15px}
 .error{color:#ffb4a8;font-weight:600}.good{color:#6ff0cf}.strong{font-weight:700}.right{text-align:right}
 button.token{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border-color:#1c3a5c;margin:0 0 8px;overflow-wrap:anywhere}button.token small{display:block;color:#a9c4dc;font-weight:400}button.token span{min-width:0}
+.owned{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:32px;margin:-8px 0 14px;color:#a9c4dc}
+.risk{border:1px solid #ffb4a8;color:#ffd6cf}.risk ul{margin:6px 0 0;padding-left:20px}.safe{border:1px solid #6ff0cf}
 ul.list{list-style:none;padding:0;margin:0}ul.list li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #1c3a5c}
 a{color:#4fd2ff}dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px}dt{color:#a9c4dc}dd{margin:0}

@@ -55,6 +55,8 @@ const ERRORS = {
   "bad-website": ["Vul het adres van een website in, bijvoorbeeld https://dex.vigilum.network.", "Enter the address of a website, for example https://dex.vigilum.network."],
   "not-allowed": ["Je browser heeft geen toestemming gekregen.", "Your browser did not get permission."],
   "no-pool": ["Dit token heeft nog geen pool.", "This token has no pool yet."],
+  "bad-lock": ["Kies een datum in de toekomst, uiterlijk begin 2038.", "Choose a date in the future, before 2038."],
+  "not-yet": ["Het slot is nog niet open. De keten loopt enkele minuten achter op de klok. Probeer het zo opnieuw.", "The lock is not open yet. The chain is a few minutes behind the clock. Try again soon."],
   "too-many-coins": ["Dit bedrag bestaat uit te veel kleine ontvangsten. Verstuur het in delen.", "This amount consists of too many small receipts. Send it in parts."],
   "wrong-password": ["Dit wachtwoord klopt niet.", "This password is not right."],
   "short-password": [`Kies een wachtwoord van minstens ${core.PASSWORD_LENGTH} tekens.`, `Choose a password of at least ${core.PASSWORD_LENGTH} characters.`],

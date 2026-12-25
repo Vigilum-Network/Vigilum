@@ -89,10 +89,20 @@ export async function deriveSeed(master, change, index) {
   const key = await crypto.subtle.importKey("raw", master, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: encoder.encode("Vigilum wallet v1"), info: encoder.encode(`mldsa44/${change ? 1 : 0}/${index}`) }, key, 256));
 }
+export const LOCK_FROM = 500000000, LOCK_TO = 0x7fffffff; // a lower number would be the height of a block
+const LOCK_BYTES = 7;
+/** What goes before the script of an address to lock it: <until> OP_CHECKLOCKTIMEVERIFY OP_DROP. until: seconds since 1970. */
+function lockUntil(until) {
+  if (!Number.isInteger(until) || until < LOCK_FROM || until > LOCK_TO) throw new Error("bad-lock");
+  return concat([4], little(until, 4), [0xb1, 0x75]);
+}
 const lockScript = key => concat([0x4d], little(key.length, 2), key, [0xac]); // <public key> OP_CHECKSIG
 export async function deriveAddress(master, change, index, network = NETWORK) {
   return encodeAddress(await sha256(lockScript(publicKey(await deriveSeed(master, change, index)))), network);
 }
+
+/** The address for the same key as an ordinary one, that nobody can spend from before a moment. */
+export const lockedAddress = async (seed, until, network = NETWORK) => encodeAddress(await sha256(lockUntil(until), lockScript(publicKey(seed))), network);
 
 // --- Addresses (BIP173, witness version 0 with a hash of 32 bytes) ---
 const LETTERS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -156,9 +166,11 @@ const MIN_SITE_FEE = 40000n;
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
-/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum, site}} or {launch}.
+/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum, site}}, {launch} or {record}.
+ *  record: the moment of a lock in the same transaction. With it everybody can calculate that the lock is real.
  *  site: {address, rate} of the site that asks a fee for a swap, or nothing. */
-function scriptOf({ address, token, order, launch }) {
+function scriptOf({ address, token, order, launch, record }) {
+  if (record) return concat([0x6a], prefixed(concat(encoder.encode("VGLML1"), little(record, 4))));
   if (launch) {
     if (!validLaunch(launch)) throw new Error("bad launch");
     const symbol = encoder.encode(launch.symbol);
@@ -177,15 +189,16 @@ function scriptOf({ address, token, order, launch }) {
   }
   return owner;
 }
-const outputSize = ({ token, order, launch }) => 9 + (launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : 34);
+const outputSize = ({ token, order, launch, record }) => 9 + (record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : 34);
 
 const SEQUENCE = 0xfffffffd;
 export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
 export const minimumFee = (inputs, outputs) => BigInt(txSize(inputs, outputs)) * FEE_RATE + outputs.reduce((sum, o) => sum + (o.launch ? LAUNCH_FEE : o.order ? ORDER_FEE : 0n), 0n);
 
-/** inputs: [{txid, n, value, address, token, seed}], outputs: as for scriptOf(), with a value. Values and units are BigInt. */
+const extraBytes = inputs => LOCK_BYTES * inputs.filter(i => i.lock).length;
+/** inputs: [{txid, n, value, address, token, seed, lock}], lock: until when the address is locked, or nothing. outputs: as for scriptOf(), with a value. Values and units are BigInt. */
 export async function makeTransaction(inputs, outputs) {
-  const version = little(2, 4), lockTime = little(0, 4);
+  const version = little(2, 4), lockTime = little(Math.max(0, ...inputs.map(i => i.lock || 0)), 4);
   const outpoints = inputs.map(i => concat(txidBytes(i.txid), little(i.n, 4)));
   const sequence = little(SEQUENCE, 4);
   const outs = outputs.map(o => concat(little(o.value, 8), prefixed(scriptOf(o))));
@@ -194,7 +207,7 @@ export async function makeTransaction(inputs, outputs) {
     await sha256(...inputs.map(i => prefixed(scriptOf({ address: i.address, token: i.token })))), await sha256(...inputs.map(() => sequence)), await sha256(...outs));
   const witnesses = [];
   for (const [position, input] of inputs.entries()) {
-    const script = lockScript(publicKey(input.seed));
+    const script = concat(input.lock ? lockUntil(input.lock) : [], lockScript(publicKey(input.seed)));
     if (encodeAddress(await sha256(script)) !== input.address) throw new Error("this coin belongs to another key");
     const leaf = await tagged("TapLeaf", [0xc0], prefixed(script));
     const hash = await tagged("TapSighash", [0, 0], version, lockTime, shared, [2], little(position, 4), leaf, [1], little(0xffffffff, 4));
@@ -202,7 +215,7 @@ export async function makeTransaction(inputs, outputs) {
   }
   const body = concat(compact(inputs.length), ...outpoints.map(o => concat(o, [0], sequence)), compact(outs.length), ...outs);
   const raw = concat(version, [0, 1], body, ...witnesses, lockTime);
-  if (raw.length !== txSize(inputs.length, outputs)) throw new Error("unexpected size");
+  if (raw.length !== txSize(inputs.length, outputs) + extraBytes(inputs)) throw new Error("unexpected size");
   const txid = toHex((await sha256(await sha256(version, body, lockTime))).reverse());
   return { hex: toHex(raw), txid };
 }
@@ -212,15 +225,16 @@ const sum = (list, key) => list.reduce((total, item) => total + item[key], 0n);
 /** Add coins to inputs until they pay for outputs and the fee. Throws an Error with a code as message, like the functions below. */
 export function fund(coins, inputs, outputs) {
   const chosen = [...inputs], sorted = largestFirst(coins, "value"), out = sum(outputs, "value");
+  const extra = BigInt(extraBytes(inputs)) * FEE_RATE;
   let total = sum(chosen, "value");
-  while (!chosen.length || total < out + minimumFee(chosen.length, outputs)) {
+  while (!chosen.length || total < out + extra + minimumFee(chosen.length, outputs)) {
     const coin = sorted.shift();
     if (!coin) throw new Error("not-enough");
     chosen.push(coin);
     total += coin.value;
   }
   if (chosen.length > MAX_INPUTS) throw new Error("too-many-coins");
-  const fee = minimumFee(chosen.length, [...outputs, {}]), change = total - out - fee;
+  const fee = extra + minimumFee(chosen.length, [...outputs, {}]), change = total - out - fee;
   return change >= DUST ? { chosen, fee, change } : { chosen, fee: total - out, change: 0n };
 }
 /** Choose coins. all: send everything, minus the fee. */
@@ -300,6 +314,18 @@ export const unitsAt = (price, coins, decimals) => coins * price * 10n ** BigInt
 export const coinsAt = (price, units, decimals) => units * COIN * COIN / (price * 10n ** BigInt(decimals));
 export const quoteRemove = (pool, shares) => ({ coins: shares * pool.coins / pool.shares, units: shares * pool.units / pool.shares });
 /** slippage: how much less than expected is still good, in hundredths of a percent. */
+export const MOSTLY = 80, SOON = 30 * 86400;
+/** How much of a pool is locked. locks: [{until, units}], shares: all of them. part: percent that is locked now. until: until then at least 80% stays locked, or null.
+ *  good: 80% or more, for 30 days or more. */
+export function lockState(locks, shares, now = Date.now() / 1000) {
+  const list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until), percent = units => Number(units * 10000n / shares) / 100;
+  let units = 0n, until = null;
+  for (const lock of list) {
+    units += lock.units;
+    if (until === null && percent(units) >= MOSTLY) until = lock.until;
+  }
+  return { part: percent(units), until, good: until !== null && until >= now + SOON };
+}
 export const lowest = (expected, slippage) => expected - expected * BigInt(slippage) / 10000n;
 
 // --- The encrypted seed ---

@@ -13,6 +13,7 @@ import base64
 import hashlib
 import http.client
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -24,7 +25,8 @@ from urllib.parse import parse_qs, urlsplit
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json"}
-PAGES = {"/": "index.html", "/explorer": "explorer.html"}
+PAGES = {"/": "index.html", "/explorer": "explorer.html", **{f"/{name}": f"{name}.html" for name in ("network", "coins", "trade", "how", "join")}}
+PARTS = {b"<!-- header -->": "header.html", b"<!-- footer -->": "footer.html"} # the same on all pages
 SWAP_PAGES = {"/": "swap.html"} # of a swap site, that can run beside this one or alone
 HASH = re.compile(r"[0-9a-f]{64}")
 SETTLEMENT = 56 # version of the transaction that carries out the orders for pools
@@ -46,18 +48,32 @@ CREATE INDEX IF NOT EXISTS coins_token ON coins (token, kind, height) WHERE toke
 CREATE INDEX IF NOT EXISTS coins_pool ON coins (value) WHERE kind = 3 AND spent_txid IS NULL;
 CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, symbol TEXT, name TEXT, decimals INTEGER, supply INTEGER, shares_of TEXT, txid TEXT NOT NULL, height INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS tokens_height ON tokens (height);
+CREATE TABLE IF NOT EXISTS locks (address TEXT NOT NULL, txid TEXT NOT NULL, until INTEGER NOT NULL, owner TEXT NOT NULL, height INTEGER NOT NULL, PRIMARY KEY (address, txid));
+CREATE INDEX IF NOT EXISTS locks_owner ON locks (owner);
+CREATE INDEX IF NOT EXISTS locks_height ON locks (height);
 CREATE INDEX IF NOT EXISTS coins_address ON coins (address, height);
+CREATE INDEX IF NOT EXISTS coins_mined ON coins (height, address) WHERE coinbase = 1;
+CREATE INDEX IF NOT EXISTS coins_miner ON coins (address, height) WHERE coinbase = 1;
 CREATE INDEX IF NOT EXISTS coins_height ON coins (height);
 CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
-CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, measured INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL, payments INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS blocks_time ON blocks (time);
 """
-VERSION = 3 # an index of another version is made again
+VERSION = 4 # an index of another version is made again
 TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
+MATURITY = 720 # a reward can be spent in this block after its own
+MINERS = 10
 CHART_POINTS = 240
 RATE_BLOCKS = 30
+RANGES = {"day": (1800, 48), "week": (10800, 56), "month": (43200, 60)} # seconds in a point of a chart, and how many points
 HOLDERS = 5
 LATEST = 10
+MAX_LOCKS = 50
+LOCK_RECORD = "6a0a" + b"VGLML1".hex() # OP_RETURN, the name, and 4 bytes with the moment
+LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
+LOCK_TO = 0x7fffffff
 LATEST_BLOCKS = 5000 # how far back to look for payments, if there are few
 # What is in an output. In the index, "address" is the owner of the first three, and the script of the others.
 PLAIN, TOKEN, ORDER, POOL, OTHER = range(5)
@@ -90,6 +106,32 @@ def describe(out):
 def pool_state(coins, units, script):
     """Amounts of tokens are text, because they can be too large for JavaScript."""
     return {"coins": coins, "units": str(units), "shares": str(int.from_bytes(bytes.fromhex(script)[41:49], "little"))}
+
+
+def lock_record(out):
+    """The moment that a transaction says it locks something until. Not checked yet."""
+    script = out["scriptPubKey"]["hex"]
+    if script.startswith(LOCK_RECORD) and len(script) == len(LOCK_RECORD) + 8:
+        until = int.from_bytes(bytes.fromhex(script[-8:]), "little")
+        return until if LOCK_FROM <= until <= LOCK_TO else None
+    return None
+
+
+def find_locks(tx):
+    """The addresses in a transaction that are really locked: (address, until, input with the same key).
+
+    Anybody can write that something is locked, so calculate it. An address is a hash of a script. An input shows the script of
+    the payer, <key> OP_CHECKSIG. With <until> OP_CHECKLOCKTIMEVERIFY OP_DROP before it, it must give the address in the output."""
+    until = next(filter(None, map(lock_record, tx["vout"])), None)
+    if not until:
+        return []
+    before, found = b"\x04" + until.to_bytes(4, "little") + b"\xb1\x75", {}
+    for vin in tx["vin"]:
+        witness = vin.get("txinwitness", [])
+        if len(witness) == 2 and len(witness[1]) == 2632 and witness[1].startswith("4d2005") and witness[1].endswith("ac"):
+            found[hashlib.sha256(before + bytes.fromhex(witness[1])).hexdigest()] = vin
+    places = [(describe(out), out["scriptPubKey"]["hex"]) for out in tx["vout"]]
+    return [(address, until, found[script[-64:]]) for (kind, address, _, _), script in places if kind in (PLAIN, TOKEN) and script[-68:-64] == "0020" and script[-64:] in found]
 
 
 class RPCError(Exception):
@@ -132,13 +174,19 @@ class Explorer:
         self.unconfirmed = ({}, {}) # the outputs of waiting payments, by owner, and the coins that they spend
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
+        self.network_cache = {}
+        self.miners_file = None # the addresses of the miner on this computer, if it wants to show them
         self.status_cache = (0, None)
         self.pot_cache = (None, None)
         self.names, self.notes_file = [], None # names of addresses that this server knows, and what their payments were for
         self.supply = None # at the last block in the index
         with self.connect() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                for table in ("blocks", "txs", "coins", "stats", "tokens"):
+                # How long payments waited is not in the blocks, so keep what was measured.
+                db.execute("CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, measured INTEGER NOT NULL)")
+                if db.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('stats', 'blocks')").fetchone()["n"] == 2:
+                    db.execute("INSERT OR REPLACE INTO waits SELECT hash, waited, measured FROM stats JOIN blocks USING (height) WHERE measured > 0")
+                for table in ("blocks", "txs", "coins", "stats", "tokens", "locks"):
                     db.execute(f"DROP TABLE IF EXISTS {table}")
                 db.execute(f"PRAGMA user_version = {VERSION}")
             db.executescript(SCHEMA)
@@ -177,7 +225,10 @@ class Explorer:
                     with db:
                         self.add_block(db, block)
                         waits = [max(0, time.time() - self.arrived[tx["txid"]]) for tx in block["tx"] if tx["txid"] in self.arrived]
-                        db.execute("INSERT INTO stats VALUES (?, ?, ?, ?)", (height, block["chainwork"], sum(waits), len(waits)))
+                        kept = db.execute("SELECT waited, measured FROM waits WHERE hash = ?", (block["hash"],)).fetchone()
+                        if kept and not waits: # of an older index
+                            waits = [kept["waited"] / kept["measured"]] * kept["measured"]
+                        db.execute("INSERT INTO stats VALUES (?, ?, ?, ?, ?)", (height, block["chainwork"], sum(waits), len(waits), sum(tx["version"] != SETTLEMENT for tx in block["tx"][1:])))
                 self.sync_mempool()
             finally:
                 db.close()
@@ -185,7 +236,7 @@ class Explorer:
     @staticmethod
     def disconnect(db, height):
         db.execute("UPDATE coins SET spent_txid = NULL, spent_height = NULL WHERE spent_height = ?", (height,))
-        for table in ("coins", "txs", "blocks", "stats", "tokens"):
+        for table in ("coins", "txs", "blocks", "stats", "tokens", "locks"):
             db.execute(f"DELETE FROM {table} WHERE height = ?", (height,))
 
     @staticmethod
@@ -213,6 +264,10 @@ class Explorer:
                 if pool := out.get("pool"):
                     # The first settlement of a pool also makes its shares.
                     db.execute("INSERT OR IGNORE INTO tokens VALUES (?, NULL, NULL, 0, NULL, ?, ?, ?)", (tagged_hash(b"Vigilum/share", pool["token"]), pool["token"], tx["txid"], height))
+
+            for address, until, vin in find_locks(tx):
+                owner = db.execute("SELECT address FROM coins WHERE txid = ? AND n = ?", (vin["txid"], vin["vout"])).fetchone()["address"]
+                db.execute("INSERT OR IGNORE INTO locks VALUES (?, ?, ?, ?, ?)", (address, tx["txid"], until, owner, height))
 
     def sync_mempool(self):
         txids = self.rpc("getrawmempool")[:MAX_MEMPOOL]
@@ -251,11 +306,16 @@ class Explorer:
         supply = self.supply
         if not supply:
             raise OSError("the index is not ready")
+        db = self.connect()
+        try:
+            transactions = db.execute("SELECT SUM(payments) AS n FROM stats").fetchone()["n"]
+        finally:
+            db.close()
         chain, mining = self.rpc("getblockchaininfo"), self.rpc("getmininginfo")
         answer = {
             "network": {"main": "mainnet", "testnet4": "testnet"}.get(chain["chain"], chain["chain"]),
             "height": supply["height"], "time": chain["time"], "syncing": chain["initialblockdownload"],
-            "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool),
+            "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool), "transactions": transactions or 0,
             "year": supply["year"], "min_fee_rate": 10,
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},
         }
@@ -269,7 +329,7 @@ class Explorer:
             return answer
         db = self.connect()
         try:
-            rows = db.execute("SELECT height, time, work FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT ?", (CHART_POINTS + RATE_BLOCKS,)).fetchall()[::-1]
+            rows = db.execute("SELECT height, time, work, payments FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT ?", (CHART_POINTS + RATE_BLOCKS,)).fetchall()[::-1]
             paid = db.execute("SELECT height, waited / measured AS seconds, measured AS count FROM stats WHERE measured > 0 ORDER BY height DESC LIMIT ?", (CHART_BLOCKS,)).fetchall()[::-1]
         finally:
             db.close()
@@ -280,9 +340,83 @@ class Explorer:
             rates.append({"height": last["height"], "rate": work / max(1, last["time"] - first["time"])})
         # Miners write the time in their block, so a block can seem older than the one before it.
         intervals = [{"height": b["height"], "seconds": max(0, b["time"] - a["time"])} for a, b in zip(rows, rows[1:])][-CHART_BLOCKS:]
-        answer = {"target": TARGET, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates}
+        answer = {"target": TARGET, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates, "transactions": [{"height": row["height"], "count": row["payments"]} for row in rows[-CHART_BLOCKS:]]}
         self.stats_cache = (time.time(), answer)
         return answer
+
+    def network(self, name):
+        """The same numbers over time. Each point is a part of the period, also if no block came in it."""
+        if name not in (*RANGES, "all"):
+            raise ValueError(name)
+        when, answer, tip = self.network_cache.get(name, (0, None, None))
+        if time.time() - when < 10 and tip == self.supply:
+            return answer
+        supply, now, db = self.supply, time.time(), self.connect()
+        try:
+            if name == "all":
+                first = db.execute("SELECT time FROM blocks WHERE height = 1").fetchone()
+                step, count = max(1800, math.ceil((now - (first["time"] if first else now)) / 60 / 1800) * 1800), 61
+                start = int((first["time"] if first else now) // step * step)
+                count = min(count, max(1, math.ceil((now - start) / step)))
+            else:
+                step, count = RANGES[name]
+                start = int(math.ceil(now / step) - count) * step
+            rows = {row["slot"]: row for row in db.execute("""SELECT (time - ?) / ? AS slot, COUNT(*) AS blocks, SUM(payments) AS payments, SUM(waited) AS waited, SUM(measured) AS measured, MAX(height) AS last
+                FROM blocks JOIN stats USING (height) WHERE time >= ? AND height > 0 GROUP BY slot""", (start, step, start))}
+            before = db.execute("SELECT work FROM blocks JOIN stats USING (height) WHERE time < ? ORDER BY height DESC LIMIT 1", (start,)).fetchone() or db.execute("SELECT work FROM stats WHERE height = 0").fetchone()
+            done, points = int(before["work"], 16) if before else 0, []
+            for slot in range(count):
+                # The clock of a miner can be a little ahead: what is in the future belongs to the last point.
+                found = [rows[k] for k in ([slot] if slot < count - 1 else sorted(k for k in rows if k >= slot)) if k in rows]
+                total = {key: sum(row[key] for row in found) for key in ("blocks", "payments", "waited", "measured")}
+                work = done
+                if found:
+                    work = max(done, int(db.execute("SELECT work FROM stats WHERE height = ?", (max(row["last"] for row in found),)).fetchone()["work"], 16))
+                seconds = max(1, min(step, now - start - slot * step))
+                points.append({"time": start + slot * step, "seconds": seconds, "rate": (work - done) / seconds, **total})
+                done = work
+        finally:
+            db.close()
+        answer = {"target": TARGET, "step": step, "points": points}
+        self.network_cache[name] = (time.time(), answer, supply)
+        return answer
+
+    def local_miner(self):
+        try:
+            words = self.miners_file.read_text(encoding="utf-8").split() if self.miners_file else []
+        except OSError: # none yet
+            words = []
+        return [word for word in words if ADDRESS.fullmatch(word)][:MAX_COINS]
+
+    @staticmethod
+    def mined(db, addresses, day):
+        """What a miner earned. A reward is new coins and tips; it can be spent after some hours."""
+        tip = db.execute("SELECT MAX(height) AS height FROM blocks").fetchone()["height"] or 0
+        rows = db.execute(f"""SELECT height, time, SUM(value) AS value, SUM(CASE WHEN spent_txid IS NULL THEN value ELSE 0 END) AS left FROM coins JOIN blocks USING (height)
+            WHERE coinbase = 1 AND address IN ({", ".join("?" * len(addresses))}) GROUP BY height ORDER BY height DESC""", addresses).fetchall()
+        today, ready = [row for row in rows if row["time"] >= day], tip + 1 - MATURITY
+        return {"blocks": len(rows), "mined": sum(row["value"] for row in rows), "day_blocks": len(today), "day_mined": sum(row["value"] for row in today),
+                "waiting": sum(row["left"] for row in rows if row["height"] > ready), "latest": [{key: row[key] for key in ("height", "time", "value")} for row in rows[:5]]}
+
+    def miners(self, address):
+        """The miners of the last 24 hours, and what one of them earned: an address, or the miner on this computer."""
+        if address and not ADDRESS.fullmatch(address):
+            raise ValueError(address)
+        db, day, local = self.connect(), time.time() - 86400, self.local_miner()
+        try:
+            rows = db.execute("""SELECT address, COUNT(DISTINCT height) AS blocks, SUM(value) AS value FROM blocks JOIN coins USING (height)
+                WHERE coinbase = 1 AND time >= ? GROUP BY address""", (day,)).fetchall()
+            groups = {}
+            for row in rows:
+                here = row["address"] in local
+                group = groups.setdefault("" if here else row["address"], {"address": None if here else row["address"], "blocks": 0, "mined": 0})
+                group["blocks"] += row["blocks"]
+                group["mined"] += row["value"]
+            chosen = [address] if address else local
+            return {"blocks": db.execute("SELECT COUNT(*) AS n FROM blocks WHERE time >= ? AND height > 0", (day,)).fetchone()["n"], "count": len(groups),
+                    "miners": sorted(groups.values(), key=lambda g: -g["blocks"])[:MINERS], "one": self.mined(db, chosen, day) if chosen else None}
+        finally:
+            db.close()
 
     def blocks(self, before):
         db = self.connect()
@@ -354,7 +488,7 @@ class Explorer:
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
                 outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address"),
-                                "token": out.get("token"), "launch": out.get("token_launch"), "order": out.get("order"), "pool": out.get("pool"),
+                                "token": {**out["token"], "until": self.locked_until(db, out["token"]["address"])} if "token" in out else None, "lock": lock_record(out), "launch": out.get("token_launch"), "order": out.get("order"), "pool": out.get("pool"),
                                 "data": out["scriptPubKey"]["hex"] if out["scriptPubKey"]["type"] == "nulldata" else None, "spent_by": spent["spent_txid"] if spent else None})
         finally:
             db.close()
@@ -404,6 +538,14 @@ class Explorer:
                 named = {"name": named, "in": came, "out": -went, "count": db.execute(f"SELECT COUNT(DISTINCT txid) FROM ({changes})", {"a": address}).fetchone()[0], "notes": self.notes([*transactions, *(unconfirmed[1].values() if not page else ())])}
             tokens = db.execute("SELECT token, SUM(units) AS units FROM coins WHERE address = ? AND kind = 1 AND spent_txid IS NULL GROUP BY token", (address,)).fetchall()
             waiting, orders = {}, []
+            locks = {}
+            for row in db.execute("""SELECT address, until, token, units, txid, n, value FROM (SELECT DISTINCT address, until FROM locks WHERE owner = ?) JOIN coins USING (address)
+                    WHERE kind = 1 AND spent_txid IS NULL ORDER BY units DESC LIMIT ?""", (address, PAGE * 10)):
+                if (row["txid"], row["n"]) not in spending:
+                    lock = locks.setdefault((row["address"], row["token"]), {**{key: row[key] for key in ("address", "until", "token")}, "units": 0, "coins": []})
+                    lock["units"] += row["units"]
+                    lock["coins"].append({"txid": row["txid"], "n": row["n"], "value": row["value"], "units": str(row["units"])})
+            until = self.locked_until(db, address, True)
             def change(txid, kind, token, amount, value):
                 entry = waiting.setdefault(txid, {"txid": txid, "change": 0, "tokens": {}})
                 if kind == PLAIN:
@@ -422,7 +564,20 @@ class Explorer:
             db.close()
         text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
         return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
-                "orders": orders, "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
+                "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
+
+    @staticmethod
+    def locked_until(db, address, always=False):
+        """Until when nobody can spend from an address, or None. always: also if that moment is over."""
+        row = db.execute("SELECT until FROM locks WHERE address = ? LIMIT 1", (address,)).fetchone()
+        return row["until"] if row and (always or row["until"] > time.time()) else None
+
+    @staticmethod
+    def pool_locks(db, token):
+        """How many shares in the pool of a token are locked now, and until when."""
+        rows = db.execute("""SELECT until, SUM(units) AS units FROM (SELECT DISTINCT address, until FROM locks WHERE until > ?) JOIN coins USING (address)
+            WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY until ORDER BY SUM(units) DESC LIMIT ?""", (time.time(), tagged_hash(b"Vigilum/share", token), MAX_LOCKS))
+        return [{"until": row["until"], "units": str(row["units"])} for row in rows]
 
     def name_of(self, address):
         return next((n["name"] for n in self.names if n["address"] == address), None)
@@ -490,7 +645,7 @@ class Explorer:
         try:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
-            return {"tokens": [{**self.token_facts(row), "holder_count": self.count_holders(db, row["id"])} for row in rows]}
+            return {"tokens": [{**self.token_facts(row), "holder_count": self.count_holders(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
         finally:
             db.close()
 
@@ -508,7 +663,7 @@ class Explorer:
             if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
                 raise NotFound("token")
             rows = db.execute("SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ? OFFSET ?", (token, PAGE, page * PAGE)).fetchall()
-            return {"holders": [{"address": row["address"], "units": str(row["units"])} for row in rows], "count": self.count_holders(db, token)}
+            return {"holders": [{"address": row["address"], "units": str(row["units"]), "until": self.locked_until(db, row["address"])} for row in rows], "count": self.count_holders(db, token)}
         finally:
             db.close()
 
@@ -539,9 +694,10 @@ class Explorer:
             row = db.execute(f"{self.TOKEN_QUERY} WHERE id = ?", (token,)).fetchone()
             if not row:
                 raise NotFound("token")
-            holders = lambda which: [{"address": h["address"], "units": str(h["units"])} for h in db.execute(
+            holders = lambda which: [{"address": h["address"], "units": str(h["units"]), "until": self.locked_until(db, h["address"])} for h in db.execute(
                 "SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ?", (which, HOLDERS))]
             result = {**self.token_facts(row), "holders": holders(token), "holder_count": self.count_holders(db, token),
+                      "time": db.execute("SELECT time FROM blocks WHERE height = ?", (row["height"],)).fetchone()["time"], "locks": self.pool_locks(db, token) if row["script"] and not row["shares_of"] else [],
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
                 history = db.execute("SELECT height, time, value, units, address FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 ORDER BY height DESC LIMIT ?", (token, CHART_POINTS)).fetchall()
@@ -591,6 +747,10 @@ class Explorer:
         match parts:
             case ["status"]:
                 return self.status()
+            case ["miners"]:
+                return self.miners(query.get("address", [None])[0])
+            case ["network"]:
+                return self.network(query.get("range", ["day"])[0])
             case ["stats"]:
                 return self.stats()
             case ["blocks"]:
@@ -669,7 +829,11 @@ def make_handler(explorer, pages, site=None):
             # Only files directly in the folder, by exact name.
             if name not in {f.name for f in STATIC.iterdir()} or file.suffix not in TYPES or file.suffix == ".html" and url.path not in pages:
                 return self.reply(404, b"Not found", "text/plain")
-            self.reply(200, file.read_bytes(), TYPES[file.suffix], "max-age=300")
+            body = file.read_bytes()
+            for mark, part in PARTS.items() if file.suffix == ".html" else ():
+                if mark in body:
+                    body = body.replace(mark, (STATIC / part).read_bytes())
+            self.reply(200, body, TYPES[file.suffix], "max-age=300")
 
         do_HEAD = do_GET
 
@@ -723,12 +887,14 @@ def main():
     parser.add_argument("--swap-port", type=int, help="also start a swap site on this port, that asks a fee")
     parser.add_argument("--swap-address", help="who gets the fee of the swap site. Only an address: never put a key on a server")
     parser.add_argument("--swap-name", help="which swap site of static/swap-sites.json this is; the first by default")
+    parser.add_argument("--miner-addresses", type=Path, help="a file with the addresses of the miner on this computer, to show what it earned")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     args = parser.parse_args()
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
+    explorer.miners_file = args.miner_addresses
     if site and site["address"]:
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()

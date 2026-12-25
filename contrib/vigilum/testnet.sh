@@ -6,6 +6,7 @@
 # Run the private testnet, the website and the miner together, until Ctrl+C,
 # until the window is closed, or until "testnet.sh stop".
 # "testnet.sh give" asks for an address and sends test coins to it.
+# "testnet.sh miner" asks for the address that gets the rewards, for example of your extension.
 # Settings: VIGILUM_LOCAL_DIR, VIGILUM_THREADS (0: no miner), VIGILUM_OPEN (command that opens the website).
 export LC_ALL=C
 set -uo pipefail
@@ -39,7 +40,13 @@ case "${1:-run}" in
       echo "25 testmunten verstuurd. Ze staan na ongeveer 20 seconden in een blok."; echo "$SITE/explorer#/tx/$txid"; exit 0
     fi
     echo "Dat lukte niet: $txid"; exit 1 ;;
-  *) echo "Usage: $0 [run | stop | give]"; exit 1 ;;
+  miner)
+    read -r -p "Naar welk adres gaan de beloningen (tvglm1...)? Leeg: de wallet van de node. " address
+    address="$(echo "$address" | tr -d '[:space:]')"
+    if [ -n "$address" ] && ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "Dit is geen Vigilum-testnetadres."; exit 1; fi
+    echo "$address" > "$DIR/miner-address"
+    echo "Bewaard. Het geldt vanaf de volgende keer dat je Vigilum start."; exit 0 ;;
+  *) echo "Usage: $0 [run | stop | give | miner]"; exit 1 ;;
 esac
 
 exec 9>"$DIR/lock"
@@ -68,7 +75,15 @@ fi
 # The swap site asks a fee. It goes to a wallet of its own, on the first node. The site only knows the address.
 treasury="$("$HERE/treasury.py" address 9>&- 2>>"$DIR/testnet.log")"
 if [ -z "$treasury" ]; then echo "Het adres van de treasury ontbreekt. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
-python3 "$HERE/web/server.py" --swap-port 8055 --swap-address "$treasury" --treasury-notes "$DIR/treasury-notes.json" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
+# Where the rewards go, and all addresses that got them before, so that the site can show what this computer earned.
+miner_address="$(cat "$DIR/miner-address" 2>/dev/null)"
+if [ -z "$miner_address" ]; then
+  miner_address="$("$HERE/local-testnet.sh" cli 0 getnewaddress 9>&-)"
+  echo "$miner_address" > "$DIR/miner-address"
+fi
+{ cat "$DIR/miner-addresses" 2>/dev/null; echo "$miner_address"; "$HERE/local-testnet.sh" cli 0 listreceivedbyaddress 0 false false "" true 9>&- | grep -oE 'tvglm1[0-9a-z]{59}'; } | sort -u > "$DIR/miner-addresses.new"
+mv "$DIR/miner-addresses.new" "$DIR/miner-addresses"
+python3 "$HERE/web/server.py" --swap-port 8055 --miner-addresses "$DIR/miner-addresses" --swap-address "$treasury" --treasury-notes "$DIR/treasury-notes.json" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
 web=$!
 for _ in $(seq 60); do if (exec 3<>/dev/tcp/127.0.0.1/8054) 2>/dev/null; then break; fi; sleep 0.5; done
 if ! kill -0 "$web" 2>/dev/null; then echo "De website start niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
@@ -79,8 +94,7 @@ echo "  Stoppen:              sluit dit venster, of druk op Ctrl+C"
 echo
 open_site
 if [ "${VIGILUM_THREADS:-2}" != 0 ]; then
-  address="$("$HERE/local-testnet.sh" cli 0 getnewaddress)"
-  "$BIN/vigilum-miner" -testnet4 -datadir="$DIR/node0" -rpcport=15470 -threads="${VIGILUM_THREADS:-2}" -address="$address" 9>&- &
+  "$BIN/vigilum-miner" -testnet4 -datadir="$DIR/node0" -rpcport=15470 -threads="${VIGILUM_THREADS:-2}" -address="$miner_address" 9>&- &
   miner=$!
 fi
 wait "$web"

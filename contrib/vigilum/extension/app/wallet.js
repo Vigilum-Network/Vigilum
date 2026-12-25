@@ -63,7 +63,7 @@ export class Wallet {
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let job; (job = jobs.shift());) found.push({ ...job, ...await this.ask("address/" + job.address) });
     }));
-    const payments = new Map(), tokens = new Map(), orders = [];
+    const payments = new Map(), tokens = new Map(), orders = [], locks = [];
     const add = ({ txid, change, tokens = [] }, height) => {
       const payment = payments.get(txid) || { txid, change: 0, tokens: new Map() };
       for (const { token, units } of tokens) payment.tokens.set(token, (payment.tokens.get(token) || 0n) + BigInt(units));
@@ -76,13 +76,14 @@ export class Wallet {
       for (const p of item.transactions) add(p, p.height);
       for (const { token, units } of item.tokens || []) tokens.set(token, (tokens.get(token) || 0n) + BigInt(units));
       orders.push(...item.orders || []);
+      for (const { address, until, token, units, coins } of item.locks || []) locks.push({ address, until, token, units: BigInt(units), change: item.change, index: item.index, coins: coins.map(c => ({ txid: c.txid, n: c.n, value: BigInt(c.value), units: BigInt(c.units) })) });
       if (item.used && item.index >= this.state.next[item.change]) { this.state.next[item.change] = item.index + 1; moved = true; }
     }
     if (moved) await this.save();
     const list = [...payments.values()].sort((a, b) => (b.height ?? Infinity) - (a.height ?? Infinity) || 0);
     this.funded = found.filter(item => item.balance > 0 || item.pending.length || item.tokens?.length);
     this.height = status.height;
-    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, height: status.height };
+    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
   }
 
   /** A new address each time. null if the stock is empty: then the password is needed once. */
@@ -127,6 +128,20 @@ export class Wallet {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
     return this.prepareWithTokens(id, units, { address: address.toLowerCase(), value: core.DUST, token: { id, units } });
   }
+  /** Lock tokens or shares until a moment, also for yourself. The lock is made with the key of the first coin, so that everybody can check it. */
+  async prepareLock(id, units, until) {
+    if (!Number.isInteger(until) || until <= Date.now() / 1000 || until > core.LOCK_TO) throw new Error("bad-lock");
+    const { plain, tokens } = await this.coins(), { chosen, left } = core.chooseTokens(tokens, id, units);
+    const outputs = [{ value: core.DUST, token: { id, units }, lock: until }, { value: 0n, record: until }, ...left ? [{ value: core.DUST, token: { id, units: left } }] : []];
+    return { outputs, ...core.fund(plain, chosen, outputs) };
+  }
+  /** Get back what was locked. lock: one of refresh().locks */
+  async prepareUnlock(lock) {
+    const parts = lock.coins.slice(0, core.MAX_INPUTS - 5), units = parts.reduce((sum, c) => sum + c.units, 0n);
+    const chosen = parts.map(c => ({ txid: c.txid, n: c.n, value: c.value, token: { id: lock.token, units: c.units }, address: lock.address, lock: lock.until, change: lock.change, index: lock.index }));
+    const outputs = [{ value: core.DUST, token: { id: lock.token, units } }];
+    return { outputs, units, ...core.fund((await this.coins()).plain, chosen, outputs) };
+  }
   /** order: {kind, token, amount, second, minimum, site} */
   async prepareOrder(order) {
     const coins = order.kind === "buy" ? order.amount + core.siteFee(order.site, order.amount) : order.kind === "add" ? order.second : 0n;
@@ -153,6 +168,9 @@ export class Wallet {
     if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8 || !/^[1-9][0-9]{0,18}$/.test(facts.supply))) throw new Error("no-server");
     const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
     return { id, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+      // Without an answer about locks, holders or the age, the wallet warns.
+      locks: (facts.locks || []).filter(l => Number.isInteger(l.until) && /^[0-9]{1,19}$/.test(l.units)).map(l => ({ until: l.until, units: BigInt(l.units) })),
+      largest: BigInt((facts.holders || []).find(h => !(h.until >= Date.now() / 1000 + core.SOON))?.units || 0), time: Number.isInteger(facts.time) ? facts.time : null,
       waiting: (facts.waiting || []).map(o => ({ kind: o.kind, amount: BigInt(o.amount) })) };
   }
   /** Sign and send what prepare() made. */
@@ -162,7 +180,7 @@ export class Wallet {
     try {
       await this.fill(seed);
       const outputs = [];
-      for (const output of plan.outputs) outputs.push(output.address || output.launch ? output : { ...output, address: await this.newAddress(1) });
+      for (const output of plan.outputs) outputs.push(output.address || output.launch || output.record ? output : output.lock ? { ...output, address: await core.lockedAddress(await core.deriveSeed(seed, plan.chosen[0].change === 1, plan.chosen[0].index), output.lock) } : { ...output, address: await this.newAddress(1) });
       if (plan.change) {
         // At a random position, so that others cannot see which one is change.
         outputs.splice(crypto.getRandomValues(new Uint8Array(1))[0] % (outputs.length + 1), 0, { address: await this.newAddress(1), value: plan.change });
@@ -171,7 +189,7 @@ export class Wallet {
       for (const coin of plan.chosen) inputs.push({ ...coin, seed: await core.deriveSeed(seed, coin.change === 1, coin.index) });
       const { hex, txid } = await core.makeTransaction(inputs, outputs);
       await this.save();
-      await this.ask("tx", hex);
+      try { await this.ask("tx", hex); } catch (e) { throw /non-final/.test(e.message) ? new Error("not-yet") : e; }
       return txid;
     } finally {
       seed.fill(0);

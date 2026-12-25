@@ -32,6 +32,12 @@ Zonder `-address` vraagt de miner om je adres. Stoppen doe je met Ctrl+C.
 
 Eén keer per week maakt de miner zijn geheugen opnieuw klaar. Dat duurt enkele seconden tot een minuut.
 
+## Hoeveel heb ik gemined?
+
+Op de site, bij **Netwerk**, staat "Wat levert het minen op?": je beloningen van de laatste 24 uur, alles samen, en wat je nog niet kunt uitgeven. Je kunt er ook het adres van een andere miner invullen.
+
+Op het testnet op je eigen computer gaan de beloningen naar de wallet van de node. Wil je ze in je extensie? Voer dan `testnet.sh miner` uit, of open `knoppen/miner.cmd`, en plak een ontvangstadres uit je extensie. Het geldt vanaf de volgende start. Wat al gemined is, blijft in de wallet van de node.
+
 ## Windows
 
 De Windows-versie is nog niet digitaal ondertekend. Smart App Control van Windows 11 blokkeert haar daarom. Zet die beveiliging niet uit voor Vigilum. Gebruik zolang de Linux-versie in WSL2. Omdat de testcomputer Smart App Control gebruikt, is de Windows-versie nog **niet getest**.

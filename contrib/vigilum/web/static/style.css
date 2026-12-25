@@ -134,3 +134,4 @@ main>.band:first-child h1{font-size:clamp(38px,5vw,62px)}.two h3{margin-bottom:.
 @media(max-width:560px){.steps{grid-template-columns:minmax(0,1fr)}.range button{flex:1 1 auto;padding-inline:10px}}
 .plot[hidden]{display:none}#how .gap{margin:64px 0 .5em}.facts+.mute{margin:16px 0 30px}#mine .facts{margin:22px 0}#mine+form{margin-bottom:34px}
 @media(max-width:560px){nav{gap:4px 15px;font-size:15px}}
+.who{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 12px}.mini{min-height:36px;padding:4px 14px;font-size:14px}

@@ -90,10 +90,11 @@ class ExplorerTest(BitcoinTestFramework):
         self.database = os.path.join(self.options.tmpdir, "explorer.sqlite")
         server = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py")
         self.notes, self.miners = node.datadir_path / "notes.json", node.datadir_path / "miners.txt"
+        self.miner_names = node.datadir_path / "miner-names.txt"
         node.createwallet("w")
         self.site = node.get_wallet_rpc("w").getnewaddress() # of the swap site
         self.check_swap_settings(server)
-        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--miner-names", str(self.miner_names), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
         try:
             self.run_explorer(node)
@@ -392,6 +393,12 @@ class ExplorerTest(BitcoinTestFramework):
         answer = self.ask("/api/miners")
         check_miner(answer, some[:2])
         assert not any(m["address"] in some[:2] for m in answer["miners"])
+        assert_equal([m["name"] for m in answer["miners"]], [None] * len(answer["miners"]))
+        self.miner_names.write_text(f"{some[0]} My laptop <b>\nwrong\n{some[1]}\n", encoding="utf-8") # a miner with a name is shown apart
+        named = self.ask("/api/miners")
+        check_miner(named, [some[1]])
+        assert_equal([m["address"] for m in named["miners"] if m["name"] == "My laptop <b>"], [some[0]])
+        assert_equal(sum(m["blocks"] for m in named["miners"]), sum(m["blocks"] for m in answer["miners"]))
         assert_equal(self.ask("/api/miners?address=" + w.getnewaddress())["one"]["blocks"], 0)
         self.ask("/api/miners?address=%27x", code=400)
 

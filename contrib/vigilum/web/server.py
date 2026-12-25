@@ -175,6 +175,7 @@ class Explorer:
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.network_cache = {}
+        self.names_file = None # names of other miners, for example a second computer
         self.miners_file = None # the addresses of the miner on this computer, if it wants to show them
         self.status_cache = (0, None)
         self.pot_cache = (None, None)
@@ -401,7 +402,17 @@ class Explorer:
             words = self.miners_file.read_text(encoding="utf-8").split() if self.miners_file else []
         except OSError: # none yet
             words = []
-        return [word for word in words if ADDRESS.fullmatch(word)][:MAX_COINS]
+        named = self.miner_names()
+        return [word for word in words if ADDRESS.fullmatch(word) and word not in named][:MAX_COINS]
+
+    def miner_names(self):
+        """Each line has an address and a name. Such a miner is shown apart, also if its rewards go to the wallet on this computer."""
+        try:
+            lines = self.names_file.read_text(encoding="utf-8").splitlines() if self.names_file else []
+        except (OSError, UnicodeDecodeError):
+            lines = []
+        pairs = [line.split(maxsplit=1) for line in lines]
+        return {pair[0]: pair[1].strip()[:30] for pair in pairs if len(pair) == 2 and ADDRESS.fullmatch(pair[0])}
 
     @staticmethod
     def mined(db, addresses, day):
@@ -418,13 +429,14 @@ class Explorer:
         if address and not ADDRESS.fullmatch(address):
             raise ValueError(address)
         db, day, local = self.connect(), time.time() - 86400, self.local_miner()
+        names = self.miner_names()
         try:
             rows = db.execute("""SELECT address, COUNT(DISTINCT height) AS blocks, SUM(value) AS value FROM blocks JOIN coins USING (height)
                 WHERE coinbase = 1 AND time >= ? GROUP BY address""", (day,)).fetchall()
             groups = {}
             for row in rows:
                 here = row["address"] in local
-                group = groups.setdefault("" if here else row["address"], {"address": None if here else row["address"], "blocks": 0, "mined": 0})
+                group = groups.setdefault("" if here else row["address"], {"address": None if here else row["address"], "name": None if here else names.get(row["address"]), "blocks": 0, "mined": 0})
                 group["blocks"] += row["blocks"]
                 group["mined"] += row["value"]
             chosen = [address] if address else local
@@ -903,13 +915,14 @@ def main():
     parser.add_argument("--swap-address", help="who gets the fee of the swap site. Only an address: never put a key on a server")
     parser.add_argument("--swap-name", help="which swap site of static/swap-sites.json this is; the first by default")
     parser.add_argument("--miner-addresses", type=Path, help="a file with the addresses of the miner on this computer, to show what it earned")
+    parser.add_argument("--miner-names", type=Path, help="a file with names of other miners: an address and a name on each line")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     args = parser.parse_args()
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
-    explorer.miners_file = args.miner_addresses
+    explorer.miners_file, explorer.names_file = args.miner_addresses, args.miner_names
     if site and site["address"]:
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()

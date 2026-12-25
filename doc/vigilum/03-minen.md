@@ -46,6 +46,8 @@ De tweede pc heeft een eigen node en controleert dus alles zelf. Valt de verbind
 
 De website zelf bekijken op die pc of op je telefoon? Open `knoppen/site-openen.cmd` op de eerste pc. De site staat dan op `http://<adres van de eerste pc>:8154`, alleen op je eigen netwerk en zonder ruilen. `site-sluiten.cmd` zet ze weer dicht.
 
+Bij **Netwerk** kies je op elk toestel één keer "Dit is mijn pc". Je browser onthoudt dat. Een miner krijgt een naam met een regel `adres naam` in het bestand `miner-names`, in de map van het testnet. Zo'n miner staat altijd apart, ook als de beloningen naar dezelfde wallet gaan.
+
 ## Windows
 
 De Windows-versie is nog niet digitaal ondertekend. Smart App Control van Windows 11 blokkeert haar daarom. Zet die beveiliging niet uit voor Vigilum. Gebruik zolang de Linux-versie in WSL2. Omdat de testcomputer Smart App Control gebruikt, is de Windows-versie nog **niet getest**.

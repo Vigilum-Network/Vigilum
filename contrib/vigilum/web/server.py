@@ -25,8 +25,6 @@ from urllib.parse import parse_qs, urlsplit
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
 HASH = re.compile(r"[0-9a-f]{64}")
-TOKEN = re.compile("28[0-9a-f]{80}750020[0-9a-f]{64}")
-ORDER = re.compile("39[0-9a-f]{114}750020[0-9a-f]{64}")
 SETTLEMENT = 56 # version of the transaction that carries out the orders for pools
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
 HEIGHT = re.compile(r"[0-9]{1,9}")
@@ -38,31 +36,54 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (height INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, txs INTEGER NOT NULL, size INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS txs (txid TEXT PRIMARY KEY, height INTEGER NOT NULL, pos INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS txs_height ON txs (height);
-CREATE TABLE IF NOT EXISTS coins (txid TEXT NOT NULL, n INTEGER NOT NULL, address TEXT NOT NULL, value INTEGER NOT NULL, height INTEGER NOT NULL,
-    coinbase INTEGER NOT NULL, spent_txid TEXT, spent_height INTEGER, PRIMARY KEY (txid, n)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS coins (txid TEXT NOT NULL, n INTEGER NOT NULL, kind INTEGER NOT NULL, address TEXT NOT NULL, token TEXT, units INTEGER,
+    value INTEGER NOT NULL, height INTEGER NOT NULL, coinbase INTEGER NOT NULL, spent_txid TEXT, spent_height INTEGER, PRIMARY KEY (txid, n)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS coins_token ON coins (token, kind, height) WHERE token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS coins_pool ON coins (value) WHERE kind = 3 AND spent_txid IS NULL;
+CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, symbol TEXT, name TEXT, decimals INTEGER, supply INTEGER, shares_of TEXT, txid TEXT NOT NULL, height INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tokens_height ON tokens (height);
 CREATE INDEX IF NOT EXISTS coins_address ON coins (address, height);
 CREATE INDEX IF NOT EXISTS coins_height ON coins (height);
 CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
 CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL);
 """
-VERSION = 2 # an index of another version is made again
+VERSION = 3 # an index of another version is made again
 TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 CHART_POINTS = 240
 RATE_BLOCKS = 30
+HOLDERS = 5
+# What is in an output. In the index, "address" is the owner of the first three, and the script of the others.
+PLAIN, TOKEN, ORDER, POOL, OTHER = range(5)
 
 
-def pool_scripts(tx):
-    """For every pool that a settlement changes: the place of its coin, and the first and last script that it can have."""
+def tagged_hash(tag, token):
+    start = hashlib.sha256(tag).digest()
+    return hashlib.sha256(start + start + bytes.fromhex(token)[::-1]).digest()[::-1].hex()
+
+
+def pool_places(tx):
+    """The place of the coin of every pool that a settlement changes, and its token."""
     if tx["version"] != SETTLEMENT:
         return {}
-    result = {}
-    tag = hashlib.sha256(b"Vigilum/pool").digest()
-    for out in tx["vout"]:
-        if "pool" in out:
-            token = bytes.fromhex(out["pool"]["token"])[::-1]
-            result[hashlib.sha256(tag + tag + token).digest()[::-1].hex()] = f"30{token.hex()}", f"30{token.hex()}g"
-    return result
+    return {tagged_hash(b"Vigilum/pool", out["pool"]["token"]): out["pool"]["token"] for out in tx["vout"] if "pool" in out}
+
+
+def describe(out):
+    """The kind of an output, its owner or script, its token and the units of that."""
+    script = out["scriptPubKey"]
+    if "token" in out:
+        return TOKEN, out["token"]["address"], out["token"]["id"], int(out["token"]["units"])
+    if "order" in out:
+        return ORDER, out["order"]["address"], out["order"]["token"], None
+    if "pool" in out:
+        return POOL, script["hex"], out["pool"]["token"], int(out["pool"]["units"])
+    return (PLAIN, script["address"], None, None) if "address" in script else (OTHER, script["hex"], None, None)
+
+
+def pool_state(coins, units, script):
+    """Amounts of tokens are text, because they can be too large for JavaScript."""
+    return {"coins": coins, "units": str(units), "shares": str(int.from_bytes(bytes.fromhex(script)[41:49], "little"))}
 
 
 class RPCError(Exception):
@@ -102,13 +123,15 @@ class Explorer:
         self.database = str(database)
         self.lock = threading.Lock() # one writer
         self.mempool = {}
+        self.waiting = {} # the outputs of waiting payments, by owner
+        self.spending = {} # the coins that waiting payments spend
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.status_cache = (0, None)
         self.supply = None # at the last block in the index
         with self.connect() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                for table in ("blocks", "txs", "coins", "stats"):
+                for table in ("blocks", "txs", "coins", "stats", "tokens"):
                     db.execute(f"DROP TABLE IF EXISTS {table}")
                 db.execute(f"PRAGMA user_version = {VERSION}")
             db.executescript(SCHEMA)
@@ -155,7 +178,7 @@ class Explorer:
     @staticmethod
     def disconnect(db, height):
         db.execute("UPDATE coins SET spent_txid = NULL, spent_height = NULL WHERE spent_height = ?", (height,))
-        for table in ("coins", "txs", "blocks", "stats"):
+        for table in ("coins", "txs", "blocks", "stats", "tokens"):
             db.execute(f"DELETE FROM {table} WHERE height = ?", (height,))
 
     @staticmethod
@@ -166,19 +189,23 @@ class Explorer:
             return # the genesis block has no coins that exist
         for pos, tx in enumerate(block["tx"]):
             db.execute("INSERT INTO txs VALUES (?, ?, ?)", (tx["txid"], height, pos))
-            pools = pool_scripts(tx)
+            pools = pool_places(tx)
             for vin in tx["vin"]:
                 if vin.get("txid") in pools:
                     # A pool is not at the id of a transaction. In the index it is, so look for the only one that is not spent.
-                    changed = db.execute("UPDATE coins SET spent_txid = ?, spent_height = ? WHERE address BETWEEN ? AND ? AND spent_txid IS NULL", (tx["txid"], height, *pools[vin["txid"]]))
+                    changed = db.execute("UPDATE coins SET spent_txid = ?, spent_height = ? WHERE token = ? AND kind = ? AND spent_txid IS NULL", (tx["txid"], height, pools[vin["txid"]], POOL))
                     assert changed.rowcount == 1, "a pool is missing from the index"
                 elif "txid" in vin:
                     changed = db.execute("UPDATE coins SET spent_txid = ?, spent_height = ? WHERE txid = ? AND n = ? AND spent_txid IS NULL", (tx["txid"], height, vin["txid"], vin["vout"]))
                     assert changed.rowcount == 1, "a spent coin is missing from the index"
             for out in tx["vout"]:
                 if out["scriptPubKey"]["type"] != "nulldata":
-                    address = out["scriptPubKey"].get("address", out["scriptPubKey"]["hex"])
-                    db.execute("INSERT INTO coins VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)", (tx["txid"], out["n"], address, units(out["value"]), height, pos == 0))
+                    db.execute("INSERT INTO coins VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)", (tx["txid"], out["n"], *describe(out), units(out["value"]), height, pos == 0))
+                if launch := out.get("token_launch"):
+                    db.execute("INSERT INTO tokens VALUES (?, ?, ?, ?, ?, NULL, ?, ?)", (launch["id"], launch["symbol"], launch["name"], launch["decimals"], int(launch["supply"]), tx["txid"], height))
+                if pool := out.get("pool"):
+                    # The first settlement of a pool also makes its shares.
+                    db.execute("INSERT OR IGNORE INTO tokens VALUES (?, NULL, NULL, 0, NULL, ?, ?, ?)", (tagged_hash(b"Vigilum/share", pool["token"]), pool["token"], tx["txid"], height))
 
     def sync_mempool(self):
         txids = self.rpc("getrawmempool")[:MAX_MEMPOOL]
@@ -190,7 +217,14 @@ class Explorer:
                 fresh[txid] = known.get(txid) or self.rpc("getrawtransaction", txid, 1)
             except RPCError:
                 pass # mined or replaced in the meantime
-        self.mempool, self.arrived = fresh, arrived
+        waiting, spending = {}, {}
+        for txid, tx in fresh.items():
+            for vin in tx["vin"]:
+                spending[vin["txid"], vin["vout"]] = txid
+            for out in tx["vout"]:
+                kind, owner, token, amount = describe(out)
+                waiting.setdefault(owner, []).append({"txid": txid, "n": out["n"], "kind": kind, "token": token, "units": amount, "value": units(out["value"]), "order": out.get("order")})
+        self.mempool, self.arrived, self.waiting, self.spending = fresh, arrived, waiting, spending
 
     def follow(self, seconds):
         while True:
@@ -278,24 +312,22 @@ class Explorer:
                 if not raw:
                     raise NotFound("transaction")
             inputs = []
-            pools = pool_scripts(raw)
+            pools = pool_places(raw)
             for vin in raw["vin"]:
                 if "txid" not in vin:
                     inputs.append({"coinbase": True})
                     continue
                 if vin["txid"] in pools:
-                    coin = db.execute("SELECT value FROM coins WHERE address BETWEEN ? AND ? AND spent_txid = ?", (*pools[vin["txid"]], txid)).fetchone()
+                    coin = db.execute("SELECT value FROM coins WHERE token = ? AND kind = ? AND spent_txid = ?", (pools[vin["txid"]], POOL, txid)).fetchone()
                     inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": None, "value": coin["value"] if coin else None, "token": None, "pool": True})
                     continue
-                coin = db.execute("SELECT address, value FROM coins WHERE txid = ? AND n = ?", (vin["txid"], vin["vout"])).fetchone()
+                coin = db.execute("SELECT kind, address, token, units, value FROM coins WHERE txid = ? AND n = ?", (vin["txid"], vin["vout"])).fetchone()
                 if not coin and vin["txid"] in self.mempool:
                     out = self.mempool[vin["txid"]]["vout"][vin["vout"]]
-                    coin = {"address": out["scriptPubKey"].get("address", ""), "value": units(out["value"])}
-                # Outputs without an address are in the index with their script. If that holds tokens, the first part is the id and the amount.
-                script = coin["address"] if coin and not ADDRESS.fullmatch(coin["address"]) else ""
-                token = {"id": bytes.fromhex(script[2:66])[::-1].hex(), "units": str(int.from_bytes(bytes.fromhex(script[66:82]), "little"))} if TOKEN.fullmatch(script) else None
-                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if coin and not script else None, "value": coin["value"] if coin else None, "token": token,
-                               "order": bool(ORDER.fullmatch(script))})
+                    coin = {**dict(zip(("kind", "address", "token", "units"), describe(out))), "value": units(out["value"])}
+                kind = coin["kind"] if coin else OTHER
+                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if kind == PLAIN else None, "value": coin["value"] if coin else None,
+                               "token": {"id": coin["token"], "units": str(coin["units"]), "address": coin["address"]} if kind == TOKEN else None, "order": kind == ORDER})
             outputs = []
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
@@ -312,43 +344,108 @@ class Explorer:
                 "fee": sum(i["value"] for i in inputs) - sum(o["value"] for o in outputs) if known and not claim else None}
 
     def pending(self, db, address):
-        """Unconfirmed coins of an address, and the coins that unconfirmed transactions spend."""
-        spent = {(vin["txid"], vin["vout"]): txid for txid, tx in self.mempool.items() for vin in tx["vin"] if "txid" in vin}
+        """The outputs of an address in waiting payments, that no other waiting payment spends."""
         # Just after a new block the mempool can still have transactions that are in that block.
-        coins = [{"txid": txid, "n": out["n"], "value": units(out["value"]), "height": None, "coinbase": False}
-                 for txid, tx in self.mempool.items() for out in tx["vout"] if out["scriptPubKey"].get("address") == address and (txid, out["n"]) not in spent
-                 and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (txid,)).fetchone()]
-        return coins, spent
+        return [out for out in self.waiting.get(address, []) if (out["txid"], out["n"]) not in self.spending
+                and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (out["txid"],)).fetchone()]
 
     def address(self, address, page):
+        """The balance does not count the few coins that are in an output beside tokens. Orders are gone from it at once: their result is a payment of its own."""
         db = self.connect()
         try:
-            confirmed, received, count = db.execute("SELECT COALESCE(SUM(CASE WHEN spent_txid IS NULL THEN value END), 0), COALESCE(SUM(value), 0), COUNT(*) FROM coins WHERE address = ?", (address,)).fetchone()
-            rows = db.execute("""SELECT txid, height, SUM(change) AS change FROM (
-                SELECT txid, height, value AS change FROM coins WHERE address = :a
-                UNION ALL SELECT spent_txid, spent_height, -value FROM coins WHERE address = :a AND spent_txid IS NOT NULL)
-                GROUP BY txid, height ORDER BY height DESC, txid LIMIT :l OFFSET :o""", {"a": address, "l": PAGE, "o": page * PAGE}).fetchall()
-            new, spent = self.pending(db, address)
-            waiting = {}
-            for coin in new:
-                waiting[coin["txid"]] = waiting.get(coin["txid"], 0) + coin["value"]
-            for (txid, n), spender in spent.items():
-                coin = db.execute("SELECT value FROM coins WHERE txid = ? AND n = ? AND address = ? AND spent_txid IS NULL", (txid, n, address)).fetchone()
-                if coin:
-                    waiting[spender] = waiting.get(spender, 0) - coin["value"]
+            count, confirmed, received = db.execute("""SELECT COUNT(*), COALESCE(SUM(CASE WHEN spent_txid IS NULL AND kind = 0 THEN value END), 0), COALESCE(SUM(CASE WHEN kind = 0 THEN value END), 0)
+                FROM coins WHERE address = ?""", (address,)).fetchone()
+            changes = """SELECT txid, height, kind, token, units, value FROM coins WHERE address = :a AND kind IN (0, 1)
+                UNION ALL SELECT spent_txid, spent_height, kind, token, -units, -value FROM coins WHERE address = :a AND kind IN (0, 1) AND spent_txid IS NOT NULL"""
+            rows = db.execute(f"SELECT txid, height, SUM(CASE WHEN kind = 0 THEN value ELSE 0 END) AS change FROM ({changes}) GROUP BY txid, height ORDER BY height DESC, txid LIMIT :l OFFSET :o",
+                              {"a": address, "l": PAGE, "o": page * PAGE}).fetchall()
+            transactions = {row["txid"]: {**dict(row), "tokens": []} for row in rows}
+            if rows:
+                moved = db.execute(f"SELECT txid, token, SUM(units) AS units FROM ({changes}) WHERE kind = 1 AND height BETWEEN :first AND :last GROUP BY txid, token HAVING SUM(units) != 0",
+                                   {"a": address, "first": rows[-1]["height"], "last": rows[0]["height"]})
+                for row in moved:
+                    if row["txid"] in transactions:
+                        transactions[row["txid"]]["tokens"].append({"token": row["token"], "units": str(row["units"])})
+            tokens = db.execute("SELECT token, SUM(units) AS units FROM coins WHERE address = ? AND kind = 1 AND spent_txid IS NULL GROUP BY token", (address,)).fetchall()
+            waiting, orders = {}, []
+            def change(txid, kind, token, amount, value):
+                entry = waiting.setdefault(txid, {"txid": txid, "change": 0, "tokens": {}})
+                if kind == PLAIN:
+                    entry["change"] += value
+                else:
+                    entry["tokens"][token] = entry["tokens"].get(token, 0) + amount
+            for out in self.pending(db, address):
+                if out["kind"] == ORDER:
+                    orders.append({"txid": out["txid"], **out["order"]})
+                elif out["kind"] in (PLAIN, TOKEN):
+                    change(out["txid"], out["kind"], out["token"], out["units"], out["value"])
+            for coin in db.execute("SELECT txid, n, kind, token, units, value FROM coins WHERE address = ? AND kind IN (0, 1) AND spent_txid IS NULL", (address,)) if self.spending else ():
+                if spender := self.spending.get((coin["txid"], coin["n"])):
+                    change(spender, coin["kind"], coin["token"], -(coin["units"] or 0), -coin["value"])
         finally:
             db.close()
-        return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting), "pending": [{"txid": t, "change": c} for t, c in waiting.items()], "transactions": [dict(row) for row in rows]}
+        text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
+        return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
+                "orders": orders, "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values())}
 
     def coins(self, address):
-        """What a wallet needs to make a payment."""
+        """What a wallet needs to make a payment. Coins with tokens are apart, so that they are never spent as ordinary ones."""
+        result = {PLAIN: [], TOKEN: []}
         db = self.connect()
         try:
-            rows = db.execute("SELECT txid, n, value, height, coinbase FROM coins WHERE address = ? AND spent_txid IS NULL ORDER BY height LIMIT ?", (address, MAX_COINS)).fetchall()
-            new, spent = self.pending(db, address)
+            for kind, coins in result.items():
+                for row in db.execute("SELECT txid, n, token, units, value, height, coinbase FROM coins WHERE address = ? AND kind = ? AND spent_txid IS NULL ORDER BY height LIMIT ?", (address, kind, MAX_COINS)):
+                    if (row["txid"], row["n"]) not in self.spending:
+                        coins.append({**dict(row), "coinbase": bool(row["coinbase"])})
+            for out in self.pending(db, address):
+                if out["kind"] in result:
+                    result[out["kind"]].append({key: out[key] for key in ("txid", "n", "token", "units", "value")} | {"height": None, "coinbase": False})
         finally:
             db.close()
-        return {"coins": [{**dict(row), "coinbase": bool(row["coinbase"])} for row in rows if (row["txid"], row["n"]) not in spent] + new}
+        for coin in result[PLAIN]:
+            del coin["token"], coin["units"]
+        for coin in result[TOKEN]:
+            coin["units"] = str(coin["units"])
+        return {"coins": result[PLAIN], "tokens": result[TOKEN]}
+
+    TOKEN_QUERY = """SELECT tokens.*, coins.value AS coins, coins.units AS units, coins.address AS script FROM tokens
+        LEFT JOIN coins ON coins.token = COALESCE(shares_of, id) AND coins.kind = 3 AND coins.spent_txid IS NULL"""
+
+    @staticmethod
+    def token_facts(row):
+        return {**{key: row[key] for key in ("id", "symbol", "name", "decimals", "shares_of", "txid", "height")}, "supply": str(row["supply"]) if row["supply"] else None,
+                "pool": pool_state(row["coins"], row["units"], row["script"]) if row["script"] else None}
+
+    def tokens(self, page, text):
+        """The tokens with the most coins in their pool first. That says nothing about how good or real they are."""
+        db = self.connect()
+        try:
+            rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
+                              {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
+        finally:
+            db.close()
+        return {"tokens": [self.token_facts(row) for row in rows]}
+
+    def token(self, token):
+        db = self.connect()
+        try:
+            row = db.execute(f"{self.TOKEN_QUERY} WHERE id = ?", (token,)).fetchone()
+            if not row:
+                raise NotFound("token")
+            holders = lambda which: [{"address": h["address"], "units": str(h["units"])} for h in db.execute(
+                "SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ?", (which, HOLDERS))]
+            result = {**self.token_facts(row), "holders": holders(token)}
+            if not row["shares_of"]:
+                history = db.execute("SELECT height, time, value, units, address FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 ORDER BY height DESC LIMIT ?", (token, CHART_POINTS)).fetchall()
+                result["history"] = [{"height": h["height"], "time": h["time"], **pool_state(h["value"], h["units"], h["address"])} for h in reversed(history)]
+                result["share"] = tagged_hash(b"Vigilum/share", token)
+                result["share_holders"] = holders(result["share"])
+                orders = [out["order"] for outs in list(self.waiting.values()) for out in outs if out["kind"] == ORDER and out["token"] == token
+                          and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (out["txid"],)).fetchone()]
+                result["waiting"] = [{key: order[key] for key in ("kind", "amount", "second", "minimum")} for order in orders]
+        finally:
+            db.close()
+        return result
 
     def search(self, text):
         text = text.strip()
@@ -359,7 +456,7 @@ class Explorer:
         if ADDRESS.fullmatch(text) and self.rpc("validateaddress", text)["isvalid"]:
             return {"type": "address", "id": text}
         if HASH.fullmatch(text):
-            for kind, find in (("block", lambda: self.block(text, 0)), ("tx", lambda: self.transaction(text))):
+            for kind, find in (("block", lambda: self.block(text, 0)), ("tx", lambda: self.transaction(text)), ("token", lambda: self.token(text))):
                 try:
                     find()
                     return {"type": kind, "id": text}
@@ -392,6 +489,10 @@ class Explorer:
                 return self.address(address, page)
             case ["address", address, "coins"] if ADDRESS.fullmatch(address):
                 return self.coins(address)
+            case ["tokens"]:
+                return self.tokens(page, query.get("q", [""])[0][:64])
+            case ["token", token] if HASH.fullmatch(token):
+                return self.token(token)
             case ["search"]:
                 return self.search(query.get("q", [""])[0][:100])
         raise NotFound(path)
@@ -437,7 +538,7 @@ def make_handler(explorer):
             url = urlsplit(self.path)
             if url.path.startswith("/api/"):
                 return self.handle_api(lambda: explorer.answer(url.path, parse_qs(url.query)))
-            name = {"/": "index.html", "/explorer": "explorer.html"}.get(url.path, url.path[1:])
+            name = {"/": "index.html", "/explorer": "explorer.html", "/dex": "dex.html"}.get(url.path, url.path[1:])
             file = STATIC / name
             # Only files directly in the folder, by exact name.
             if name not in {f.name for f in STATIC.iterdir()} or file.suffix not in TYPES:

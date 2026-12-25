@@ -55,8 +55,14 @@
     const token = i => i.launch
       ? el("span", {}, t("Nieuw token: ", "New token: "), `${i.launch.symbol} (${i.launch.name}) `, el("span", { className: "id" }, i.launch.id))
       : el("span", {}, t(`${units(i.token.units)} eenheden van token `, `${units(i.token.units)} units of token `), el("span", { className: "id" }, i.token.id));
-    const place = i => i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
-    return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : t("Betaling", "Payment")), info([
+    const KIND = { buy: t("Koop bij pool van token ", "Buy from the pool of token "), sell: t("Verkoop aan pool van token ", "Sell to the pool of token "),
+                   add: t("Liquiditeit voor pool van token ", "Liquidity for the pool of token "), remove: t("Liquiditeit uit pool van token ", "Liquidity from the pool of token ") };
+    const pool = i => i.pool?.token
+      ? el("span", {}, t(`Pool met ${units(i.pool.units)} eenheden van token `, `Pool with ${units(i.pool.units)} units of token `), el("span", { className: "id" }, i.pool.token))
+      : i.order?.token ? el("span", {}, KIND[i.order.kind], el("span", { className: "id" }, i.order.token))
+      : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
+    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],
       ...(x.height !== null ? [[t("Blok", "Block"), link("block", x.height, number(x.height))], [t("Tijd", "Time"), when(x.time)]] : []),

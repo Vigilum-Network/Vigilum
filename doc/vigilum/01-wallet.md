@@ -71,6 +71,23 @@ De eerste opdracht start een token met 1.000.000 stuks en 2 decimalen. Dat kost 
 - `listtokens` toont naam en decimalen alleen voor tokens die je zelf startte.
 - De 24 woorden herstellen ook je tokens. De extensie toont tokens nog niet.
 
+## Ruilen en pools
+
+    vigilum-cli -testnet4 getpool <kenmerk>
+    vigilum-cli -testnet4 getpool <kenmerk> coins 100000000
+    vigilum-cli -testnet4 buytoken <kenmerk> 1
+    vigilum-cli -testnet4 selltoken <kenmerk> 150
+    vigilum-cli -testnet4 addliquidity <kenmerk> 100000 50
+    vigilum-cli -testnet4 removeliquidity <kenmerk> 5000
+
+- `getpool` toont de pool. Met `coins` (kopen) of `tokens` (verkopen) en een aantal in de kleinste eenheid toont het ook wat je nu zou krijgen.
+- `buytoken` betaalt VGLM en geeft tokens. `selltoken` doet het omgekeerde.
+- Het resultaat komt in hetzelfde blok als je opdracht. Zou je meer dan 0,5% minder krijgen dan verwacht, dan gaat de ruil niet door en komt alles terug, behalve de netwerkkost. Je kunt zelf een minimum meegeven.
+- Verschuift je ruil de prijs meer dan 1%, dan moet je zelf een minimum opgeven. Kleinere delen zijn vaak beter.
+- `addliquidity` geeft tokens en VGLM aan een pool. Heeft het token nog geen pool, dan start je er een en bepaal je de eerste prijs. **Je kunt hiermee verliezen**: verschuift de prijs, dan kan je deel minder waard worden dan wat je erin stak.
+- Je aandelen staan in `listtokens` met `shares_of`. Met `removeliquidity` haal je je deel eruit.
+- De kost van een opdracht kun je achteraf niet verhogen. De extensie kan nog niet ruilen.
+
 ## Wat nog niet kan
 
 Multisig, een wallet die alleen meekijkt, hardwarewallets en berichten ondertekenen.

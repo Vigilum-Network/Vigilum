@@ -23,6 +23,7 @@
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
+#include <test/util/random.h>
 
 #include <algorithm>
 #include <cassert>
@@ -434,6 +435,7 @@ FUZZ_TARGET(vigilum_swaps)
 
 FUZZ_TARGET(vigilum_pools)
 {
+    SeedRandomStateForTest(SeedRand::ZEROS);
     using namespace Consensus;
     g_mldsa_rules = true;
     FuzzedDataProvider provider{buffer.data(), buffer.size()};

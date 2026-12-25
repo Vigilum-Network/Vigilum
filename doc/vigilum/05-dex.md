@@ -2,8 +2,8 @@
 
 Stand op 25 december 2026:
 
-- **Gebouwd en getest op een eigen testnetwerk (stap 2):** blokken van 20 seconden, snellere verspreiding en tokens.
-- **Nog niet gebouwd (stap 3 en 4):** pools, ruilen en de DEX-pagina. De cijfers daarover komen uit een model, `contrib/vigilum/dex-simulation.py`.
+- **Gebouwd en getest (stap 2 en 3):** blokken van 20 seconden, snellere verspreiding, tokens, pools en ruilen. Voorlopig alleen met opdrachten in de wallet.
+- **Nog niet gebouwd (stap 4):** de DEX-pagina, ondertekenen met de extensie en een eerste pool.
 
 Er is geen onafhankelijke audit.
 
@@ -86,6 +86,7 @@ In tijd blijft het gelijk. Het maximum van 54 000 000 en de 54 jaar blijven geli
 
 De wallet berekent uit de wachtende ruilen wat je waarschijnlijk krijgt en toont dat als "verwacht". Het bedrag kan nog veranderen,
 maar nooit onder het minimum dat je zelf ondertekende. Wordt dat minimum niet gehaald, dan krijg je je inleg terug, min de netwerkkost.
+Nu houdt `getpool` alleen rekening met de pool na het laatste blok. Wachtende ruilen meetellen komt met de DEX-pagina.
 
 ## 2. Tokens
 
@@ -117,18 +118,62 @@ voor te veranderen. **De kanalen zelf bestaan nog niet.** Zo'n handtekening is g
 ## 3. Pools
 
 - Er is hooguit één pool per token, altijd tegen VGLM. Wie de eerste liquiditeit geeft, bepaalt de startprijs.
+- Niemand heeft een sleutel van een pool. Alleen de regels van de chain kunnen hem veranderen.
 - De eerste 1 000 kleinste aandelen blijven voor altijd vast. Zo kan niemand een pool leeghalen en de volgende gever bedriegen met afronding.
 - Een ruil kost 0,30%, volledig voor de gevers van liquiditeit. Er gaat niets naar de makers van Vigilum.
-- **Prijs.** Met `x` VGLM en `y` tokens in de pool, en `a` VGLM en `b` tokens die in dit blok geruild worden, is de prijs voor iedereen `(x + a) / (y + b)`. Dan blijft `x × y` gelijk, wat er ook geruild wordt. Afronden gebeurt altijd in het voordeel van de pool.
-- Haalt een ruil zijn minimum niet, dan valt hij weg en wordt de prijs opnieuw berekend, tot alles klopt.
-- Liquiditeit toevoegen en weghalen gebeurt na de ruilen van dat blok.
-- De opbrengst van een ruil wordt een gewone munt op je adres, met de waarde die het blok bepaalt. Je kunt ze dus pas uitgeven als de ruil in een blok staat.
+- **Prijs.** Met `x` VGLM en `y` tokens in de pool, en `a` VGLM en `b` tokens die in dit blok geruild worden (na de 0,30%), is de prijs voor iedereen `(x + a) / (y + b)`. Dan blijft `x × y` gelijk, wat er ook geruild wordt. Afronden gebeurt altijd in het voordeel van de pool.
+- Aandelen in een pool zijn zelf ook tokens. Je kunt ze dus versturen.
+
+### Hoe het werkt (`src/consensus/pool.h`)
+
+1. **Opdracht.** Wie wil ruilen, betaalt in een munt met een opdracht erop: wat je geeft, wat je minstens terug wilt, en je adres. Jouw handtekening beschermt dat allemaal.
+2. **Afrekening.** Een blok met opdrachten eindigt met één extra transactie. Die betaalt alle uitkomsten uit. Ze heeft geen handtekening, want **elke node berekent haar zelf** en weigert het blok als er iets afwijkt. Een miner kan er dus niets aan kiezen.
+3. **Terug.** Kan een opdracht niet binnen jouw grens, dan komt alles in hetzelfde blok terug, behalve de netwerkkost. Een opdracht blijft nooit hangen.
+
+Een pool is een gewone munt in de databank van de node, op een vaste plaats. Daardoor werken terugdraaien, herstarten en opnieuw opbouwen zoals bij alle munten.
+
+- Je opbrengst kun je uitgeven zodra de ruil in een blok staat, niet eerder.
+- Per betaling is er hooguit één opdracht. Wie een opdracht geeft, betaalt ook voor haar plaats in de afrekening (ongeveer 0,000038 VGLM extra).
 - De VGLM in pools telt mee in de uitgegeven munten. De controle "nooit meer dan 54 miljoen" blijft gelden.
 
-## 4. Aanvallen (model)
+### Wie gaat voor als niet alles past?
 
-240 000 willekeurige blokken met samen meer dan een miljoen ruilen: de pool verloor nooit waarde, niemand kreeg minder dan zijn minimum,
-de volgorde binnen het blok maakte niets uit, en een ruil opsplitsen leverde niets op.
+Eerst de ruil met de ruimste grens. Een ruil doet alleen mee als hij en iedereen die al meedoet, hun minimum nog krijgen.
+
+Mijn eerste model deed het anders: alles tegelijk meetellen en dan laten wegvallen wat niet lukt. Dat had een zwakte. Een reusachtige
+nepopdracht met een onmogelijk minimum duwde eerlijke ruilen uit het blok en kreeg daarna zelf alles terug. Dat kan nu niet meer: een opdracht
+die niet doorgaat, neemt nooit de plaats van een andere in.
+
+Een grens blijft: twee ruilen die alleen sámen kunnen, omdat ze geen enkele speling laten, vallen allebei weg.
+
+Opdrachten: zie [01-wallet.md](01-wallet.md).
+
+## 4. Aanvallen
+
+**Nagebootst met echte nodes** (`feature_vigilum_pools.py`). Al deze pogingen worden geweigerd:
+
+- een miner verandert, vervalst, verplaatst, verdubbelt of vergeet de afrekening;
+- een miner zet een afrekening van een ouder blok in het nieuwe, of maakt er een zonder opdrachten;
+- iemand geeft een pool of een opdracht uit met een gewone betaling;
+- iemand verandert de grens of het adres in een opdracht;
+- iemand belooft tokens die hij niet heeft.
+
+**Fouten die de tests in mijn eerste versie vonden, en die nu hersteld zijn**
+
+| Fout | Gevolg als die was blijven staan |
+|---|---|
+| Een valse afrekening midden in een blok sloeg alle controles over | **Ernstig:** een miner had munten kunnen maken, en een node kon stoppen |
+| De wallet zag twee uitbetalingen uit dezelfde pool als dubbel uitgegeven | Verkeerd saldo |
+| Munten die terugkwamen, zaten bij de tokens verstopt | Leek op verlies |
+| De explorer kende de vaste plaats van een pool niet | Explorer stopt |
+
+Dat zulke fouten gevonden worden, is goed. Het bewijst niet dat er geen andere meer zijn.
+
+**Willekeurige invoer.** Ongeveer 290 000 fuzzrondes op ruilen en afrekeningen, zonder fout. Daarna zijn er met opzet 8 fouten in de regels gezet, zoals verkeerd afronden, aandelen te veel uitbetalen en een
+grens overslaan. De tests vonden ze alle 8.
+
+**Model.** 120 000 willekeurige blokken: de pool verloor nooit waarde, niemand kreeg minder dan zijn minimum, de volgorde binnen het blok
+maakte niets uit, en een ruil opsplitsen leverde niets op.
 
 **Voordringen** (een aanvaller koopt vlak voor jou en verkoopt vlak na jou). Pool van 100 000 VGLM, grens van de koper 1%:
 
@@ -143,11 +188,14 @@ de volgorde binnen het blok maakte niets uit, en een ruil opsplitsen leverde nie
 Eén prijs per blok stopt dus de gewone aanval, maar **niet volledig die van een miner** die je ruil bewust tegenhoudt. Bij grote ruilen
 in een kleine pool is dat bijna even erg als elders. Daarom:
 
-- de wallet stelt standaard een krappe grens in (voorstel 0,5%);
-- de wallet waarschuwt als een ruil meer dan 1% van de pool is, en stelt voor hem te spreiden.
+- de wallet laat de uitkomst standaard hooguit 0,5% slechter worden;
+- de wallet weigert een ruil die de prijs meer dan 1% verschuift, tot je zelf een minimum opgeeft.
 
-**Wat dit ontwerp niet oplost**
+**Wat dit niet oplost**
 
+- Een miner kan een opdracht weglaten of uitstellen, zoals elke betaling.
+- Een opdracht die niet doorgaat, kost toch de netwerkkost.
+- VGLM in een pool kan in jaar 55 tot 59 de airdrop niet claimen. Haal ze er dan eerst uit.
 - Gevers van liquiditeit kunnen verlies maken als de prijs verschuift, ook zonder aanval.
 - Wie de meeste tokens heeft, kan ze verkopen en de pool bijna leegtrekken ("rug pull"). De website kan alleen tonen wie hoeveel bezit.
 - Nagemaakte tokens zijn niet tegen te houden, alleen te herkennen aan het kenmerk.
@@ -163,5 +211,5 @@ openbaar aanbod zijn ([ESMA](https://www.esma.europa.eu/node/222469)). Ook wie a
 
 1. Ontwerp en simulatie. **Klaar.**
 2. Nieuwe bloktijd, en tokens in de chain: starten, versturen, ontvangen, met tests. **Klaar.**
-3. Pools en ruilen in de chain, met tests, fuzzing en nagebootste aanvallen.
+3. Pools en ruilen in de chain, met tests, fuzzing en nagebootste aanvallen. **Klaar.**
 4. DEX-pagina, ondertekenen met de extensie, en de eerste pool met **testmunten**.

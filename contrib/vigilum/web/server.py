@@ -10,6 +10,7 @@ Amounts in the API are whole units: 1 VGLM = 100,000,000 units.
 """
 import argparse
 import base64
+import hashlib
 import http.client
 import json
 import re
@@ -25,6 +26,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
 HASH = re.compile(r"[0-9a-f]{64}")
 TOKEN = re.compile("28[0-9a-f]{80}750020[0-9a-f]{64}")
+ORDER = re.compile("39[0-9a-f]{114}750020[0-9a-f]{64}")
+SETTLEMENT = 56 # version of the transaction that carries out the orders for pools
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
 HEIGHT = re.compile(r"[0-9]{1,9}")
 PAGE = 25
@@ -47,6 +50,19 @@ TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 CHART_POINTS = 240
 RATE_BLOCKS = 30
+
+
+def pool_scripts(tx):
+    """For every pool that a settlement changes: the place of its coin, and the first and last script that it can have."""
+    if tx["version"] != SETTLEMENT:
+        return {}
+    result = {}
+    tag = hashlib.sha256(b"Vigilum/pool").digest()
+    for out in tx["vout"]:
+        if "pool" in out:
+            token = bytes.fromhex(out["pool"]["token"])[::-1]
+            result[hashlib.sha256(tag + tag + token).digest()[::-1].hex()] = f"30{token.hex()}", f"30{token.hex()}g"
+    return result
 
 
 class RPCError(Exception):
@@ -150,8 +166,13 @@ class Explorer:
             return # the genesis block has no coins that exist
         for pos, tx in enumerate(block["tx"]):
             db.execute("INSERT INTO txs VALUES (?, ?, ?)", (tx["txid"], height, pos))
+            pools = pool_scripts(tx)
             for vin in tx["vin"]:
-                if "txid" in vin:
+                if vin.get("txid") in pools:
+                    # A pool is not at the id of a transaction. In the index it is, so look for the only one that is not spent.
+                    changed = db.execute("UPDATE coins SET spent_txid = ?, spent_height = ? WHERE address BETWEEN ? AND ? AND spent_txid IS NULL", (tx["txid"], height, *pools[vin["txid"]]))
+                    assert changed.rowcount == 1, "a pool is missing from the index"
+                elif "txid" in vin:
                     changed = db.execute("UPDATE coins SET spent_txid = ?, spent_height = ? WHERE txid = ? AND n = ? AND spent_txid IS NULL", (tx["txid"], height, vin["txid"], vin["vout"]))
                     assert changed.rowcount == 1, "a spent coin is missing from the index"
             for out in tx["vout"]:
@@ -257,9 +278,14 @@ class Explorer:
                 if not raw:
                     raise NotFound("transaction")
             inputs = []
+            pools = pool_scripts(raw)
             for vin in raw["vin"]:
                 if "txid" not in vin:
                     inputs.append({"coinbase": True})
+                    continue
+                if vin["txid"] in pools:
+                    coin = db.execute("SELECT value FROM coins WHERE address BETWEEN ? AND ? AND spent_txid = ?", (*pools[vin["txid"]], txid)).fetchone()
+                    inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": None, "value": coin["value"] if coin else None, "token": None, "pool": True})
                     continue
                 coin = db.execute("SELECT address, value FROM coins WHERE txid = ? AND n = ?", (vin["txid"], vin["vout"])).fetchone()
                 if not coin and vin["txid"] in self.mempool:
@@ -268,19 +294,20 @@ class Explorer:
                 # Outputs without an address are in the index with their script. If that holds tokens, the first part is the id and the amount.
                 script = coin["address"] if coin and not ADDRESS.fullmatch(coin["address"]) else ""
                 token = {"id": bytes.fromhex(script[2:66])[::-1].hex(), "units": str(int.from_bytes(bytes.fromhex(script[66:82]), "little"))} if TOKEN.fullmatch(script) else None
-                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if coin and not script else None, "value": coin["value"] if coin else None, "token": token})
+                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if coin and not script else None, "value": coin["value"] if coin else None, "token": token,
+                               "order": bool(ORDER.fullmatch(script))})
             outputs = []
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
                 outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address"),
-                                "token": out.get("token"), "launch": out.get("token_launch"),
+                                "token": out.get("token"), "launch": out.get("token_launch"), "order": out.get("order"), "pool": out.get("pool"),
                                 "data": out["scriptPubKey"]["hex"] if out["scriptPubKey"]["type"] == "nulldata" else None, "spent_by": spent["spent_txid"] if spent else None})
         finally:
             db.close()
         # The airdrop gives a claim (version 55) more than it spends, so there the difference is not a fee.
         known = all(i.get("value") is not None for i in inputs)
         claim = raw["version"] == 55
-        return {"txid": txid, "size": raw["size"], "claim": claim, "height": row["height"] if row else None, "block": row["hash"] if row else None, "time": row["time"] if row else None,
+        return {"txid": txid, "size": raw["size"], "claim": claim, "settlement": raw["version"] == SETTLEMENT, "height": row["height"] if row else None, "block": row["hash"] if row else None, "time": row["time"] if row else None,
                 "confirmations": tip - row["height"] + 1 if row else 0, "inputs": inputs, "outputs": outputs,
                 "fee": sum(i["value"] for i in inputs) - sum(o["value"] for o in outputs) if known and not claim else None}
 

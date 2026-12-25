@@ -241,8 +241,8 @@ BOOST_AUTO_TEST_CASE(headers_sync_checks_difficulty)
     for (size_t i{0}; i < headers.size(); ++i) {
         auto& header{headers[i]};
         header.hashPrevBlock = prev;
-        // The first block is late, blocks are irregular, and there is a gap of two days.
-        header.nTime = genesis.nTime + 90'000 + i * 20 + m_rng.randrange(300) + (i > 300 ? 172'800 : 0);
+        // Blocks come too fast, so the difficulty rises, they are irregular, and there is a gap of two days.
+        header.nTime = genesis.nTime + i * 5 + m_rng.randrange(300) + (i > 300 ? 172'800 : 0);
         header.nBits = GetNextWorkRequired(i ? &index.back() : &genesis, &header, params);
         prev = header.GetHash();
         auto& entry{index.emplace_back(header)};
@@ -251,7 +251,7 @@ BOOST_AUTO_TEST_CASE(headers_sync_checks_difficulty)
         entry.pprev = i ? &index[i - 1] : &genesis;
         entry.BuildSkip();
     }
-    BOOST_CHECK(headers[299].nBits != headers[0].nBits);
+    BOOST_CHECK(headers[299].nBits != headers[0].nBits && headers[400].nBits != headers[299].nBits);
     const HeadersSyncParams sync_params{.commitment_period = 50, .redownload_buffer_size = 100};
     arith_uint256 work{genesis.nChainWork};
     for (const auto& header : headers) work += GetBlockProof(header);

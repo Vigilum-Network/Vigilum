@@ -868,7 +868,14 @@ util::Result<SelectionResult> SelectCoins(const CWallet& wallet, CoinsResult& av
     }
 
     // Start wallet Coin Selection procedure
-    auto op_selection_result = AutomaticCoinSelection(wallet, available_coins, selection_target, coin_selection_params);
+    // Leave room for the coins that were already chosen. With large signatures even one of those can make the transaction too large.
+    CoinSelectionParams automatic_params{coin_selection_params};
+    if (!pre_set_inputs.coins.empty()) {
+        int preset_weight{0};
+        for (const auto& coin : preset_coin_set) preset_weight += coin->input_bytes * WITNESS_SCALE_FACTOR;
+        automatic_params.m_max_tx_weight = coin_selection_params.m_max_tx_weight.value_or(MAX_STANDARD_TX_WEIGHT) - preset_weight;
+    }
+    auto op_selection_result = AutomaticCoinSelection(wallet, available_coins, selection_target, automatic_params);
     if (!op_selection_result) return op_selection_result;
 
     // If needed, add preset inputs to the automatic coin selection result

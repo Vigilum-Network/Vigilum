@@ -72,6 +72,7 @@ class PoolsTest(BitcoinTestFramework):
         self.test_steal()
         self.test_huge_order_pushes_nobody_out()
         self.test_liquidity()
+        self.test_many_small_coins()
         self.test_reorganization()
         self.test_many_orders()
         self.test_restart()
@@ -360,6 +361,27 @@ class PoolsTest(BitcoinTestFramework):
         assert_raises_rpc_error(-8, None, self.alice.removeliquidity, self.ice, 1)
         self.check_books()
         self.alice.addliquidity(self.ice, 500_000, 50)
+        self.mine()
+        self.check_books()
+
+    def test_many_small_coins(self):
+        self.log.info("A miner with hundreds of small coins can still fill a pool")
+        self.nodes[1].createwallet("miner")
+        miner = self.nodes[1].get_wallet_rpc("miner")
+        for amount, count in ((1.5, 100), (1.5, 100), (1.5, 100), (38, 15)):
+            self.bob.sendmany("", {miner.getnewaddress(): amount for _ in range(count)})
+            self.mine()
+        self.bob.sendtoken(miner.getnewaddress(), self.ice, 8_000)
+        self.mine()
+        # The tokens are chosen first. The wallet must count their size when it chooses the coins.
+        for amount in (500, 30, 20, 10):
+            before = self.pool()
+            miner.addliquidity(self.ice, 1_000, amount)
+            self.mine()
+            assert_greater_than(self.pool()[2], before[2])
+        # Everything goes back to Bob, so that the books of the other tests stay simple.
+        miner.sendtoken(self.bob.getnewaddress(), self.share, self.units(miner, self.share))
+        miner.sendtoken(self.bob.getnewaddress(), self.ice, self.units(miner, self.ice))
         self.mine()
         self.check_books()
 

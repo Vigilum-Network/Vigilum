@@ -69,12 +69,14 @@ function flake(id) {
   return svg;
 }
 const percent = (part, whole) => BigInt(whole) ? number(Number(BigInt(part) * 1000000n / BigInt(whole)) / 10000, 2) + "%" : "–";
-// Prices. Tokens can be worth very little. Then the price is for a thousand or a million of them.
+// Prices: how many tokens there are for 1 VGLM. The chart shows the opposite, so that it goes up when the token gets more expensive;
+// a token can be worth very little, and then the chart is about a thousand or a million of them.
 const digits = value => value === 0 ? "0" : number(value, value >= 1000 ? 0 : Math.min(12, Math.max(2, 3 - Math.floor(Math.log10(value))))).replace(/([.,]\d*?)0+$/, "$1").replace(/[.,]$/, "");
 const price = (pool, decimals, per = 1) => pool.coins / 1e8 / (Number(pool.units) / 10 ** decimals) * per;
 const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && price(pool, decimals, per) < 0.01) per *= 1000; return per; };
-const priceText = (pool, token) => { const per = scale(pool, token.decimals); return `${digits(price(pool, token.decimals, per))} VGLM` + (per > 1 ? ` per ${number(per)} ${token.symbol}` : ""); };
-const priceFact = x => { const per = scale(x.pool, x.decimals); return [t("Prijs", "Price") + (per > 1 ? ` per ${number(per)} ${x.symbol}` : ""), `${digits(price(x.pool, x.decimals, per))} VGLM`]; };
+const forOne = (pool, token) => { const many = 1 / price(pool, token.decimals); return `${many >= 1000 ? number(many) : digits(many)} ${token.symbol}`; };
+const priceText = (pool, token) => `1 VGLM = ${forOne(pool, token)}`;
+const priceFact = x => [t("Voor 1 VGLM", "For 1 VGLM"), forOne(x.pool, x)];
 const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
 // Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });
@@ -110,9 +112,9 @@ const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2
 const showPrice = x => {
   const per = scale(x.pool, x.decimals);
   showChart("price", {
-    line: true, least: 0, format: value => digits(value), column: () => t("Prijs", "Price"),
+    line: true, least: 0, format: value => digits(value), column: () => `VGLM ${t("per", "per")} ${number(per)} ${x.symbol}`,
     points: s => s.history.map(h => ({ height: h.height, value: price(h, x.decimals, per) })),
-    headline: p => [`${digits(p.at(-1).value)} VGLM`, t(`per ${number(per)} ${x.symbol}. Elk punt is een blok waarin de pool veranderde`, `per ${number(per)} ${x.symbol}. Each point is a block that changed the pool`)],
+    headline: () => [priceText(x.pool, x), t(`De lijn is de waarde van ${number(per)} ${x.symbol} in VGLM: gaat ze omhoog, dan wordt ${x.symbol} duurder. Elk punt is een blok waarin de pool veranderde`, `The line is the value of ${number(per)} ${x.symbol} in VGLM: when it goes up, ${x.symbol} gets more expensive. Each point is a block that changed the pool`)],
   }, x);
 };
 const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));

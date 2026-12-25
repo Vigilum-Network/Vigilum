@@ -56,7 +56,7 @@ Elke tokenpagina en het ruilscherm tonen feiten, geen oordeel:
 - Bij een rood punt vraagt de extensie een extra bevestiging, met de reden erbij.
 - De grenzen zijn een voorstel. Ze staan in de site, niet in de keten.
 - **We schrijven nooit "veilig" of "gecontroleerd".** Alleen wat er te zien is.
-- Bij de tokenstart stelt ArcticOwl "pool 12 maanden vastzetten" voor. De maker mag dat weigeren, maar dan ziet iedereen dat.
+- **Vastzetten is niet verplicht** (beslist op 25 december 2026). ArcticOwl stelt 12 maanden voor, en de maker mag weigeren. Dan krijgt het token overal het label **"Pool staat niet vast: de maker kan die leeghalen"**. De maker kan dat label niet weghalen, behalve door de pool alsnog vast te zetten.
 
 ## 5. Wat overblijft
 

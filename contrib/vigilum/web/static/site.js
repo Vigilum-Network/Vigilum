@@ -49,6 +49,22 @@ const el = (tag, props = {}, ...children) => {
 const table = (heads, rows) => el("div", { className: "scroll" }, el("table", {},
   el("thead", {}, el("tr", {}, ...heads.map(([text, cls]) => el("th", { className: cls || "" }, text)))),
   el("tbody", {}, ...rows.map(cells => el("tr", {}, ...cells.map((c, i) => el("td", { className: heads[i][1] || "" }, c)))))));
+// A snowflake drawn from the id of a token. Tokens can share a name, but not an id.
+function flake(id) {
+  const NS = "http://www.w3.org/2000/svg", at = i => parseInt(id[i], 16), svg = document.createElementNS(NS, "svg");
+  const draw = (name, attributes) => { const e = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v); svg.append(e); };
+  svg.setAttribute("viewBox", "-50 -50 100 100");
+  svg.setAttribute("class", "flake");
+  svg.setAttribute("aria-hidden", "true");
+  const hue = 150 + parseInt(id.slice(0, 2), 16) / 255 * 150;
+  draw("circle", { r: 50, fill: `hsl(${hue} 70% 17%)` });
+  let arm = "M0 0V-39";
+  for (const [i, y] of [9, 18, 27, 34].entries()) { const d = at(2 + i) * (39 - y / 2) / 30; if (d > 1) arm += `M${-d} ${-y - d * 0.7}L0 ${-y}L${d} ${-y - d * 0.7}`; }
+  if (at(6) & 1) arm += "M-5 -39H5";
+  for (let k = 0; k < 6; ++k) draw("path", { d: arm, transform: `rotate(${k * 60})`, fill: "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  if (at(7) > 5) draw("circle", { r: 3 + at(7) / 2, fill: at(6) & 2 ? `hsl(${hue} 85% 82%)` : "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3 });
+  return svg;
+}
 const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
 document.addEventListener("DOMContentLoaded", () => {
   const button = document.getElementById("language");

@@ -69,7 +69,7 @@ De eerste opdracht start een token met 1.000.000 stuks en 2 decimalen. Dat kost 
 - Gewone betalingen gebruiken nooit munten waar tokens aan vastzitten.
 - De kost van een betaling met tokens kun je achteraf niet verhogen.
 - `listtokens` toont naam en decimalen alleen voor tokens die je zelf startte.
-- De 24 woorden herstellen ook je tokens. De extensie toont tokens nog niet.
+- De 24 woorden herstellen ook je tokens. De extensie toont ze ook.
 
 ## Ruilen en pools
 
@@ -86,7 +86,7 @@ De eerste opdracht start een token met 1.000.000 stuks en 2 decimalen. Dat kost 
 - Verschuift je ruil de prijs meer dan 1%, dan moet je zelf een minimum opgeven. Kleinere delen zijn vaak beter.
 - `addliquidity` geeft tokens en VGLM aan een pool. Heeft het token nog geen pool, dan start je er een en bepaal je de eerste prijs. **Je kunt hiermee verliezen**: verschuift de prijs, dan kan je deel minder waard worden dan wat je erin stak.
 - Je aandelen staan in `listtokens` met `shares_of`. Met `removeliquidity` haal je je deel eruit.
-- De kost van een opdracht kun je achteraf niet verhogen. De extensie kan nog niet ruilen.
+- De kost van een opdracht kun je achteraf niet verhogen. Ruilen kan ook met de extensie: zie [04-extensie.md](04-extensie.md).
 
 ## Wat nog niet kan
 

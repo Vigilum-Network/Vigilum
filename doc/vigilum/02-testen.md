@@ -86,3 +86,18 @@ De startpagina toont drie grafieken uit `/api/stats`:
 - **Tijd per blok:** het verschil tussen de tijden in twee opeenvolgende blokken, voor de laatste 60 blokken. Een nieuw netwerk begint makkelijk, dus blokken komen eerst veel te snel. De moeilijkheid verdubbelt telkens als de keten 3 uur voorloopt, tot een blok gemiddeld 1 minuut duurt.
 - **Snelheid van betalingen:** de tijd tussen het moment waarop de node een betaling zag en het moment waarop de explorer het blok zag. Betalingen die tussen twee controles al in een blok zitten, worden niet gemeten. Het gemiddelde is daardoor iets te hoog als blokken erg snel komen.
 - **Rekenkracht:** het werk van de laatste 30 blokken gedeeld door hun tijd. Het is een schatting, die ook door toeval op en neer gaat.
+
+## Beelden van de website
+
+De ijs-V, de keten van blokken en de munten zijn eigen 3D-beelden. Ze worden gemaakt met Blender 5.3 uit één script, `contrib/vigilum/web/art/scenes.py`:
+
+```
+blender -b --factory-startup -P scenes.py -- hero hero.png 2240 64
+blender -b --factory-startup -P scenes.py -- tall tall.png 1080 64
+blender -b --factory-startup -P scenes.py -- chain chain.png 1800 64
+blender -b --factory-startup -P scenes.py -- coin coin.png 1100 64
+```
+
+Op de site staan ze als WebP. De website laadt nog altijd niets van andere websites. `tall` is voor telefoons.
+
+De ruilpagina en de extensie worden samen getest in een echte browser, tegen een eigen testketen: token starten, pool starten, ruilen, liquiditeit opnemen, vreemde verzoeken en een nepopdracht in de wachtrij.

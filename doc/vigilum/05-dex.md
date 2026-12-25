@@ -2,8 +2,8 @@
 
 Stand op 25 december 2026:
 
-- **Gebouwd en getest (stap 2 en 3):** blokken van 20 seconden, snellere verspreiding, tokens, pools en ruilen. Voorlopig alleen met opdrachten in de wallet.
-- **Nog niet gebouwd (stap 4):** de DEX-pagina, ondertekenen met de extensie en een eerste pool.
+- **Gebouwd en getest (stap 2 tot 4):** blokken van 20 seconden, snellere verspreiding, tokens, pools, ruilen, de DEX-pagina, ondertekenen met de extensie, en een eerste pool met testmunten.
+- **Alleen op het eigen testnet.** Er is niets online gezet.
 
 Er is geen onafhankelijke audit.
 
@@ -22,7 +22,7 @@ Een ruil is pas echt gebeurd als hij in een blok staat. Drie manieren om dat sne
 |---|---|---|
 | Eén centrale computer die de volgorde bepaalt, zoals Arbitrum | minder dan 1 s | Afgeraden: die computer kan stoppen, weigeren of voordringen. Dat past niet bij "iedereen mag minen". |
 | Kortere bloktijd | 20 s gemiddeld | **Gekozen en gebouwd** |
-| Verwachte uitkomst tonen voor het blok er is | enkele seconden | **Voorstel**, maar het is een voorspelling en geen zekerheid |
+| Verwachte uitkomst tonen voor het blok er is | enkele seconden | **Gebouwd**, maar het is een voorspelling en geen zekerheid |
 
 ### Bloktijd (model)
 
@@ -86,7 +86,7 @@ In tijd blijft het gelijk. Het maximum van 54 000 000 en de 54 jaar blijven geli
 
 De wallet berekent uit de wachtende ruilen wat je waarschijnlijk krijgt en toont dat als "verwacht". Het bedrag kan nog veranderen,
 maar nooit onder het minimum dat je zelf ondertekende. Wordt dat minimum niet gehaald, dan krijg je je inleg terug, min de netwerkkost.
-Nu houdt `getpool` alleen rekening met de pool na het laatste blok. Wachtende ruilen meetellen komt met de DEX-pagina.
+De DEX-pagina en de extensie tellen wachtende ruilen mee. `getpool` kijkt alleen naar de pool na het laatste blok.
 
 ## 2. Tokens
 
@@ -147,6 +147,17 @@ die niet doorgaat, neemt nooit de plaats van een andere in.
 Een grens blijft: twee ruilen die alleen sámen kunnen, omdat ze geen enkele speling laten, vallen allebei weg.
 
 Opdrachten: zie [01-wallet.md](01-wallet.md).
+
+### De DEX-pagina
+
+`/dex` op de website toont alle tokens, de prijs, de pool, de grafiek van de prijs en de grootste bezitters. Tekenen gebeurt in de
+extensie: zie [04-extensie.md](04-extensie.md). De volgorde van de lijst is hoeveel VGLM er in de pool zit; dat is geen aanbeveling.
+Eén persoon kan zijn tokens over veel adressen spreiden. De lijst van bezitters toont dus het kleinste deel dat iemand kan hebben, niet het grootste.
+
+**Kleine munten.** Een betaling kan hooguit ongeveer 25 munten samenvoegen, omdat handtekeningen groot zijn. Een miner met honderden
+beloningen van 1,54 VGLM kan dus geen 500 VGLM in één keer in een pool leggen. Voeg ze eerst samen met `sendall`, in groepen van 25.
+
+**Eerste pool op het eigen testnet:** TEST (kenmerk `1ae086d3…f201ba`), gestart met 500 VGLM en 500 000 TEST.
 
 ## 4. Aanvallen
 
@@ -212,4 +223,4 @@ openbaar aanbod zijn ([ESMA](https://www.esma.europa.eu/node/222469)). Ook wie a
 1. Ontwerp en simulatie. **Klaar.**
 2. Nieuwe bloktijd, en tokens in de chain: starten, versturen, ontvangen, met tests. **Klaar.**
 3. Pools en ruilen in de chain, met tests, fuzzing en nagebootste aanvallen. **Klaar.**
-4. DEX-pagina, ondertekenen met de extensie, en de eerste pool met **testmunten**.
+4. DEX-pagina, ondertekenen met de extensie, en de eerste pool met **testmunten**. **Klaar.**

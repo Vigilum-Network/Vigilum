@@ -10,6 +10,7 @@
 #include <consensus/issuance.h>
 #include <consensus/consensus.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/validation.h>
 #include <crypto/hex_base.h>
@@ -433,8 +434,9 @@ void ScriptToUniv(const CScript& script, UniValue& out, bool include_hex, bool i
 }
 
 /** Tokens are not in the "address" of an output, so that software that does not know tokens cannot take it for ordinary coins. */
-static void TokenToUniv(const CTransaction& tx, const CScript& script, UniValue& out)
+static void TokenToUniv(const CTransaction& tx, const CTxOut& txout, UniValue& out)
 {
+    const CScript& script{txout.scriptPubKey};
     if (const auto token{Consensus::GetToken(script)}) {
         CTxDestination owner;
         ExtractDestination(Consensus::WithoutToken(script), owner);
@@ -444,6 +446,24 @@ static void TokenToUniv(const CTransaction& tx, const CScript& script, UniValue&
         obj.pushKV("units", util::ToString(token->amount));
         obj.pushKV("address", EncodeDestination(owner));
         out.pushKV("token", std::move(obj));
+    } else if (const auto order{Consensus::GetOrder(txout)}) {
+        static constexpr const char* KINDS[]{"buy", "sell", "add", "remove"};
+        CTxDestination owner;
+        ExtractDestination(order->owner, owner);
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("kind", KINDS[int(order->kind) - 1]);
+        obj.pushKV("token", order->token.GetHex());
+        obj.pushKV("amount", util::ToString(order->amount));
+        obj.pushKV("second", util::ToString(order->second));
+        obj.pushKV("minimum", util::ToString(order->minimum));
+        obj.pushKV("address", EncodeDestination(owner));
+        out.pushKV("order", std::move(obj));
+    } else if (const auto pool{Consensus::GetPool(txout)}; pool && Consensus::IsSettlement(tx)) {
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("token", pool->first.GetHex());
+        obj.pushKV("units", util::ToString(pool->second.tokens));
+        obj.pushKV("shares", util::ToString(pool->second.shares));
+        out.pushKV("pool", std::move(obj));
     } else if (const auto launch{Consensus::GetTokenLaunch(script)}; launch && !tx.IsCoinBase() && !tx.vin.empty()) {
         UniValue obj{UniValue::VOBJ};
         obj.pushKV("id", Consensus::GetNewTokenId(tx.vin[0].prevout).GetHex());
@@ -533,7 +553,7 @@ void TxToUniv(const CTransaction& tx, const uint256& block_hash, UniValue& entry
         UniValue o(UniValue::VOBJ);
         ScriptToUniv(txout.scriptPubKey, /*out=*/o, /*include_hex=*/true, /*include_address=*/true);
         out.pushKV("scriptPubKey", std::move(o));
-        if (Consensus::g_mldsa_rules) TokenToUniv(tx, txout.scriptPubKey, out);
+        if (Consensus::g_mldsa_rules) TokenToUniv(tx, txout, out);
 
         if (is_change_func && is_change_func(txout)) {
             out.pushKV("ischange", true);

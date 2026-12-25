@@ -4,6 +4,7 @@
 
 #include <consensus/issuance.h>
 
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/params.h>
 
@@ -88,8 +89,10 @@ FeeRules GetFeeRules(const Issuance& issuance, int height, const FeePot& previou
 
 CAmount GetMinimumFee(const CTransaction& tx, const FeeRules& rules)
 {
-    if (rules.minimum_per_vbyte == 0) return 0;
-    const CAmount fee{rules.minimum_per_vbyte * ((GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR)};
+    // The room that a settlement takes is paid by the orders in it.
+    if (rules.minimum_per_vbyte == 0 || IsSettlement(tx)) return 0;
+    const int64_t settlement_vbytes{GetOrder(tx) ? ORDER_SETTLEMENT_VBYTES : 0};
+    const CAmount fee{rules.minimum_per_vbyte * ((GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR + settlement_vbytes)};
     return GetTokenLaunch(tx) ? fee + TOKEN_LAUNCH_FEE : fee;
 }
 

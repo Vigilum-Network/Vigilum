@@ -10,6 +10,7 @@
 #include <coins.h>
 #include <common/args.h>
 #include <consensus/amount.h>
+#include <consensus/pool.h>
 #include <crypto/muhash.h>
 #include <dbwrapper.h>
 #include <index/base.h>
@@ -134,7 +135,7 @@ bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
             for (uint32_t j = 0; j < tx->vout.size(); ++j) {
                 const CTxOut& out{tx->vout[j]};
                 const Coin coin{out, block.height, is_coinbase};
-                const COutPoint outpoint{tx->GetHash(), j};
+                const COutPoint outpoint{Consensus::GetCoinOutPoint(*tx, j)};
 
                 // Skip unspendable coins
                 if (coin.out.scriptPubKey.IsUnspendable()) {
@@ -363,7 +364,7 @@ bool CoinStatsIndex::RevertBlock(const interfaces::BlockInfo& block)
 
         for (uint32_t j = 0; j < tx->vout.size(); ++j) {
             const CTxOut& out{tx->vout[j]};
-            const COutPoint outpoint{tx->GetHash(), j};
+            const COutPoint outpoint{Consensus::GetCoinOutPoint(*tx, j)};
             const Coin coin{out, block.height, is_coinbase};
 
             if (!coin.out.scriptPubKey.IsUnspendable()) {

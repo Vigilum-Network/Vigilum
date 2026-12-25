@@ -15,6 +15,7 @@
 #include <consensus/consensus.h>
 #include <consensus/mldsa_rules.h>
 #include <consensus/merkle.h>
+#include <consensus/pool.h>
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
@@ -2231,7 +2232,6 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     // undo transactions in reverse order
     for (int i = block.vtx.size() - 1; i >= 0; i--) {
         const CTransaction &tx = *(block.vtx[i]);
-        Txid hash = tx.GetHash();
         bool is_coinbase = tx.IsCoinBase();
         bool is_bip30_exception = (is_coinbase && !fEnforceBIP30);
 
@@ -2239,7 +2239,7 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
         // exactly.
         for (size_t o = 0; o < tx.vout.size(); o++) {
             if (!tx.vout[o].scriptPubKey.IsUnspendable()) {
-                COutPoint out(hash, o);
+                const COutPoint out{Consensus::GetCoinOutPoint(tx, o)};
                 Coin coin;
                 bool is_spent = view.SpendCoin(out, &coin);
                 if (!is_spent || tx.vout[o] != coin.out || pindex->nHeight != coin.nHeight || is_coinbase != coin.IsCoinBase()) {
@@ -2559,7 +2559,20 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
         nInputs += tx.vin.size();
 
-        if (!tx.IsCoinBase())
+        // A block with orders ends with their settlement. Every node calculates it, so there is nothing to choose for the miner.
+        // Anywhere else in the block, CheckTxInputs() refuses it.
+        const bool is_last{Consensus::g_mldsa_rules && i + 1 == block.vtx.size()};
+        const bool is_settlement{is_last && !tx.IsCoinBase() && Consensus::IsSettlement(tx)};
+        if (is_last) {
+            const std::span<const CTransactionRef> others{std::span{block.vtx}.first(is_settlement ? i : i + 1)};
+            const auto expected{Consensus::MakeSettlement(others, view)};
+            if (is_settlement != (expected != nullptr) || (expected && expected->GetWitnessHash() != tx.GetWitnessHash())) {
+                state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-settlement", strprintf("the last transaction must be the settlement %s", expected ? expected->GetHash().ToString() : "of nothing"));
+                break;
+            }
+        }
+
+        if (!tx.IsCoinBase() && !is_settlement)
         {
             CAmount txfee = 0;
             TxValidationState tx_state;
@@ -2605,7 +2618,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             break;
         }
 
-        if (!tx.IsCoinBase() && fScriptChecks)
+        if (!tx.IsCoinBase() && !is_settlement && fScriptChecks)
         {
             bool fCacheResults = fJustCheck; /* Don't cache results if we're actually connecting blocks (still consult the cache, though) */
             bool tx_ok;

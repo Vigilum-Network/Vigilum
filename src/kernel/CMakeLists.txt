@@ -24,6 +24,7 @@ add_library(bitcoinkernel
   ../compressor.cpp
   ../consensus/merkle.cpp
   ../consensus/issuance.cpp
+  ../consensus/pool.cpp
   ../consensus/token.cpp
   ../consensus/tx_check.cpp
   ../consensus/tx_verify.cpp

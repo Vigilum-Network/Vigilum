@@ -18,6 +18,7 @@
 #include <consensus/mldsa_rules.h>
 #include <consensus/merkle.h>
 #include <consensus/params.h>
+#include <consensus/pool.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <crypto/hex_base.h>
@@ -422,6 +423,10 @@ static RPCMethod generateblock()
 
         // Add transactions
         block.vtx.insert(block.vtx.end(), txs.begin(), txs.end());
+        if (Consensus::g_mldsa_rules && !Consensus::IsSettlement(*block.vtx.back())) {
+            LOCK(::cs_main);
+            if (auto settlement{Consensus::MakeSettlement(block.vtx, chainman.ActiveChainstate().CoinsTip())}) block.vtx.push_back(std::move(settlement));
+        }
         RegenerateCommitments(block, chainman);
 
         if (BlockValidationState state{TestBlockValidity(chainman.ActiveChainstate(), block, /*check_pow=*/false, /*check_merkle_root=*/false)}; !state.IsValid()) {

@@ -441,6 +441,19 @@ std::vector<RPCResult> TxDoc(const TxDocOptions& opts)
                         {RPCResult::Type::STR, "units", "The amount, in the smallest units of the token"},
                         {RPCResult::Type::STR, "address", "The address that owns the tokens"},
                     }},
+                    {RPCResult::Type::OBJ, "order", /*optional=*/true, "An order for a pool. Amounts are in the smallest units", {
+                        {RPCResult::Type::STR, "kind", "buy, sell, add or remove"},
+                        {RPCResult::Type::STR_HEX, "token", "The id of the token"},
+                        {RPCResult::Type::STR, "amount", "What is paid: coins for buy, tokens for sell and add, shares for remove"},
+                        {RPCResult::Type::STR, "second", "For add: at most this many coins. For remove: at least this many coins"},
+                        {RPCResult::Type::STR, "minimum", "The least that must come back: tokens for buy and remove, coins for sell, shares for add"},
+                        {RPCResult::Type::STR, "address", "The address that gets the result"},
+                    }},
+                    {RPCResult::Type::OBJ, "pool", /*optional=*/true, "The pool of a token after this block. The value of the output is what it holds in coins", {
+                        {RPCResult::Type::STR_HEX, "token", "The id of the token"},
+                        {RPCResult::Type::STR, "units", "The tokens in the pool, in the smallest units"},
+                        {RPCResult::Type::STR, "shares", "All shares"},
+                    }},
                     {RPCResult::Type::OBJ, "token_launch", /*optional=*/true, "The new token that this transaction makes", {
                         {RPCResult::Type::STR_HEX, "id", "The id of the token"},
                         {RPCResult::Type::STR, "symbol", "The symbol. Not unique: only the id is"},

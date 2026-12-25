@@ -3,7 +3,11 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/mldsa_rules.h>
+#include <coins.h>
+#include <consensus/issuance.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
+#include <interfaces/chain.h>
 #include <core_io.h>
 #include <key_io.h>
 #include <mldsakey.h>
@@ -209,6 +213,30 @@ CRecipient TokenRecipient(const CWallet& wallet, const Consensus::TokenAmount& t
     const CScript script{Consensus::MakeTokenScript(token, GetScriptForDestination(owner))};
     return {CNoDestination{script}, GetDustThreshold(CTxOut{0, script}, wallet.chain().relayDustFee()), /*fSubtractFeeFromAmount=*/false};
 }
+
+/** Choose coins with these tokens, and add an output for the tokens that are left. */
+CCoinControl SelectTokens(CWallet& wallet, const Consensus::TokenAmount& token, std::vector<CRecipient>& recipients) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    auto tokens{GetTokens(wallet)};
+    auto& coins{tokens[token.id].coins};
+    // The largest first, so that a transaction does not need many inputs.
+    std::ranges::sort(coins, std::greater{}, &std::pair<COutPoint, int64_t>::second);
+    CCoinControl coin_control;
+    int64_t selected{0};
+    for (const auto& [outpoint, amount] : coins) {
+        if (selected >= token.amount) break;
+        coin_control.Select(outpoint);
+        selected += amount;
+    }
+    if (selected < token.amount) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("This wallet can spend only %d units of this token", selected));
+    coin_control.m_allow_other_inputs = true;
+    if (selected > token.amount) {
+        const auto change{wallet.GetNewChangeDestination(OutputType::BECH32)};
+        if (!change) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(change).original);
+        recipients.push_back(TokenRecipient(wallet, {token.id, selected - token.amount}, *change));
+    }
+    return coin_control;
+}
 } // namespace
 
 RPCMethod createtoken()
@@ -304,26 +332,8 @@ RPCMethod sendtoken()
 
     LOCK(pwallet->cs_wallet);
     EnsureWalletIsUnlocked(*pwallet);
-    auto tokens{GetTokens(*pwallet)};
-    auto& coins{tokens[id].coins};
-    // The largest first, so that a transaction does not need many inputs.
-    std::ranges::sort(coins, std::greater{}, &std::pair<COutPoint, int64_t>::second);
-    CCoinControl coin_control;
-    int64_t selected{0};
-    for (const auto& [outpoint, amount] : coins) {
-        if (selected >= units) break;
-        coin_control.Select(outpoint);
-        selected += amount;
-    }
-    if (selected < units) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("This wallet can spend only %d units of this token", selected));
-    coin_control.m_allow_other_inputs = true;
-
     std::vector<CRecipient> recipients{TokenRecipient(*pwallet, {id, units}, dest)};
-    if (selected > units) {
-        const auto change{pwallet->GetNewChangeDestination(OutputType::BECH32)};
-        if (!change) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(change).original);
-        recipients.push_back(TokenRecipient(*pwallet, {id, selected - units}, *change));
-    }
+    const CCoinControl coin_control{SelectTokens(*pwallet, {id, units}, recipients)};
     const auto created{CreateTransaction(*pwallet, recipients, /*change_pos=*/std::nullopt, coin_control)};
     if (!created) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(created).original);
     pwallet->CommitTransaction(created->tx);
@@ -350,6 +360,7 @@ RPCMethod listtokens()
                         {RPCResult::Type::STR, "units", "The amount, in the smallest units"},
                     }},
                 }},
+                {RPCResult::Type::STR_HEX, "shares_of", /*optional=*/true, "Only for shares in a pool: the id of the token in that pool"},
                 {RPCResult::Type::STR, "symbol", /*optional=*/true, "The symbol, if this wallet launched the token"},
                 {RPCResult::Type::STR, "name", /*optional=*/true, "The name, if this wallet launched the token"},
                 {RPCResult::Type::NUM, "decimals", /*optional=*/true, "The number of decimals, if this wallet launched the token"},
@@ -363,6 +374,14 @@ RPCMethod listtokens()
     EnsureVigilumRules();
     pwallet->BlockUntilSyncedToCurrentChain();
     LOCK(pwallet->cs_wallet);
+    // Shares came from a settlement, and that also holds the pool.
+    std::map<uint256, uint256> pools;
+    for (const auto& [_, wtx] : pwallet->mapWallet) {
+        if (!Consensus::IsSettlement(*wtx.GetTx())) continue;
+        for (const CTxOut& out : wtx.GetTx()->vout) {
+            if (const auto pool{Consensus::GetPool(out)}) pools.emplace(Consensus::GetShareId(pool->first), pool->first);
+        }
+    }
     UniValue result{UniValue::VARR};
     for (const auto& [id, token] : GetTokens(*pwallet)) {
         UniValue obj{UniValue::VOBJ};
@@ -378,6 +397,7 @@ RPCMethod listtokens()
             coins.push_back(std::move(coin));
         }
         obj.pushKV("coins", std::move(coins));
+        if (const auto it{pools.find(id)}; it != pools.end()) obj.pushKV("shares_of", it->second.GetHex());
         if (token.launch) {
             obj.pushKV("symbol", token.launch->symbol);
             obj.pushKV("name", token.launch->name);
@@ -385,6 +405,214 @@ RPCMethod listtokens()
         }
         result.push_back(std::move(obj));
     }
+    return result;
+},
+    };
+}
+
+namespace {
+//! A wallet does not swap at a much worse price than the user saw, unless the user says so.
+constexpr int64_t DEFAULT_SLIPPAGE{50}; // 0.5%, in units of 1/10000
+constexpr double MAX_DEFAULT_IMPACT{1}; // percent
+
+int64_t WithSlippage(int64_t amount) { return amount - amount / 10'000 * DEFAULT_SLIPPAGE - amount % 10'000 * DEFAULT_SLIPPAGE / 10'000; }
+
+std::optional<Consensus::Pool> FindPool(const CWallet& wallet, const uint256& token)
+{
+    const COutPoint outpoint{Consensus::GetPoolOutPoint(token)};
+    std::map<COutPoint, Coin> coins{{outpoint, Coin{}}};
+    wallet.chain().findCoins(coins);
+    const auto pool{Consensus::GetPool(coins.at(outpoint).out)};
+    if (!pool) return std::nullopt;
+    return pool->second;
+}
+
+Consensus::Pool NeedPool(const CWallet& wallet, const uint256& token)
+{
+    const auto pool{FindPool(wallet, token)};
+    if (!pool) throw JSONRPCError(RPC_WALLET_ERROR, "This token has no pool yet");
+    return *pool;
+}
+
+/** Fill in the owner and send the order. */
+UniValue SendOrder(CWallet& wallet, Consensus::Order order, const std::string& expected_name, int64_t expected) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    EnsureWalletIsUnlocked(wallet);
+    const auto dest{wallet.GetNewChangeDestination(OutputType::BECH32)};
+    if (!dest) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(dest).original);
+    order.owner = GetScriptForDestination(*dest);
+    const CScript script{Consensus::MakeOrderScript(order)};
+    // The result can have two outputs with tokens. The coins for those come back with them.
+    const CAmount beside{2 * GetDustThreshold(CTxOut{0, script}, wallet.chain().relayDustFee())};
+    // Whoever makes an order also pays for its place in the settlement. First let the wallet choose coins for a
+    // transaction with this fee in the output, and then take it out. That does not change its size.
+    const CAmount extra_fee{Consensus::ORDER_SETTLEMENT_VBYTES * Consensus::MINIMUM_FEE_PER_VBYTE};
+    std::vector<CRecipient> recipients{{CNoDestination{script}, order.Vglm() + beside + extra_fee, /*fSubtractFeeFromAmount=*/false}};
+    CCoinControl coin_control;
+    if (const auto tokens{order.Tokens()}) coin_control = SelectTokens(wallet, *tokens, recipients);
+    const auto created{CreateTransaction(wallet, recipients, /*change_pos=*/std::nullopt, coin_control, /*sign=*/false)};
+    if (!created) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(created).original);
+    CMutableTransaction tx{*created->tx};
+    for (CTxOut& out : tx.vout) {
+        if (out.scriptPubKey == script) out.nValue -= extra_fee;
+    }
+    if (!wallet.SignTransaction(tx)) throw JSONRPCError(RPC_WALLET_ERROR, "Signing transaction failed");
+    const CTransactionRef result{MakeTransactionRef(std::move(tx))};
+    wallet.CommitTransaction(result);
+    UniValue obj{UniValue::VOBJ};
+    obj.pushKV("txid", result->GetHash().GetHex());
+    obj.pushKV(expected_name, util::ToString(expected));
+    obj.pushKV("minimum", util::ToString(order.minimum));
+    return obj;
+}
+
+RPCResult OrderResult(const std::string& expected_name, const std::string& what)
+{
+    return RPCResult{RPCResult::Type::OBJ, "", "", {
+        {RPCResult::Type::STR_HEX, "txid", "The transaction with the order. The result comes in the same block"},
+        {RPCResult::Type::STR, expected_name, "What this would give if nobody else swaps: " + what + ", in the smallest units"},
+        {RPCResult::Type::STR, "minimum", "With less than this, everything comes back except the fee"},
+    }};
+}
+
+UniValue SendSwap(const JSONRPCRequest& request, bool buys, int64_t amount, const UniValue& minimum_arg)
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    const uint256 token{ParseHashV(request.params[0], "token")};
+    if (amount < 1 || amount > (buys ? MAX_MONEY : Consensus::MAX_TOKEN_SUPPLY)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount");
+    Consensus::Pool pool{NeedPool(*pwallet, token)};
+    const double impact{Consensus::GetPriceImpact(pool, buys, amount)};
+    const Consensus::Swap swap{buys, amount, 0};
+    const auto expected{Consensus::SwapAll(pool, {&swap, 1})[0]};
+    if (!expected) throw JSONRPCError(RPC_INVALID_PARAMETER, "This amount is too small to swap");
+    int64_t minimum{WithSlippage(*expected)};
+    if (!minimum_arg.isNull()) {
+        minimum = buys ? minimum_arg.getInt<int64_t>() : AmountFromValue(minimum_arg);
+        if (minimum < 0) throw JSONRPCError(RPC_INVALID_PARAMETER, "minimum cannot be negative");
+    } else if (impact > MAX_DEFAULT_IMPACT) {
+        throw JSONRPCError(RPC_WALLET_ERROR, strprintf("This swap is large for the pool: the price gets %.1f%% worse. Use smaller parts, or give the minimum that you accept. Expected now: %d", impact, *expected));
+    }
+    LOCK(pwallet->cs_wallet);
+    return SendOrder(*pwallet, {.kind = buys ? Consensus::OrderKind::BUY : Consensus::OrderKind::SELL, .token = token, .amount = amount, .second = 0, .minimum = minimum, .owner = {}}, "expected", *expected);
+}
+} // namespace
+
+RPCMethod buytoken()
+{
+    return RPCMethod{
+        "buytoken",
+        "Pay " + CURRENCY_UNIT + " to the pool of a token and get tokens. It happens in one block, or everything comes back except the fee." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
+            {"coins", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "What to pay in " + CURRENCY_UNIT},
+            {"minimum", RPCArg::Type::NUM, RPCArg::DefaultHint{"0.5% less than expected"}, "The least number of units that you accept"},
+        },
+        OrderResult("expected", "tokens"),
+        RPCExamples{HelpExampleCli("buytoken", "\"id\" 2.5")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    return SendSwap(request, /*buys=*/true, AmountFromValue(request.params[1]), request.params[2]);
+},
+    };
+}
+
+RPCMethod selltoken()
+{
+    return RPCMethod{
+        "selltoken",
+        "Pay tokens to their pool and get " + CURRENCY_UNIT + ". It happens in one block, or everything comes back except the fee." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
+            {"units", RPCArg::Type::NUM, RPCArg::Optional::NO, "What to pay, in the smallest units"},
+            {"minimum", RPCArg::Type::AMOUNT, RPCArg::DefaultHint{"0.5% less than expected"}, "The least " + CURRENCY_UNIT + " that you accept"},
+        },
+        OrderResult("expected", CURRENCY_UNIT),
+        RPCExamples{HelpExampleCli("selltoken", "\"id\" 150")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    return SendSwap(request, /*buys=*/false, request.params[1].getInt<int64_t>(), request.params[2]);
+},
+    };
+}
+
+RPCMethod addliquidity()
+{
+    return RPCMethod{
+        "addliquidity",
+        "Put " + CURRENCY_UNIT + " and tokens in a pool and get shares. Shares earn a part of the 0.30% that every swap costs.\n"
+        "If the token has no pool yet, this starts one, and these amounts are its first price.\n"
+        "Otherwise what does not fit the price comes back.\n"
+        "You can lose with this: if the price changes, the shares can be worth less than the coins and tokens that you put in." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
+            {"units", RPCArg::Type::NUM, RPCArg::Optional::NO, "At most this many tokens, in the smallest units"},
+            {"coins", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "At most this many " + CURRENCY_UNIT},
+            {"minimum", RPCArg::Type::NUM, RPCArg::DefaultHint{"0.5% less than expected"}, "The least number of shares that you accept"},
+        },
+        OrderResult("expected", "shares"),
+        RPCExamples{HelpExampleCli("addliquidity", "\"id\" 100000 50")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    const uint256 token{ParseHashV(request.params[0], "token")};
+    const int64_t units{request.params[1].getInt<int64_t>()};
+    const CAmount coins{AmountFromValue(request.params[2])};
+    if (units < 1 || units > Consensus::MAX_TOKEN_SUPPLY || coins < 1) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount");
+    Consensus::Pool pool{FindPool(*pwallet, token).value_or(Consensus::Pool{})};
+    const auto expected{Consensus::AddLiquidity(pool, coins, units, 0)};
+    if (!expected) throw JSONRPCError(RPC_INVALID_PARAMETER, "This is too little for the pool");
+    const int64_t minimum{request.params[3].isNull() ? WithSlippage(expected->shares) : request.params[3].getInt<int64_t>()};
+    if (minimum < 0) throw JSONRPCError(RPC_INVALID_PARAMETER, "minimum cannot be negative");
+    LOCK(pwallet->cs_wallet);
+    return SendOrder(*pwallet, {.kind = Consensus::OrderKind::ADD, .token = token, .amount = units, .second = coins, .minimum = minimum, .owner = {}}, "expected", expected->shares);
+},
+    };
+}
+
+RPCMethod removeliquidity()
+{
+    return RPCMethod{
+        "removeliquidity",
+        "Give back shares in a pool and get " + CURRENCY_UNIT + " and tokens." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token in the pool, not that of the shares"},
+            {"shares", RPCArg::Type::NUM, RPCArg::Optional::NO, "The number of shares"},
+            {"min_coins", RPCArg::Type::AMOUNT, RPCArg::DefaultHint{"0.5% less than expected"}, "The least " + CURRENCY_UNIT + " that you accept"},
+            {"min_units", RPCArg::Type::NUM, RPCArg::DefaultHint{"0.5% less than expected"}, "The least number of units that you accept"},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", {
+            {RPCResult::Type::STR_HEX, "txid", "The transaction with the order. The result comes in the same block"},
+            {RPCResult::Type::STR, "expected", "The tokens that this would give if nobody else swaps, in the smallest units"},
+            {RPCResult::Type::STR, "minimum", "With less than this, the shares come back"},
+            {RPCResult::Type::STR_AMOUNT, "expected_coins", "The " + CURRENCY_UNIT + " that this would give if nobody else swaps"},
+            {RPCResult::Type::STR_AMOUNT, "minimum_coins", "With less than this, the shares come back"},
+        }},
+        RPCExamples{HelpExampleCli("removeliquidity", "\"id\" 5000")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    const uint256 token{ParseHashV(request.params[0], "token")};
+    const int64_t shares{request.params[1].getInt<int64_t>()};
+    if (shares < 1 || shares > Consensus::MAX_TOKEN_SUPPLY) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid number of shares");
+    Consensus::Pool pool{NeedPool(*pwallet, token)};
+    const auto expected{Consensus::RemoveLiquidity(pool, shares, 0, 0)};
+    if (!expected) throw JSONRPCError(RPC_INVALID_PARAMETER, "This is too little, or more shares than there are");
+    const CAmount min_coins{request.params[2].isNull() ? WithSlippage(expected->vglm) : AmountFromValue(request.params[2])};
+    const int64_t min_units{request.params[3].isNull() ? WithSlippage(expected->tokens) : request.params[3].getInt<int64_t>()};
+    if (min_units < 0) throw JSONRPCError(RPC_INVALID_PARAMETER, "min_units cannot be negative");
+    LOCK(pwallet->cs_wallet);
+    UniValue result{SendOrder(*pwallet, {.kind = Consensus::OrderKind::REMOVE, .token = token, .amount = shares, .second = min_coins, .minimum = min_units, .owner = {}}, "expected", expected->tokens)};
+    result.pushKV("expected_coins", ValueFromAmount(expected->vglm));
+    result.pushKV("minimum_coins", ValueFromAmount(min_coins));
     return result;
 },
     };

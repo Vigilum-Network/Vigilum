@@ -12,7 +12,9 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/merkle.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/params.h>
+#include <consensus/pool.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <interfaces/types.h>
@@ -93,6 +95,12 @@ int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParam
     return nNewTime - nOldTime;
 }
 
+namespace {
+//! Room in the block for the settlement of one order for a pool
+constexpr int64_t ORDER_WEIGHT{Consensus::ORDER_SETTLEMENT_VBYTES * WITNESS_SCALE_FACTOR};
+bool HasOrder(const CTransaction& tx) { return Consensus::g_mldsa_rules && Consensus::GetOrder(tx).has_value(); }
+} // namespace
+
 void RegenerateCommitments(CBlock& block, ChainstateManager& chainman)
 {
     CMutableTransaction tx{*block.vtx.at(0)};
@@ -165,6 +173,12 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
         m_mempool->StartBlockBuilding();
         addChunks();
         m_mempool->StopBlockBuilding();
+    }
+
+    if (auto settlement{Consensus::g_mldsa_rules ? Consensus::MakeSettlement(std::span{pblock->vtx}.subspan(1), m_chainstate.CoinsTip()) : nullptr}) {
+        pblock->vtx.push_back(std::move(settlement));
+        pblocktemplate->vTxFees.push_back(0);
+        pblocktemplate->vTxSigOpsCost.push_back(0);
     }
 
     const auto time_1{SteadyClock::now()};
@@ -291,6 +305,7 @@ void BlockAssembler::AddToBlock(const CTxMemPoolEntry& entry)
     pblocktemplate->vTxFees.push_back(miner_fee);
     pblocktemplate->vTxSigOpsCost.push_back(entry.GetSigOpCost());
     nBlockWeight += entry.GetTxWeight();
+    if (HasOrder(entry.GetTx())) nBlockWeight += ORDER_WEIGHT;
     ++nBlockTx;
     nBlockSigOpsCost += entry.GetSigOpCost();
     nFees += miner_fee;
@@ -331,6 +346,7 @@ void BlockAssembler::addChunks()
         for (const auto& tx : selected_transactions) {
             chunk_sig_ops += tx.get().GetSigOpCost();
             chunk_weight += tx.get().GetTxWeight();
+            if (HasOrder(tx.get().GetTx())) chunk_weight += ORDER_WEIGHT;
         }
 
         // Check to see if this chunk will fit.

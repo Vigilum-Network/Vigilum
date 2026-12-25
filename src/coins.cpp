@@ -6,6 +6,7 @@
 
 #include <consensus/consensus.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <primitives/block.h>
 #include <random.h>
 #include <uint256.h>
@@ -134,11 +135,13 @@ void CCoinsViewCache::EmplaceCoinInternalDANGER(const COutPoint& outpoint, Coin&
 void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, bool check_for_overwrite) {
     bool fCoinbase = tx.IsCoinBase();
     const Txid& txid = tx.GetHash();
+    const bool pools{Consensus::g_mldsa_rules && Consensus::IsSettlement(tx)};
     for (size_t i = 0; i < tx.vout.size(); ++i) {
-        bool overwrite = check_for_overwrite ? cache.HaveCoin(COutPoint(txid, i)) : fCoinbase;
+        const COutPoint outpoint{pools ? Consensus::GetCoinOutPoint(tx, i) : COutPoint(txid, i)};
+        bool overwrite = check_for_overwrite ? cache.HaveCoin(outpoint) : fCoinbase;
         // Coinbase transactions can always be overwritten, in order to correctly
         // deal with the pre-BIP30 occurrences of duplicate coinbase transactions.
-        cache.AddCoin(COutPoint(txid, i), Coin(tx.vout[i], nHeight, fCoinbase), overwrite);
+        cache.AddCoin(outpoint, Coin(tx.vout[i], nHeight, fCoinbase), overwrite);
     }
 }
 

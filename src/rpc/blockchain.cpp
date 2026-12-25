@@ -16,6 +16,8 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/params.h>
+#include <consensus/pool.h>
+#include <consensus/mldsa_rules.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <crypto/hex_base.h>
@@ -2053,6 +2055,58 @@ static RPCMethod getsupplyinfo()
     };
 }
 
+static RPCMethod getpool()
+{
+    return RPCMethod{
+        "getpool",
+        "Returns the pool of a token after the last block. With the last two arguments also what a swap would give now.\n"
+        "Others can swap in the same block, so the real result can be different.\n",
+        {
+            {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
+            {"pay", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "\"coins\" to buy the token or \"tokens\" to sell it"},
+            {"amount", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "What to pay, in the smallest units"},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", {
+            {RPCResult::Type::STR_HEX, "token", "The id of the token"},
+            {RPCResult::Type::STR_AMOUNT, "coins", "The " + CURRENCY_UNIT + " in the pool"},
+            {RPCResult::Type::STR, "units", "The tokens in the pool, in the smallest units"},
+            {RPCResult::Type::STR, "shares", "All shares, including " + util::ToString(Consensus::LOCKED_SHARES) + " that nobody has"},
+            {RPCResult::Type::STR_HEX, "share_id", "The shares are a token with this id"},
+            {RPCResult::Type::STR, "get", /*optional=*/true, "What the swap would give, in the smallest units"},
+            {RPCResult::Type::NUM, "impact", /*optional=*/true, "How much worse this is than the price in the pool, in percent, without the fee of 0.30%"},
+        }},
+        RPCExamples{HelpExampleCli("getpool", "\"id\" coins 100000000")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    if (!Consensus::g_mldsa_rules) throw JSONRPCError(RPC_MISC_ERROR, "This command needs a network with Vigilum's rules");
+    const uint256 token{ParseHashV(request.params[0], "token")};
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    auto pool{WITH_LOCK(::cs_main, return Consensus::FindPool(chainman.ActiveChainstate().CoinsTip(), token))};
+    if (!pool) throw JSONRPCError(RPC_INVALID_PARAMETER, "This token has no pool");
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("token", token.GetHex());
+    result.pushKV("coins", ValueFromAmount(pool->vglm));
+    result.pushKV("units", util::ToString(pool->tokens));
+    result.pushKV("shares", util::ToString(pool->shares));
+    result.pushKV("share_id", Consensus::GetShareId(token).GetHex());
+    if (!request.params[1].isNull()) {
+        const std::string& pay{request.params[1].get_str()};
+        const int64_t amount{request.params[2].isNull() ? 0 : request.params[2].getInt<int64_t>()};
+        if (pay != "coins" && pay != "tokens") throw JSONRPCError(RPC_INVALID_PARAMETER, "pay must be coins or tokens");
+        const bool buys{pay == "coins"};
+        if (amount < 1 || amount > (buys ? MAX_MONEY : Consensus::MAX_TOKEN_SUPPLY)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount");
+        const double impact{Consensus::GetPriceImpact(*pool, buys, amount)};
+        const Consensus::Swap swap{buys, amount, 0};
+        const auto got{Consensus::SwapAll(*pool, {&swap, 1})[0]};
+        if (!got) throw JSONRPCError(RPC_INVALID_PARAMETER, "This amount is too small to swap");
+        result.pushKV("get", util::ToString(*got));
+        result.pushKV("impact", impact);
+    }
+    return result;
+},
+    };
+}
+
 static RPCMethod getblockstats()
 {
     return RPCMethod{
@@ -3739,6 +3793,7 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &getchaintxstats},
         {"blockchain", &getblockstats},
         {"blockchain", &getsupplyinfo},
+        {"blockchain", &getpool},
         {"blockchain", &getbestblockhash},
         {"blockchain", &getblockcount},
         {"blockchain", &getblock},

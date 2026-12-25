@@ -144,6 +144,7 @@ add_executable(test_bitcoin
   vigilum_mldsa_tests.cpp
   vigilum_pow_tests.cpp
   vigilum_tests.cpp
+  vigilum_pool_tests.cpp
   vigilum_token_tests.cpp
 )
 

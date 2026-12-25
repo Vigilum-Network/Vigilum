@@ -7,6 +7,7 @@
 #include <common/system.h>
 #include <consensus/consensus.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/validation.h>
 #include <crypto/sha256.h>
 #include <crypto/siphash.h>
@@ -18,16 +19,23 @@
 
 #include <unordered_map>
 
+static bool HasSettlement(const CBlock& block)
+{
+    return Consensus::g_mldsa_rules && block.vtx.size() > 1 && Consensus::IsSettlement(*block.vtx.back());
+}
+
 CBlockHeaderAndShortTxIDs::CBlockHeaderAndShortTxIDs(const CBlock& block, uint64_t nonce)
     : nonce(nonce),
-      shorttxids(block.vtx.size() - 1),
+      shorttxids(block.vtx.size() - 1 - HasSettlement(block)),
       prefilledtxn(1),
       header(block)
 {
     FillShortTxIDSelector();
     // TODO: Use our mempool prior to block acceptance to predictively fill more than just the coinbase
     prefilledtxn[0] = {0, block.vtx[0]};
-    for (size_t i = 1; i < block.vtx.size(); i++) {
+    // No other node has the settlement yet. Its index is the number of transactions after the coinbase and before it.
+    if (HasSettlement(block)) prefilledtxn.push_back({static_cast<uint16_t>(block.vtx.size() - 2), block.vtx.back()});
+    for (size_t i = 1; i < block.vtx.size() - HasSettlement(block); i++) {
         const CTransaction& tx = *block.vtx[i];
         shorttxids[i - 1] = GetShortID(tx.GetWitnessHash());
     }

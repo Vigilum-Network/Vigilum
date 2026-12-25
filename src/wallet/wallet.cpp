@@ -18,6 +18,7 @@
 #include <common/signmessage.h>
 #include <common/system.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
@@ -741,8 +742,8 @@ std::set<CWalletTx*, WalletTxOrderComparator> CWallet::GetMalleatedVariants(cons
     AssertLockHeld(cs_wallet);
     std::set<CWalletTx*, WalletTxOrderComparator> txs;
 
-    // Coinbases cannot be malleated
-    if (wtx.IsCoinBase()) return txs;
+    // Coinbases and settlements of pools cannot be malleated
+    if (wtx.IsCoinBase() || (Consensus::g_mldsa_rules && Consensus::IsSettlement(*wtx.GetTx()))) return txs;
 
     // Only transactions that have non-witness inputs can be malleated
     if (std::ranges::none_of(wtx.GetTx()->vin, [](const CTxIn& in) { return in.scriptWitness.IsNull(); })) {
@@ -847,8 +848,16 @@ void CWallet::AddToSpends(const CWalletTx& wtx)
     if (wtx.IsCoinBase()) // Coinbases don't spend anything!
         return;
 
-    for (const CTxIn& txin : wtx.GetTx()->vin)
-        AddToSpends(txin.prevout, wtx.GetHash());
+    // The coin with a pool is always at the same place, and every settlement for that pool spends it. That is not a conflict.
+    std::set<COutPoint> pools;
+    if (Consensus::g_mldsa_rules && Consensus::IsSettlement(*wtx.GetTx())) {
+        for (const CTxOut& out : wtx.GetTx()->vout) {
+            if (const auto pool{Consensus::GetPool(out)}) pools.insert(Consensus::GetPoolOutPoint(pool->first));
+        }
+    }
+    for (const CTxIn& txin : wtx.GetTx()->vin) {
+        if (!pools.contains(txin.prevout)) AddToSpends(txin.prevout, wtx.GetHash());
+    }
 }
 
 bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
@@ -1130,8 +1139,8 @@ CWalletTx* CWallet::AddToWallet(CTransactionRef tx, const TxState& state, const 
         }
     }
 
-    // Mark inactive coinbase transactions and their descendants as abandoned
-    if (wtx.IsCoinBase() && wtx.isInactive()) {
+    // Mark inactive coinbase transactions, settlements of pools and their descendants as abandoned
+    if ((wtx.IsCoinBase() || (Consensus::g_mldsa_rules && Consensus::IsSettlement(*wtx.GetTx()))) && wtx.isInactive()) {
         std::vector<CWalletTx*> txs{&wtx};
 
         TxStateInactive inactive_state = TxStateInactive{/*abandoned=*/true};
@@ -1615,7 +1624,8 @@ void CWallet::blockDisconnected(const interfaces::BlockInfo& block)
         const CTransactionRef& ptx = block.data->vtx[index];
         // Coinbase transactions are not only inactive but also abandoned,
         // meaning they should never be relayed standalone via the p2p protocol.
-        SyncTransaction(ptx, TxStateInactive{/*abandoned=*/index == 0});
+        // The same is true for settlements: they only exist in their block.
+        SyncTransaction(ptx, TxStateInactive{/*abandoned=*/index == 0 || (Consensus::g_mldsa_rules && Consensus::IsSettlement(*ptx))});
 
         for (const CTxIn& tx_in : ptx->vin) {
             // No other wallet transactions conflicted with this transaction

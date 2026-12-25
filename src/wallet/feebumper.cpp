@@ -7,6 +7,7 @@
 #include <coins.h>
 #include <common/system.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/issuance.h>
 #include <consensus/validation.h>
@@ -30,8 +31,8 @@ static feebumper::Result PreconditionChecks(const CWallet& wallet, const CWallet
         errors.emplace_back(Untranslated("The fee of an airdrop claim cannot be changed"));
         return feebumper::Result::WALLET_ERROR;
     }
-    if (Consensus::g_mldsa_rules && std::ranges::any_of(wtx.GetTx()->vout, [](const CTxOut& out) { return Consensus::IsTokenScript(out.scriptPubKey); })) {
-        errors.emplace_back(Untranslated("The fee of a transaction with tokens cannot be changed"));
+    if (Consensus::g_mldsa_rules && std::ranges::any_of(wtx.GetTx()->vout, [](const CTxOut& out) { return Consensus::IsTokenScript(out.scriptPubKey) || Consensus::IsOrderScript(out.scriptPubKey); })) {
+        errors.emplace_back(Untranslated("The fee of a transaction with tokens or an order for a pool cannot be changed"));
         return feebumper::Result::WALLET_ERROR;
     }
     if (wallet.HasWalletSpend(wtx.GetTx())) {

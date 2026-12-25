@@ -1122,6 +1122,10 @@ RPCMethod claimairdrop();
 RPCMethod createtoken();
 RPCMethod sendtoken();
 RPCMethod listtokens();
+RPCMethod buytoken();
+RPCMethod selltoken();
+RPCMethod addliquidity();
+RPCMethod removeliquidity();
 RPCMethod getrecoverywords();
 RPCMethod restorewords();
 
@@ -1165,6 +1169,10 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &createtoken},
         {"wallet", &sendtoken},
         {"wallet", &listtokens},
+        {"wallet", &buytoken},
+        {"wallet", &selltoken},
+        {"wallet", &addliquidity},
+        {"wallet", &removeliquidity},
         {"wallet", &getrecoverywords},
         {"wallet", &restorewords},
         {"wallet", &createwalletdescriptor},

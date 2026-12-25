@@ -4,6 +4,7 @@
 
 #include <consensus/token.h>
 
+#include <consensus/pool.h>
 #include <crypto/common.h>
 #include <hash.h>
 #include <primitives/transaction.h>
@@ -140,7 +141,8 @@ bool TokenTally::Check(const CTransaction& tx)
         if (!m_left.emplace(GetNewTokenId(tx.vin[0].prevout), launch->supply).second) return false;
     }
     for (const CTxOut& out : tx.vout) {
-        const auto token{GetToken(out.scriptPubKey)};
+        auto token{GetToken(out.scriptPubKey)};
+        if (const auto order{GetOrder(out)}) token = order->Tokens();
         if (!token) continue;
         const auto it{m_left.find(token->id)};
         if (it == m_left.end() || it->second < token->amount) return false;

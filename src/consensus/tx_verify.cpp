@@ -9,6 +9,7 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/validation.h>
 #include <primitives/transaction.h>
@@ -197,6 +198,12 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
     }
 
     if (g_mldsa_rules) {
+        // Only the settlement of a block can do these things, and ConnectBlock() does not check it here.
+        if (IsSettlement(tx)) return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-settlement", "a settlement is only valid at the end of a block with orders");
+        for (const CTxIn& in : tx.vin) {
+            const CScript& script{inputs.AccessCoin(in.prevout).out.scriptPubKey};
+            if (IsOrderScript(script) || IsPoolScript(script)) return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-spends-pool", "only a settlement can spend pools and orders");
+        }
         TokenTally tokens;
         if (!std::ranges::all_of(tx.vin, [&](const CTxIn& in) { return tokens.Spend(inputs.AccessCoin(in.prevout).out.scriptPubKey); }) || !tokens.Check(tx)) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-tokens", "tokens in and tokens out are not equal");
@@ -240,7 +247,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
 
 bool Consensus::CheckOutputTypes(const CTransaction& tx)
 {
-    return std::ranges::all_of(tx.vout, [&tx](const CTxOut& out) {
+    int orders{0};
+    return std::ranges::all_of(tx.vout, [&](const CTxOut& out) {
+        if (IsOrderScript(out.scriptPubKey)) return !tx.IsCoinBase() && !IsSettlement(tx) && GetOrder(out).has_value() && ++orders == 1;
+        // The block is compared with a settlement that every node calculates itself, so this only has to know the type.
+        if (IsPoolScript(out.scriptPubKey)) return !tx.IsCoinBase() && IsSettlement(tx);
         // A coinbase has no inputs that tokens can come from.
         if (IsTokenScript(out.scriptPubKey)) return !tx.IsCoinBase() && GetToken(out.scriptPubKey).has_value();
         if (out.scriptPubKey.IsPayToWitnessScriptHash()) return true;

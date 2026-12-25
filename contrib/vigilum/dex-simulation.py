@@ -2,10 +2,11 @@
 # Copyright (c) 2026-present The Vigilum Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Model of the proposed DEX: how fast blocks can be, and what an attacker can earn from a pool. Not consensus code."""
+"""Model of the pools: how fast blocks can be, and what an attacker can earn from a pool. Not consensus code."""
 import math
 import random
 from concurrent.futures import ProcessPoolExecutor
+from fractions import Fraction
 
 FEE = 30 # 0.30% for the liquidity providers, in units of 1/10000
 LOCKED = 1000 # shares of the first provider that nobody can take out
@@ -55,18 +56,26 @@ class Pool:
     def batch(self, orders):
         """All swaps of a block at one price. An order is (buys_token, amount, minimum). Returns what each order gets, None if refused.
 
-        With a VGLM and b tokens put in, the price is (x + a) / (y + b). Then x * y does not change, whatever the orders are."""
-        active = set(range(len(orders)))
-        while True:
-            net = {i: orders[i][1] * (10_000 - FEE) // 10_000 for i in active}
-            a = sum(net[i] for i in active if orders[i][0])
-            b = sum(net[i] for i in active if not orders[i][0])
-            top, bottom = self.x + a, self.y + b
-            got = {i: net[i] * bottom // top if orders[i][0] else net[i] * top // bottom for i in active}
-            refused = {i for i in active if got[i] < max(1, orders[i][2])}
-            if not refused:
-                break
-            active -= refused # fewer orders each time, so this ends
+        With a VGLM and b tokens put in, the price is (x + a) / (y + b). Then x * y does not change, whatever the orders are.
+        The swap with the widest limit gets its turn first, and one only takes part if everybody before it still gets enough.
+        This is the same as SwapAll() in src/consensus/pool.cpp."""
+        net = [o[1] - -(-o[1] * FEE // 10_000) for o in orders]
+        least = [max(1, o[2]) for o in orders]
+        # The amount at the old price divided by the minimum
+        generous = [Fraction(net[i] * (self.y**2 if o[0] else self.x**2), least[i]) for i, o in enumerate(orders)]
+        waiting = sorted((i for i in range(len(orders)) if net[i] > 0), key=lambda i: (-generous[i], -orders[i][1], not orders[i][0], i))
+        top, bottom, active = self.x, self.y, []
+        again = True
+        while again:
+            again = False
+            for i in list(waiting):
+                t, b = top + orders[i][0] * net[i], bottom + (not orders[i][0]) * net[i]
+                if all((net[j] * b >= least[j] * t) if orders[j][0] else (net[j] * t >= least[j] * b) for j in active + [i]):
+                    top, bottom = t, b
+                    active.append(i)
+                    waiting.remove(i)
+                    again = True
+        got = {i: net[i] * bottom // top if orders[i][0] else net[i] * top // bottom for i in active}
         self.x += sum(orders[i][1] for i in active if orders[i][0]) - sum(got[i] for i in active if not orders[i][0])
         self.y += sum(orders[i][1] for i in active if not orders[i][0]) - sum(got[i] for i in active if orders[i][0])
         return [got.get(i) for i in range(len(orders))]
@@ -159,7 +168,10 @@ def main():
             for kind in ("one by one", "same block", "miner waits"):
                 gain, front, loss = sandwich(kind, victim, 100)
                 print(f"  buy of {victim:4}, {kind:11}: attacker earns {gain:7.2f} VGLM (with {front}), buyer loses {loss:6.2f}")
-        done = list(run.map(random_batches, [(40_000, seed) for seed in range(6)]))
+        print("An order of 90 000 VGLM that asks the impossible, next to an honest buy of 500")
+        got = Pool(10**13, 10**13).batch([(True, 9 * 10**12, 10**18), (True, 5 * 10**10, 49 * 10**9)])
+        print(f"  the attacker gets {got[0]}, the honest buyer {'is refused' if got[1] is None else 'gets everything'}")
+        done = list(run.map(random_batches, [(20_000, seed) for seed in range(6)]))
         print(f"Random blocks: {sum(d[0] for d in done)} without a fault, {sum(d[1] for d in done)} orders refused on their minimum")
 
 

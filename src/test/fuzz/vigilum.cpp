@@ -6,8 +6,10 @@
 
 #include <addresstype.h>
 #include <arith_uint256.h>
+#include <coins.h>
 #include <consensus/issuance.h>
 #include <consensus/mldsa_rules.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/tx_verify.h>
 #include <mldsa.h>
@@ -17,6 +19,7 @@
 #include <script/interpreter.h>
 #include <script/script_error.h>
 #include <streams.h>
+#include <undo.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
@@ -342,4 +345,185 @@ FUZZ_TARGET(vigilum_tokens)
     }
     const bool accepted{tally.Check(tx)};
     if (ok) assert(accepted == (forms_ok && launches <= 1 && in == out));
+}
+
+namespace {
+//! An amount that is often small, often near the limit, and sometimes anything.
+int64_t SomeAmount(FuzzedDataProvider& provider, int64_t max)
+{
+    switch (provider.ConsumeIntegralInRange<int>(0, 3)) {
+    case 0: return provider.ConsumeIntegralInRange<int64_t>(1, std::min<int64_t>(max, 20'000));
+    case 1: return max - provider.ConsumeIntegralInRange<int64_t>(0, std::min<int64_t>(max - 1, 1000));
+    default: return provider.ConsumeIntegralInRange<int64_t>(1, std::max<int64_t>(1, max >> provider.ConsumeIntegralInRange<int>(0, 50)));
+    }
+}
+
+//! A second, simple way to calculate what a swap counts for: the fee is 0.30%, rounded up.
+int64_t ModelNet(int64_t amount)
+{
+    const __int128 fee{(__int128(amount) * 3 + 999) / 1000};
+    return int64_t(amount - fee);
+}
+} // namespace
+
+FUZZ_TARGET(vigilum_swaps)
+{
+    using namespace Consensus;
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    Pool pool{};
+    if (!AddLiquidity(pool, SomeAmount(provider, MAX_MONEY / 2), SomeAmount(provider, MAX_TOKEN_SUPPLY / 2), 0)) return;
+    const Pool start{pool};
+    std::vector<Swap> swaps(provider.ConsumeIntegralInRange<size_t>(1, 12));
+    for (Swap& swap : swaps) {
+        swap.buys = provider.ConsumeBool();
+        swap.amount = SomeAmount(provider, (swap.buys ? MAX_MONEY : MAX_TOKEN_SUPPLY) / 2);
+        switch (provider.ConsumeIntegralInRange<int>(0, 3)) {
+        case 0: break;
+        case 1: swap.minimum = provider.ConsumeIntegralInRange<int64_t>(0, std::numeric_limits<int64_t>::max()); break;
+        default: { // near the price of the pool
+            const __int128 fair{__int128(ModelNet(swap.amount)) * (swap.buys ? pool.tokens : pool.vglm) / (swap.buys ? pool.vglm : pool.tokens)};
+            const __int128 least{fair * provider.ConsumeIntegralInRange<int>(500, 1100) / 1000};
+            swap.minimum = int64_t(std::min<__int128>(least, std::numeric_limits<int64_t>::max()));
+        }
+        }
+    }
+    const auto got{SwapAll(pool, swaps)};
+
+    // One price for everybody: (x + a) / (y + b)
+    __int128 top{start.vglm}, bottom{start.tokens};
+    CAmount vglm{start.vglm};
+    int64_t tokens{start.tokens};
+    for (size_t i{0}; i < swaps.size(); ++i) {
+        if (got[i]) (swaps[i].buys ? top : bottom) += ModelNet(swaps[i].amount);
+    }
+    const auto gets{[](const Swap& swap, __int128 top, __int128 bottom) {
+        return arith_uint256{uint64_t(ModelNet(swap.amount))} * arith_uint256{uint64_t(swap.buys ? bottom : top)} / arith_uint256{uint64_t(swap.buys ? top : bottom)};
+    }};
+    const auto enough{[&](const Swap& swap, __int128 top, __int128 bottom) {
+        return gets(swap, top, bottom) >= arith_uint256{uint64_t(std::max<int64_t>(1, swap.minimum))};
+    }};
+    for (size_t i{0}; i < swaps.size(); ++i) {
+        if (!got[i]) continue;
+        assert(gets(swaps[i], top, bottom) == arith_uint256{uint64_t(*got[i])});
+        assert(*got[i] >= std::max<int64_t>(1, swaps[i].minimum));
+        vglm += swaps[i].buys ? swaps[i].amount : -*got[i];
+        tokens += swaps[i].buys ? -*got[i] : swaps[i].amount;
+    }
+    assert(pool.vglm == vglm && pool.tokens == tokens && pool.shares == start.shares);
+    assert(vglm > 0 && tokens > 0);
+    // Swaps never take value out of the pool.
+    assert(arith_uint256{uint64_t(vglm)} * arith_uint256{uint64_t(tokens)} >= arith_uint256{uint64_t(start.vglm)} * arith_uint256{uint64_t(start.tokens)});
+
+    // Nobody is refused without need: with a refused swap added, somebody would get too little.
+    for (size_t i{0}; i < swaps.size(); ++i) {
+        const int64_t net{ModelNet(swaps[i].amount)};
+        if (got[i] || net < 1) continue;
+        const __int128 new_top{top + (swaps[i].buys ? net : 0)}, new_bottom{bottom + (swaps[i].buys ? 0 : net)};
+        bool all{enough(swaps[i], new_top, new_bottom)};
+        for (size_t j{0}; j < swaps.size(); ++j) {
+            if (got[j]) all = all && enough(swaps[j], new_top, new_bottom);
+        }
+        assert(!all);
+    }
+    // The sequence in the block does not matter.
+    Pool other{start};
+    std::vector<Swap> turned{swaps.rbegin(), swaps.rend()};
+    SwapAll(other, turned);
+    assert(other == pool);
+}
+
+FUZZ_TARGET(vigilum_pools)
+{
+    using namespace Consensus;
+    g_mldsa_rules = true;
+    FuzzedDataProvider provider{buffer.data(), buffer.size()};
+    CCoinsViewCache coins{&CoinsViewEmpty::Get()};
+    const std::vector<uint256> ids{uint256{1}, uint256{2}};
+    uint32_t salt{0};
+    // All that is outside a pool, for every token, and how many shares people have. Independent of the code for settlements.
+    const auto count{[&](const CTxOut& out, std::map<uint256, __int128>& totals) {
+        totals[uint256{}] += out.nValue;
+        if (const auto token{GetToken(out.scriptPubKey)}) totals[token->id] += token->amount;
+        if (const auto order{GetOrder(out)}) {
+            assert(MakeOrderScript(*order) == out.scriptPubKey);
+            if (order->kind == OrderKind::SELL || order->kind == OrderKind::ADD) totals[order->token] += order->amount;
+            if (order->kind == OrderKind::REMOVE) totals[GetShareId(order->token)] += order->amount;
+        }
+        if (const auto pool{GetPool(out)}) {
+            assert(pool->second.vglm > 0 && pool->second.tokens > 0 && pool->second.shares >= LOCKED_SHARES);
+            totals[pool->first] += pool->second.tokens;
+            totals[GetShareId(pool->first)] -= pool->second.shares - LOCKED_SHARES;
+        }
+    }};
+    LIMITED_WHILE(provider.remaining_bytes() > 0, 12)
+    {
+        std::vector<CTransactionRef> txs;
+        std::map<uint256, Pool> before;
+        for (const uint256& id : ids) {
+            if (const auto pool{FindPool(coins, id)}) before[id] = *pool;
+        }
+        for (int n{provider.ConsumeIntegralInRange<int>(1, 7)}; n > 0; --n) {
+            Order order;
+            order.kind = provider.PickValueInArray({OrderKind::BUY, OrderKind::SELL, OrderKind::ADD, OrderKind::REMOVE});
+            order.token = PickValue(provider, ids);
+            const bool shares{order.kind == OrderKind::REMOVE};
+            const auto old{before.find(order.token)};
+            // Amounts that can exist together
+            order.amount = SomeAmount(provider, order.kind == OrderKind::BUY ? MAX_MONEY / 200 : shares && old != before.end() ? old->second.shares : MAX_TOKEN_SUPPLY / 200);
+            if (order.kind == OrderKind::ADD) order.second = SomeAmount(provider, MAX_MONEY / 200);
+            if (shares && provider.ConsumeBool()) order.second = SomeAmount(provider, MAX_MONEY / 200);
+            if (provider.ConsumeBool()) order.minimum = SomeAmount(provider, MAX_TOKEN_SUPPLY);
+            order.owner = GetScriptForDestination(WitnessV0ScriptHash{CScript{} << n});
+            CMutableTransaction tx;
+            tx.vin.emplace_back(Txid::FromUint256(uint256{9}), ++salt);
+            tx.vout.emplace_back(order.Vglm() + provider.ConsumeIntegralInRange<CAmount>(0, 1000), MakeOrderScript(order));
+            assert(GetOrder(tx.vout[0]) == order);
+            assert(CheckOutputTypes(CTransaction{tx}));
+            txs.push_back(MakeTransactionRef(std::move(tx)));
+        }
+        const auto settlement{MakeSettlement(txs, coins)};
+        assert(settlement && CheckOutputTypes(*settlement));
+        assert(GetTransactionWeight(*settlement) <= int64_t(txs.size()) * ORDER_SETTLEMENT_VBYTES * WITNESS_SCALE_FACTOR);
+        std::map<uint256, __int128> in, out;
+        std::map<CScript, CAmount> paid;
+        for (const auto& tx : txs) AddCoins(coins, *tx, 1);
+        CTxUndo undo;
+        for (const CTxIn& txin : settlement->vin) {
+            undo.vprevout.emplace_back();
+            assert(coins.SpendCoin(txin.prevout, &undo.vprevout.back()));
+            count(undo.vprevout.back().out, in);
+        }
+        for (const CTxOut& txout : settlement->vout) {
+            count(txout, out);
+            if (!IsPoolScript(txout.scriptPubKey)) paid[WithoutToken(txout.scriptPubKey)] += 1;
+        }
+        std::erase_if(in, [](const auto& t) { return t.second == 0; });
+        std::erase_if(out, [](const auto& t) { return t.second == 0; });
+        assert(in == out);
+        assert(paid.size() == txs.size()); // everybody gets something back, at once
+        AddCoins(coins, *settlement, 1);
+        for (const auto& tx : txs) assert(!coins.HaveCoin({tx->GetHash(), 0}));
+
+        for (const auto& [id, pool] : before) {
+            const Pool now{*FindPool(coins, id)};
+            // The value of a share never goes down: x * y / shares^2
+            const auto worth{[](const Pool& p, const Pool& shares) {
+                return arith_uint256{uint64_t(p.vglm)} * arith_uint256{uint64_t(p.tokens)} * arith_uint256{uint64_t(shares.shares)} * arith_uint256{uint64_t(shares.shares)};
+            }};
+            assert(worth(now, pool) >= worth(pool, now));
+        }
+        if (provider.ConsumeBool()) {
+            // Take the block back, like DisconnectBlock(): the pools are what they were.
+            for (uint32_t n{0}; n < settlement->vout.size(); ++n) assert(coins.SpendCoin(GetCoinOutPoint(*settlement, n)));
+            for (size_t i{0}; i < settlement->vin.size(); ++i) {
+                coins.AddCoin(settlement->vin[i].prevout, Coin{undo.vprevout[i]}, false);
+            }
+            for (const auto& tx : txs) assert(coins.SpendCoin({tx->GetHash(), 0}));
+            for (const uint256& id : ids) {
+                const auto pool{FindPool(coins, id)};
+                assert(pool.has_value() == before.contains(id));
+                if (pool) assert(*pool == before[id]);
+            }
+        }
+    }
 }

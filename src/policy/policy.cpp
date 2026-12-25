@@ -14,6 +14,7 @@
 #include <consensus/issuance.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <consensus/pool.h>
 #include <consensus/token.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
@@ -87,6 +88,10 @@ std::vector<uint32_t> GetDust(const CTransaction& tx, CFeeRate dust_relay_rate)
 bool IsStandard(const CScript& scriptPubKey, TxoutType& whichType)
 {
     std::vector<std::vector<unsigned char> > vSolutions;
+    if (Consensus::g_mldsa_rules && Consensus::IsOrderScript(scriptPubKey)) {
+        whichType = TxoutType::WITNESS_V0_SCRIPTHASH; // the type of its owner; consensus checks the rest
+        return true;
+    }
     whichType = Solver(Consensus::g_mldsa_rules ? Consensus::WithoutToken(scriptPubKey) : scriptPubKey, vSolutions);
 
     if (whichType == TxoutType::NONSTANDARD) {

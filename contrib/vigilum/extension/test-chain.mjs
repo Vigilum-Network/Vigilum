@@ -128,6 +128,34 @@ test("other orders in the same block: the prediction is right", async () => {
   assert.notEqual(alone, expected);
   await carryOut({ kind: "buy", token: id, amount, second: 0n, minimum: 1n }, { coins: -amount, units: expected });
 });
+test("a site gets exactly the fee that was shown, and nothing if the swap fails", async () => {
+  const address = cli("getnewaddress"), paid = () => BigInt(Math.round(cli("getreceivedbyaddress", address) * 1e8)), pool = async () => (await wallet.token(id)).pool;
+  let total = 0n;
+  for (const rate of [1, 20, 100]) {
+    const site = { address, rate }, amount = core.COIN / 2n, got = core.quoteSwap(await pool(), true, amount), fee = core.siteFee(site, amount);
+    await carryOut({ kind: "buy", token: id, amount, second: 0n, minimum: got, site }, { coins: -amount - fee, units: got });
+    assert.equal(paid(), total += fee);
+    // The limit is exact: one unit more is refused.
+    const units = 30_000_000n, before = core.quoteSwap(await pool(), false, units), off = core.siteFee(site, before), least = core.beforeSiteFee(site, before - off);
+    assert.ok(least <= before);
+    await carryOut({ kind: "sell", token: id, amount: units, second: 0n, minimum: before + 1n, site }, { coins: 0n });
+    assert.equal(paid(), total);
+    await carryOut({ kind: "sell", token: id, amount: units, second: 0n, minimum: least, site }, { coins: before - off, units: -units });
+    assert.equal(paid(), total += off);
+    await carryOut({ kind: "buy", token: id, amount, second: 0n, minimum: core.MAX_UNITS, site }, { coins: 0n });
+    assert.equal(paid(), total);
+  }
+  assert.ok(total > core.COIN / 100n);
+  // The node reads the same site and rate from the order as the extension put in it.
+  const plan = await wallet.prepareOrder({ kind: "buy", token: id, amount: core.COIN, second: 0n, minimum: 1n, site: { address, rate: 37 } });
+  const { order } = cli("getrawtransaction", await wallet.pay(plan, PASSWORD), 1).vout.find(out => out.order);
+  assert.deepEqual([order.site, order.site_rate, order.amount], [address, 37, String(core.COIN)]);
+  await mine();
+  for (const [kind, site] of [["buy", { address, rate: 101 }], ["buy", { address: "bcrt1x", rate: 20 }], ["add", { address, rate: 20 }]]) {
+    const wrong = await wallet.prepareOrder({ kind, token: id, amount: 1000n, second: kind === "add" ? 1000n : 0n, minimum: 1n, site });
+    await assert.rejects(wallet.pay(wrong, PASSWORD), /bad-site/);
+  }
+});
 test("a limit that is not reached: everything comes back", async () => {
   const { pool } = await wallet.token(id), got = core.quoteSwap(pool, true, core.COIN);
   await carryOut({ kind: "buy", token: id, amount: core.COIN, second: 0n, minimum: got + 1n }, { coins: 0n });

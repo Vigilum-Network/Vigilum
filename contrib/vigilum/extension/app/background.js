@@ -2,9 +2,29 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-// Opens the wallet when somebody clicks on a button of the DEX page.
-const REQUEST = /^ask=(launch|swap|(buy|sell|add|remove)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?)$/;
-chrome.runtime.onMessage.addListener((message, sender) => {
-  if (sender.id !== chrome.runtime.id || typeof message !== "string" || !REQUEST.test(message)) return;
-  chrome.windows.create({ url: chrome.runtime.getURL("popup.html#" + message), type: "popup", width: 420, height: 760 });
+import { allowedSites } from "./sites.js";
+
+// Opens the wallet when somebody clicks on a button of a swap site. A site can ask a fee for a swap: its address and its rate.
+const REQUEST = /^ask=(launch|swap|(add|remove)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?|(buy|sell)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?(&site=[a-z0-9]{14,90}&rate=([1-9][0-9]?|100))?)$/;
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/dex([?#]|$)/; // the page of your own node, as in the manifest
+chrome.runtime.onMessage.addListener(async (message, sender) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab || typeof message !== "string" || !REQUEST.test(message)) return;
+  // The browser says which site this is, not the site itself. A page that was open when you took back your permission stops here.
+  const { protocol, hostname, origin } = new URL(sender.url);
+  if (!LOCAL.test(sender.url) && !(await allowedSites()).includes(`${protocol}//${hostname}/*`)) return;
+  chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#${message}&from=${encodeURIComponent(origin)}`), type: "popup", width: 420, height: 760 });
 });
+
+// Other swap sites: only those that you allowed.
+async function followSites() {
+  const matches = await allowedSites();
+  await chrome.scripting.unregisterContentScripts({ ids: ["sites"] }).catch(() => {}); // there was none
+  if (matches.length) await chrome.scripting.registerContentScripts([{ id: "sites", matches, js: ["site.js"], runAt: "document_idle" }]);
+}
+let turn = Promise.resolve(); // one at a time
+const follow = () => { turn = turn.then(followSites).catch(console.error); };
+chrome.permissions.onAdded.addListener(follow);
+chrome.permissions.onRemoved.addListener(follow);
+chrome.storage.onChanged.addListener(changes => { if (changes.sites) follow(); });
+chrome.runtime.onInstalled.addListener(follow);
+chrome.runtime.onStartup.addListener(follow);

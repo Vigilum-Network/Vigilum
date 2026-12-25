@@ -3,7 +3,8 @@
 Stand: 25 december 2026.
 
 - **Gebouwd en getest (stap 2):** de keten betaalt de sitekost uit. De node kan zulke opdrachten maken en de explorer toont ze.
-- **Nog niet gebouwd (stap 3 en 4):** de sitekost in de extensie, toestemming per site, en de aparte ruilsite.
+- **Gebouwd en getest (stap 3):** de extensie toont en ondertekent de sitekost, en vraagt toestemming per ruilsite: zie [04-extensie.md](04-extensie.md).
+- **Nog niet gebouwd (stap 4):** de aparte ruilsite.
 
 ## 1. Wat is er beslist
 
@@ -74,7 +75,7 @@ Uitkomst van 25 december 2026:
 - **Ingebouwde fouten:** 13 van 13 gevonden door de unittests, en 3 van 3 door de fuzztest.
 - **Eigen testnet:** kopen, verkopen en een mislukte ruil gaven precies de verwachte bedragen. Een nieuwe, lege node controleerde daarna de hele keten van 4 402 blokken en kwam op dezelfde munten uit.
 
-Niet getest: het echte internet en een audit. De extensie kan nog geen sitekost ondertekenen.
+Niet getest: het echte internet en een audit.
 
 **Gevolg:** de regels van de keten veranderen. Oude nodes weigeren een blok met een sitekost, dus alle nodes moeten eerst bijgewerkt zijn. Een vast startblok is op het testnet niet nodig: in de oude blokken kan zo'n opdracht niet voorkomen, want ze werd geweigerd. Pools, tokens en munten blijven bestaan. Na mainnet zou dezelfde wijziging veel moeilijker zijn, dus dit hoort ervoor.
 
@@ -116,7 +117,7 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 
 1. Dit ontwerp. **Klaar.**
 2. De regel in de keten, met tests, fuzzing en nagebootste aanvallen. **Klaar.**
-3. Node-wallet en extensie: de sitekost tonen en ondertekenen, en toestemming per site.
+3. Node-wallet en extensie: de sitekost tonen en ondertekenen, en toestemming per site. **Klaar.**
 4. De aparte ruilsite, en een proef op het testnet.
 
 ## 9. Beslist

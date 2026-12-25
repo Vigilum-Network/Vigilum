@@ -103,3 +103,16 @@ test("pools: nothing for free, and the limit is never above what is expected", (
     assert.ok(back.coins <= added.coins && back.units <= added.units);
   }
 });
+test("the fee of a site: the same numbers as src/test/vigilum_pool_tests.cpp, and a limit that always holds", async () => {
+  const address = await core.deriveAddress(zero, false, 0), site = rate => ({ address, rate });
+  for (const [rate, coins, fee] of [[20, 10_000_000_000n, 20_000_000n], [100, core.MAX_SUPPLY, core.MAX_SUPPLY / 100n], [20, 19_999_999n, 0n], [20, 20_000_000n, 40_000n]]) assert.equal(core.siteFee(site(rate), coins), fee);
+  assert.equal(core.siteFee(null, core.MAX_SUPPLY), 0n);
+  assert.equal(core.beforeSiteFee(null, 12_345n), 12_345n);
+  for (let round = 0; round < 20000; ++round) {
+    const some = site(1 + Math.floor(Math.random() * 100)), result = 1n + BigInt(Math.floor(10 ** (Math.random() * 15.5)));
+    const least = core.beforeSiteFee(some, result);
+    for (const more of [0n, 1n, BigInt(Math.floor(Math.random() * 1e5)), BigInt(Math.floor(Math.random() * Number(result)))]) assert.ok(least + more - core.siteFee(some, least + more) >= result);
+    assert.ok(least - result <= result / 99n + 40_001n);
+  }
+  for (const bad of [{ address, rate: 0 }, { address, rate: 101 }, { address, rate: 0.5 }, { address, rate: NaN }, { address, rate: "20" }, { address: address.slice(1), rate: 20 }, { address: "", rate: 20 }, { address: await core.deriveAddress(zero, false, 0, "vglm"), rate: 20 }]) assert.equal(core.validSite(bad), false);
+});

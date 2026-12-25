@@ -85,6 +85,8 @@ function sendTokens(facts) {
 const percent = value => amount(BigInt(Math.round(value * 100)), 2, 2) + "%";
 const OUTCOME = () => t("De uitkomst komt in hetzelfde blok, gemiddeld na 20 seconden. Kan het niet binnen jouw grens, dan krijg je alles terug, behalve de netwerkkost.", "The result comes in the same block, after 20 seconds on average. If it is not possible within your limit, you get everything back except the network fee.");
 const ordered = plan => [[t("Netwerkkost", "Network fee"), coins(plan.fee)], [t("Gaat mee en komt terug", "Goes along and comes back"), coins(2n * core.DUST)]];
+/** Which website asks for this, and what it wants for it. */
+const asks = site => site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${percent(site.rate / 100)} van de VGLM in de ruil, alleen als de ruil lukt.`, `. This site asks ${percent(site.rate / 100)} of the VGLM in the swap, only if it succeeds.`));
 const choice = (text, options) => {
   const input = el("select", {}, ...options.map(([value, label]) => el("option", { value }, label)));
   return { input, label: el("label", {}, text, input) };
@@ -103,7 +105,9 @@ export async function pickToken(text = "") {
     list.tokens.length ? null : el("p", {}, t("Niets gevonden.", "Nothing found.")),
     el("h2", {}, t("Zelf een token starten", "Launch your own token")), button(t("Token starten", "Launch a token"), launch));
 }
-async function swap(id, buys, typed = "") {
+/** site: {address, rate, from} if a website asked for this swap with a fee. from: which website, according to the browser. */
+async function swap(id, buys, typed = "", site = null) {
+  if (site && !core.validSite(site)) throw new Error("bad-site");
   const facts = await loading(() => wallet.token(id));
   if (!facts) return;
   const direction = choice(t("Wat wil je doen?", "What do you want to do?"), [["buy", t(`${facts.symbol} kopen met VGLM`, `Buy ${facts.symbol} with VGLM`)], ["sell", t(`${facts.symbol} verkopen voor VGLM`, `Sell ${facts.symbol} for VGLM`)]]);
@@ -112,20 +116,25 @@ async function swap(id, buys, typed = "") {
   many.label.prepend(text);
   direction.input.onchange = () => { text.textContent = t("Hoeveel geef je? In ", "How much do you give? In ") + (direction.input.value === "buy" ? "VGLM" : facts.symbol); };
   direction.input.onchange();
-  show(el("h1", {}, t("Ruilen", "Swap")), box(identity(facts)), form([direction.label, many.label, limit.label], t("Verder", "Next"), async () => {
+  show(el("h1", {}, t("Ruilen", "Swap")), asks(site), box(identity(facts)), form([direction.label, many.label, limit.label], t("Verder", "Next"), async () => {
     const buying = direction.input.value === "buy", give = buying ? core.parseAmount(many.input.value) : core.parseUnits(many.input.value, facts.decimals);
     if (!give) throw new Error(buying ? "bad-amount" : "bad-units");
     const { pool, waiting } = await wallet.token(id); // as it is now
     if (!pool) throw new Error("no-pool");
     // The limit follows from the last block. If it followed from waiting orders, somebody could push it down with fake ones.
-    const now = core.quoteSwap(pool, buying, give), minimum = core.lowest(now, limit.input.value), expected = core.quoteSwap(pool, buying, give, waiting), impact = core.priceImpact(pool, buying, give);
+    // The fee of a site is on top of what you pay in VGLM, or goes off what you get in VGLM.
+    const left = value => buying ? value : value - core.siteFee(site, value);
+    const now = core.quoteSwap(pool, buying, give), minimum = core.lowest(left(now), limit.input.value), before = core.quoteSwap(pool, buying, give, waiting), expected = left(before), impact = core.priceImpact(pool, buying, give);
     if (!now) throw new Error("too-little");
-    const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum });
+    const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum: buying ? minimum : core.beforeSiteFee(site, minimum), site });
+    const fee = core.siteFee(site, buying ? give : before);
+    const asked = site ? [[t(`Kost van deze site (${percent(site.rate / 100)})`, `Fee of this site (${percent(site.rate / 100)})`), coins(fee) + (buying ? "" : t(", al afgetrokken", ", already taken off")), "strong"],
+      ...buying ? [[t("Je betaalt samen", "You pay in total"), coins(give + fee)]] : []] : [];
     const paid = value => buying ? coins(value) : units(value, facts), got = value => buying ? units(value, facts) : coins(value);
-    review(plan, [[t("Je geeft", "You give"), paid(give)], [t("Je krijgt, verwacht", "You get, expected"), got(expected)], [t("Je krijgt, minstens", "You get, at least"), got(minimum), "strong"], [t("Prijs verschuift", "Price moves by"), percent(impact)], ...identity(facts), ...ordered(plan)],
+    review(plan, [[t("Je geeft", "You give"), paid(give)], ...asked, [t("Je krijgt, verwacht", "You get, expected"), got(expected)], [t("Je krijgt, minstens", "You get, at least"), got(minimum), "strong"], [t("Prijs verschuift", "Price moves by"), percent(impact)], ...identity(facts), ...site ? [[t("De kost gaat naar", "The fee goes to"), site.address, "id"]] : [], ...ordered(plan)],
       [...expected < minimum ? [el("p", { className: "error" }, t("Er wachten andere ruilen. Hierdoor gaat deze waarschijnlijk niet door.", "Other swaps are waiting. Because of them this one probably fails."))] : [],
         ...impact > 1 ? [accept(t(`Deze ruil is groot voor de pool: de prijs wordt ${percent(impact)} slechter, en een miner kan daar misbruik van maken. Kleinere delen zijn veiliger. Ik wil dit toch.`, `This swap is large for the pool: the price gets ${percent(impact)} worse, and a miner can take advantage of that. Smaller parts are safer. I still want this.`))] : []],
-      OUTCOME(), () => swap(id, buying, many.input.value));
+      OUTCOME() + (site ? t(" De site krijgt dan ook niets.", " Then the site gets nothing either.") : ""), () => swap(id, buying, many.input.value, site));
   }, () => pickToken()));
 }
 async function addLiquidity(id, typed = "") {
@@ -185,7 +194,8 @@ function launch() {
 /** Open the screen that a website asked for. Everything in it can still be changed, and nothing is signed yet. */
 export function openRequest(request) {
   const token = request.get("token"), typed = request.get("amount") || "";
-  const open = { buy: () => swap(token, true, typed), sell: () => swap(token, false, typed), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), launch, swap: () => pickToken() }[request.get("ask")];
+  const site = request.get("site") && { address: request.get("site"), rate: Number(request.get("rate")), from: request.get("from") };
+  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), launch, swap: () => pickToken() }[request.get("ask")];
   if (!open) return false;
   Promise.resolve(open()).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
   return true;

@@ -148,10 +148,14 @@ const tokenHash = async (tag, ...parts) => toHex((await tagged(tag, ...parts)).r
 export const newTokenId = input => tokenHash("Vigilum/token", txidBytes(input.txid), little(input.n, 4));
 export const shareId = token => tokenHash("Vigilum/share", txidBytes(token));
 
+/** A site can ask at most 1%: also a consensus rule. rate: in hundredths of a percent. */
+export const validSite = ({ address, rate }) => Boolean(decodeAddress(address)) && Number.isInteger(rate) && rate >= 1 && rate <= 100;
+const MIN_SITE_FEE = 40000n;
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
-/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum}} or {launch}. */
+/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum, site}} or {launch}.
+ *  site: {address, rate} of the site that asks a fee for a swap, or nothing. */
 function scriptOf({ address, token, order, launch }) {
   if (launch) {
     if (!validLaunch(launch)) throw new Error("bad launch");
@@ -163,10 +167,15 @@ function scriptOf({ address, token, order, launch }) {
     if (token.units < 1n || token.units > MAX_UNITS) throw new Error("bad units");
     return concat(prefixed(concat(txidBytes(token.id), little(token.units, 8))), [0x75], owner);
   }
-  if (order) return concat(prefixed(concat([ORDERS[order.kind]], txidBytes(order.token), little(order.amount, 8), little(order.second, 8), little(order.minimum, 8))), [0x75], owner);
+  if (order) {
+    const data = concat([ORDERS[order.kind]], txidBytes(order.token), little(order.amount, 8), little(order.second, 8), little(order.minimum, 8));
+    if (!order.site) return concat(prefixed(data), [0x75], owner);
+    if (!validSite(order.site) || !["buy", "sell"].includes(order.kind)) throw new Error("bad-site");
+    return concat([0x4c], prefixed(concat(data, decodeAddress(order.site.address), little(order.site.rate, 2))), [0x75], owner);
+  }
   return owner;
 }
-const outputSize = ({ token, order, launch }) => 9 + (launch ? 18 + launch.symbol.length + launch.name.length : order ? 93 : token ? 76 : 34);
+const outputSize = ({ token, order, launch }) => 9 + (launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : 34);
 
 const SEQUENCE = 0xfffffffd;
 export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
@@ -254,6 +263,19 @@ export function quoteSwap(pool, buys, amount, others = []) {
   const all = kind => others.reduce((total, o) => total + (o.kind === kind ? withoutFee(o.amount) : 0n), 0n);
   const net = withoutFee(amount), top = pool.coins + all("buy") + (buys ? net : 0n), bottom = pool.units + all("sell") + (buys ? 0n : net);
   return net > 0n ? buys ? net * bottom / top : net * top / bottom : 0n;
+}
+/** What a site gets for a swap with this much VGLM. A fee that is not worth spending is not charged. */
+export function siteFee(site, coins) {
+  const fee = site ? coins * BigInt(site.rate) / 10000n : 0n;
+  return fee < MIN_SITE_FEE ? 0n : fee;
+}
+/** The minimum in an order that sells, so that at least result is left after the fee of the site. */
+export function beforeSiteFee(site, result) {
+  if (!site) return result;
+  const rate = BigInt(site.rate), charged = (MIN_SITE_FEE * 10000n + rate - 1n) / rate; // from here there is a fee
+  if (result <= charged - siteFee(site, charged)) return result;
+  const least = result + result * rate / (10000n - rate);
+  return least > charged ? least : charged;
 }
 /** How much worse the price gets, in percent. */
 export function priceImpact(pool, buys, amount) {

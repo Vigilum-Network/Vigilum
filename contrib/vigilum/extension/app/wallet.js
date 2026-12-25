@@ -127,9 +127,9 @@ export class Wallet {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
     return this.prepareWithTokens(id, units, { address: address.toLowerCase(), value: core.DUST, token: { id, units } });
   }
-  /** order: {kind, token, amount, second, minimum} */
+  /** order: {kind, token, amount, second, minimum, site} */
   async prepareOrder(order) {
-    const coins = order.kind === "buy" ? order.amount : order.kind === "add" ? order.second : 0n;
+    const coins = order.kind === "buy" ? order.amount + core.siteFee(order.site, order.amount) : order.kind === "add" ? order.second : 0n;
     const id = order.kind === "buy" ? null : order.kind === "remove" ? await core.shareId(order.token) : order.token;
     // The result can have two outputs with tokens. The coins for those come back with them.
     return this.prepareWithTokens(id, order.amount, { value: coins + 2n * core.DUST, order });

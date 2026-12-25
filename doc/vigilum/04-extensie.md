@@ -19,7 +19,8 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 - De 24 woorden zijn dezelfde als die van de node-wallet. Je kunt dus overstappen.
 - Een oneerlijke server kan je saldo verbergen of fout tonen, maar je munten niet uitgeven. Liegt hij over een bedrag, dan is de handtekening ongeldig.
 - Liegt een server over hoeveel tokens in een munt zitten, of verzwijgt hij ze, dan is de handtekening ook ongeldig. Je kunt tokens zo dus niet per ongeluk weggooien.
-- De extensie werkt op één pagina: `/dex` op je eigen computer (`localhost`). Op andere websites doet ze niets. Haar enige andere recht is `storage`.
+- De extensie werkt op `/dex` op je eigen computer (`localhost`) en op ruilsites die jij toelaat. Op andere websites doet ze niets.
+- Haar rechten: `storage` (de versleutelde wallet bewaren), `scripting` (actief worden op een toegelaten ruilsite) en `activeTab` (het adres invullen van de site waar je de wallet opent). Toegang tot een website vraagt je browser pas als jij die site toevoegt.
 
 ## Tokens en ruilen
 
@@ -34,6 +35,25 @@ De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools,
 - **Verwacht** telt de ruilen mee die op hetzelfde blok wachten.
 - **Minstens** volgt alleen uit de pool na het laatste blok, min 0,5% (of 1% of 3%, als je dat kiest). Zo kan niemand met nepopdrachten je minimum omlaag duwen.
 - Een ruil die de prijs meer dan 1% verschuift, en liquiditeit toevoegen, vragen eerst een extra vinkje.
+
+### Ruilsites met een eigen kost
+
+Een ruilsite mag een kost vragen: zie [06-ruilsite.md](06-ruilsite.md).
+
+**Een site toelaten:** open de extensie op die site, kies Instellingen, dan "Toegestane sites" en "Toestaan". Je browser vraagt het je ook. Herlaad daarna de pagina. Met "Intrekken" stopt het meteen, ook op pagina's die nog openstaan.
+
+**Wat je ziet voor je ondertekent:** welke site het vraagt, het percentage, het bedrag in VGLM en het adres dat de kost krijgt. "Verwacht" en "minstens" zijn na aftrek van alle kosten.
+
+**Wat een site niet kan:**
+
+- meer dan 1% vragen. Zo'n verzoek wordt genegeerd, en de keten weigert het ook;
+- zich voordoen als een andere site: het adres komt van de browser;
+- de prijs bepalen: die haalt de extensie bij je eigen server;
+- iets laten ondertekenen zonder jouw klik en je wachtwoord.
+
+Ruilen vanuit de extensie zelf heeft geen sitekost.
+
+**Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
 
 **Grens:** de prijs komt van de server. Een oneerlijke server kan een foute prijs tonen, en dan teken je een te laag minimum. De extensie kan dat niet
 merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je eigen node en server.
@@ -50,8 +70,8 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer) test de berekeningen.
 
-`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Negen tests:
-token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, een grens die niet
+`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Tien tests:
+token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site, een grens die niet
 gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, en herstellen met 24 woorden.
 
 Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
@@ -63,8 +83,16 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Token en pool starten, liquiditeit ophalen | ja | ja | nee |
 | Script klikt op de knop: geweigerd | ja | ja | ja |
 | Vreemd verzoek, nepopdracht in de wachtrij, HTML in een tokennaam | ja | ja | nee |
+| Kost van een ruilsite: tonen, ondertekenen, precies zo betaald | ja | ja | ja |
+| Site zonder toestemming doet niets | ja | nee | ja |
+| Site toelaten en weer intrekken | nee | nee | ja |
+| Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
 
-Als proef zijn er twee fouten ingebouwd: scripts laten klikken, en het minimum uit de wachtrij halen. De tests vonden ze allebei. Bij de tweede
+De test in Firefox vond een echte fout: Firefox geeft een extensie toegang tot heel `localhost`, ook als ze maar één pagina vraagt. Daarom telt een site nu pas mee als ze in je eigen lijst staat én de browser toestemming heeft.
+
+Voor de sitekost zijn er drie fouten ingebouwd: de kost niet meebetalen, scripts laten klikken, en ingetrokken sites toch toelaten. De tests vonden ze alle drie.
+
+Als eerdere proef zijn er twee fouten ingebouwd: scripts laten klikken, en het minimum uit de wachtrij halen. De tests vonden ze allebei. Bij de tweede
 zakte het minimum door een nepopdracht van 434 naar 18 tokens. Daarom volgt het nu alleen uit het laatste blok.
 
 **Nog niet getest:** Brave, en een server op het echte internet.

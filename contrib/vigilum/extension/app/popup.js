@@ -4,7 +4,8 @@
 
 // The screens of the wallet itself.
 import * as core from "./core.js";
-import { area, button, coins, current, el, field, form, go, later, password, review, root, show, t, wallet } from "./ui.js";
+import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, t, wallet } from "./ui.js";
+import { addSite, allowedSites, removeSite } from "./sites.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
 
 // --- First use ---
@@ -121,8 +122,30 @@ function settings() {
       await wallet.save();
       home();
     }, home),
+    el("h2", {}, t("Ruilsites", "Swap sites")), button(t("Toegestane sites", "Allowed sites"), sites),
     el("h2", {}, t("Je 24 woorden", "Your 24 words")), button(t("Woorden tonen", "Show words"), showWords),
     el("h2", {}, t("Wallet verwijderen", "Remove wallet")), button(t("Verwijderen van dit toestel", "Remove from this device"), remove));
+}
+/** The websites that may open this wallet. */
+async function sites() {
+  const open = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url || ""; // the site where you opened the wallet
+  const allowed = await allowedSites();
+  const pattern = text => {
+    let url;
+    try { url = new URL(text.includes("://") ? text : "https://" + text); } catch { return null; }
+    const good = url.protocol === "https:" ? /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(url.hostname) : url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+    return good ? `${url.protocol}//${url.hostname}/*` : null;
+  };
+  const site = field(t("Adres van de site", "Address of the site"), { type: "text", inputMode: "url", value: pattern(open) ? new URL(open).origin : "" });
+  show(el("h1", {}, t("Ruilsites", "Swap sites")), el("p", {}, t("Een toegestane site kan deze wallet openen met een ruil al ingevuld, en daar een kost van hoogstens 1% voor vragen. Ze ziet je saldo, adressen en sleutels niet. Jij ondertekent altijd zelf.", "An allowed site can open this wallet with a swap filled in, and ask a fee of at most 1% for it. It cannot see your balance, addresses or keys. You always sign yourself.")),
+    el("p", { className: "soft" }, t("Kijk goed naar het adres. Een nagemaakte site lijkt vaak op de echte.", "Look closely at the address. A fake site often looks like the real one.")),
+    ...allowed.length ? [el("ul", { className: "list" }, ...allowed.map(origin => el("li", {}, el("span", { className: "id" }, origin.slice(0, -2)), button(t("Intrekken", "Revoke"), async () => { await removeSite(origin); sites(); }))))] : [el("p", {}, t("Je hebt nog geen andere sites toegestaan. De ruilpagina van je eigen node werkt altijd.", "You have not allowed other sites yet. The swap page of your own node always works."))],
+    form([site.label], t("Toestaan", "Allow"), async () => {
+      const origin = pattern(site.input.value.trim());
+      if (!origin) throw new Error("bad-website");
+      if (!await addSite(origin)) throw new Error("not-allowed");
+      sites();
+    }, settings), el("p", { className: "soft" }, t("Herlaad daarna de pagina van de site.", "Then reload the page of the site.")));
 }
 function showWords() {
   const secret = password(t("Wachtwoord", "Password"));

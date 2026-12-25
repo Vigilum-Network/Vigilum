@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 STATIC = Path(__file__).resolve().parent / "static"
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml"}
 HASH = re.compile(r"[0-9a-f]{64}")
 SETTLEMENT = 56 # version of the transaction that carries out the orders for pools
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
@@ -123,8 +123,7 @@ class Explorer:
         self.database = str(database)
         self.lock = threading.Lock() # one writer
         self.mempool = {}
-        self.waiting = {} # the outputs of waiting payments, by owner
-        self.spending = {} # the coins that waiting payments spend
+        self.unconfirmed = ({}, {}) # the outputs of waiting payments, by owner, and the coins that they spend
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.status_cache = (0, None)
@@ -224,7 +223,7 @@ class Explorer:
             for out in tx["vout"]:
                 kind, owner, token, amount = describe(out)
                 waiting.setdefault(owner, []).append({"txid": txid, "n": out["n"], "kind": kind, "token": token, "units": amount, "value": units(out["value"]), "order": out.get("order")})
-        self.mempool, self.arrived, self.waiting, self.spending = fresh, arrived, waiting, spending
+        self.mempool, self.arrived, self.unconfirmed = fresh, arrived, (waiting, spending)
 
     def follow(self, seconds):
         while True:
@@ -343,15 +342,25 @@ class Explorer:
                 "confirmations": tip - row["height"] + 1 if row else 0, "inputs": inputs, "outputs": outputs,
                 "fee": sum(i["value"] for i in inputs) - sum(o["value"] for o in outputs) if known and not claim else None}
 
-    def pending(self, db, address):
+    def snapshot(self):
+        """Waiting payments and the index, that fit together. Waiting payments go first: one that got into a block after that is
+        in the index and is not counted twice. The other way around it would be in neither."""
+        unconfirmed, db = self.unconfirmed, self.connect()
+        db.execute("BEGIN") # everything that is read from here on is from one moment
+        return unconfirmed, db
+
+    @staticmethod
+    def pending(unconfirmed, db, address):
         """The outputs of an address in waiting payments, that no other waiting payment spends."""
         # Just after a new block the mempool can still have transactions that are in that block.
-        return [out for out in self.waiting.get(address, []) if (out["txid"], out["n"]) not in self.spending
+        waiting, spending = unconfirmed
+        return [out for out in waiting.get(address, []) if (out["txid"], out["n"]) not in spending
                 and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (out["txid"],)).fetchone()]
 
     def address(self, address, page):
         """The balance does not count the few coins that are in an output beside tokens. Orders are gone from it at once: their result is a payment of its own."""
-        db = self.connect()
+        unconfirmed, db = self.snapshot()
+        spending = unconfirmed[1]
         try:
             count, confirmed, received = db.execute("""SELECT COUNT(*), COALESCE(SUM(CASE WHEN spent_txid IS NULL AND kind = 0 THEN value END), 0), COALESCE(SUM(CASE WHEN kind = 0 THEN value END), 0)
                 FROM coins WHERE address = ?""", (address,)).fetchone()
@@ -374,13 +383,13 @@ class Explorer:
                     entry["change"] += value
                 else:
                     entry["tokens"][token] = entry["tokens"].get(token, 0) + amount
-            for out in self.pending(db, address):
+            for out in self.pending(unconfirmed, db, address):
                 if out["kind"] == ORDER:
                     orders.append({"txid": out["txid"], **out["order"]})
                 elif out["kind"] in (PLAIN, TOKEN):
                     change(out["txid"], out["kind"], out["token"], out["units"], out["value"])
-            for coin in db.execute("SELECT txid, n, kind, token, units, value FROM coins WHERE address = ? AND kind IN (0, 1) AND spent_txid IS NULL", (address,)) if self.spending else ():
-                if spender := self.spending.get((coin["txid"], coin["n"])):
+            for coin in db.execute("SELECT txid, n, kind, token, units, value FROM coins WHERE address = ? AND kind IN (0, 1) AND spent_txid IS NULL", (address,)) if spending else ():
+                if spender := spending.get((coin["txid"], coin["n"])):
                     change(spender, coin["kind"], coin["token"], -(coin["units"] or 0), -coin["value"])
         finally:
             db.close()
@@ -391,13 +400,14 @@ class Explorer:
     def coins(self, address):
         """What a wallet needs to make a payment. Coins with tokens are apart, so that they are never spent as ordinary ones."""
         result = {PLAIN: [], TOKEN: []}
-        db = self.connect()
+        unconfirmed, db = self.snapshot()
+        spending = unconfirmed[1]
         try:
             for kind, coins in result.items():
                 for row in db.execute("SELECT txid, n, token, units, value, height, coinbase FROM coins WHERE address = ? AND kind = ? AND spent_txid IS NULL ORDER BY height LIMIT ?", (address, kind, MAX_COINS)):
-                    if (row["txid"], row["n"]) not in self.spending:
+                    if (row["txid"], row["n"]) not in spending:
                         coins.append({**dict(row), "coinbase": bool(row["coinbase"])})
-            for out in self.pending(db, address):
+            for out in self.pending(unconfirmed, db, address):
                 if out["kind"] in result:
                     result[out["kind"]].append({key: out[key] for key in ("txid", "n", "token", "units", "value")} | {"height": None, "coinbase": False})
         finally:
@@ -427,7 +437,7 @@ class Explorer:
         return {"tokens": [self.token_facts(row) for row in rows]}
 
     def token(self, token):
-        db = self.connect()
+        unconfirmed, db = self.snapshot()
         try:
             row = db.execute(f"{self.TOKEN_QUERY} WHERE id = ?", (token,)).fetchone()
             if not row:
@@ -440,7 +450,7 @@ class Explorer:
                 result["history"] = [{"height": h["height"], "time": h["time"], **pool_state(h["value"], h["units"], h["address"])} for h in reversed(history)]
                 result["share"] = tagged_hash(b"Vigilum/share", token)
                 result["share_holders"] = holders(result["share"])
-                orders = [out["order"] for outs in list(self.waiting.values()) for out in outs if out["kind"] == ORDER and out["token"] == token
+                orders = [out["order"] for outs in unconfirmed[0].values() for out in outs if out["kind"] == ORDER and out["token"] == token
                           and not db.execute("SELECT 1 FROM txs WHERE txid = ?", (out["txid"],)).fetchone()]
                 result["waiting"] = [{key: order[key] for key in ("kind", "amount", "second", "minimum")} for order in orders]
         finally:

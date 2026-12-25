@@ -15,6 +15,7 @@
 #include <univalue.h>
 #include <util/moneystr.h>
 #include <util/translation.h>
+#include <util/vector.h>
 #include <policy/policy.h>
 #include <util/string.h>
 #include <wallet/airdrop.h>
@@ -466,6 +467,24 @@ UniValue SendOrder(CWallet& wallet, Consensus::Order order, const std::string& e
     return obj;
 }
 
+RPCResult SwapResult(const std::string& what)
+{
+    return RPCResult{RPCResult::Type::OBJ, "", "", {
+        {RPCResult::Type::STR_HEX, "txid", "The transaction with the order. The result comes in the same block"},
+        {RPCResult::Type::STR, "expected", "What you would get if nobody else swaps, after all fees: " + what + ", in the smallest units"},
+        {RPCResult::Type::STR, "minimum", "What you get at least, after all fees. With less than this, everything comes back except the fee of the network"},
+        {RPCResult::Type::STR, "site_fee", /*optional=*/true, "What the site would get if nobody else swaps, in the smallest units of " + CURRENCY_UNIT},
+    }};
+}
+
+std::vector<RPCArg> SiteArgs()
+{
+    return {
+        {"site", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "The address of the site that you swap with, if it asks a fee"},
+        {"site_rate", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "That fee, in units of 0.01% of the coins in the swap. At most " + util::ToString(Consensus::MAX_SITE_RATE) + ". You pay it only if the swap is carried out"},
+    };
+}
+
 RPCResult OrderResult(const std::string& expected_name, const std::string& what)
 {
     return RPCResult{RPCResult::Type::OBJ, "", "", {
@@ -483,11 +502,22 @@ UniValue SendSwap(const JSONRPCRequest& request, bool buys, int64_t amount, cons
     pwallet->BlockUntilSyncedToCurrentChain();
     const uint256 token{ParseHashV(request.params[0], "token")};
     if (amount < 1 || amount > (buys ? MAX_MONEY : Consensus::MAX_TOKEN_SUPPLY)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount");
+    Consensus::Order order{.kind = buys ? Consensus::OrderKind::BUY : Consensus::OrderKind::SELL, .token = token, .amount = amount, .second = 0, .minimum = 0, .owner = {}};
+    if (request.params[3].isNull() != request.params[4].isNull()) throw JSONRPCError(RPC_INVALID_PARAMETER, "Give both site and site_rate, or none");
+    if (!request.params[3].isNull()) {
+        order.site = GetScriptForDestination(DecodeDestination(request.params[3].get_str()));
+        order.site_rate = request.params[4].getInt<int64_t>();
+        if (!order.site.IsPayToWitnessScriptHash()) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address of the site");
+        if (order.site_rate < 1 || order.site_rate > Consensus::MAX_SITE_RATE) throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("site_rate must be from 1 to %d", Consensus::MAX_SITE_RATE));
+    }
     Consensus::Pool pool{NeedPool(*pwallet, token)};
     const double impact{Consensus::GetPriceImpact(pool, buys, amount)};
     const Consensus::Swap swap{buys, amount, 0};
-    const auto expected{Consensus::SwapAll(pool, {&swap, 1})[0]};
+    auto expected{Consensus::SwapAll(pool, {&swap, 1})[0]};
     if (!expected) throw JSONRPCError(RPC_INVALID_PARAMETER, "This amount is too small to swap");
+    // All that people see here is after the fee of the site.
+    const CAmount site_fee{order.SiteFee(buys ? amount : *expected)};
+    if (!buys) *expected -= site_fee;
     int64_t minimum{WithSlippage(*expected)};
     if (!minimum_arg.isNull()) {
         minimum = buys ? minimum_arg.getInt<int64_t>() : AmountFromValue(minimum_arg);
@@ -496,7 +526,11 @@ UniValue SendSwap(const JSONRPCRequest& request, bool buys, int64_t amount, cons
         throw JSONRPCError(RPC_WALLET_ERROR, strprintf("This swap is large for the pool: the price gets %.1f%% worse. Use smaller parts, or give the minimum that you accept. Expected now: %d", impact, *expected));
     }
     LOCK(pwallet->cs_wallet);
-    return SendOrder(*pwallet, {.kind = buys ? Consensus::OrderKind::BUY : Consensus::OrderKind::SELL, .token = token, .amount = amount, .second = 0, .minimum = minimum, .owner = {}}, "expected", *expected);
+    order.minimum = buys ? minimum : Consensus::GetMinimumBeforeSiteFee(order, minimum);
+    UniValue result{SendOrder(*pwallet, order, "expected", *expected)};
+    result.pushKV("minimum", util::ToString(minimum));
+    if (order.site_rate > 0) result.pushKV("site_fee", util::ToString(site_fee));
+    return result;
 }
 } // namespace
 
@@ -505,12 +539,12 @@ RPCMethod buytoken()
     return RPCMethod{
         "buytoken",
         "Pay " + CURRENCY_UNIT + " to the pool of a token and get tokens. It happens in one block, or everything comes back except the fee." + HELP_REQUIRING_PASSPHRASE,
-        {
+        Cat<std::vector<RPCArg>>({
             {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
-            {"coins", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "What to pay in " + CURRENCY_UNIT},
+            {"coins", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "What to pay in " + CURRENCY_UNIT + ", without the fee of a site"},
             {"minimum", RPCArg::Type::NUM, RPCArg::DefaultHint{"0.5% less than expected"}, "The least number of units that you accept"},
-        },
-        OrderResult("expected", "tokens"),
+        }, SiteArgs()),
+        SwapResult("tokens"),
         RPCExamples{HelpExampleCli("buytoken", "\"id\" 2.5")},
         [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
 {
@@ -524,12 +558,12 @@ RPCMethod selltoken()
     return RPCMethod{
         "selltoken",
         "Pay tokens to their pool and get " + CURRENCY_UNIT + ". It happens in one block, or everything comes back except the fee." + HELP_REQUIRING_PASSPHRASE,
-        {
+        Cat<std::vector<RPCArg>>({
             {"token", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The id of the token"},
             {"units", RPCArg::Type::NUM, RPCArg::Optional::NO, "What to pay, in the smallest units"},
-            {"minimum", RPCArg::Type::AMOUNT, RPCArg::DefaultHint{"0.5% less than expected"}, "The least " + CURRENCY_UNIT + " that you accept"},
-        },
-        OrderResult("expected", CURRENCY_UNIT),
+            {"minimum", RPCArg::Type::AMOUNT, RPCArg::DefaultHint{"0.5% less than expected"}, "The least " + CURRENCY_UNIT + " that you accept, after the fee of a site"},
+        }, SiteArgs()),
+        SwapResult(CURRENCY_UNIT),
         RPCExamples{HelpExampleCli("selltoken", "\"id\" 150")},
         [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
 {

@@ -43,6 +43,12 @@ Order Buy(CAmount vglm, int64_t minimum = 0, int owner = 1, const uint256& id = 
 Order Sell(int64_t units, CAmount minimum = 0, int owner = 1, const uint256& id = A) { return {OrderKind::SELL, id, units, 0, minimum, Owner(owner)}; }
 Order Add(int64_t units, CAmount vglm, int64_t minimum = 0, int owner = 1, const uint256& id = A) { return {OrderKind::ADD, id, units, vglm, minimum, Owner(owner)}; }
 Order Remove(int64_t shares, CAmount min_vglm = 0, int64_t min_units = 0, int owner = 1, const uint256& id = A) { return {OrderKind::REMOVE, id, shares, min_vglm, min_units, Owner(owner)}; }
+Order WithSite(Order order, int64_t rate, int site = 100)
+{
+    order.site = Owner(site);
+    order.site_rate = rate;
+    return order;
+}
 
 //! All coins and tokens in some outputs, with pools and orders. Shares count as tokens; those that nobody has are left out.
 struct Totals {
@@ -138,6 +144,164 @@ BOOST_AUTO_TEST_CASE(order_scripts)
     BOOST_CHECK(!allowed(pool) && !allowed(pool, true) && allowed(pool, false, SETTLEMENT_TX_VERSION));
     TxoutType type;
     BOOST_CHECK(!IsStandard(pool.scriptPubKey, type));
+}
+
+BOOST_AUTO_TEST_CASE(order_scripts_with_site)
+{
+    const auto allowed{[](const CTxOut& out) {
+        CMutableTransaction tx;
+        tx.vin.emplace_back(Txid::FromUint256(uint256{9}), 0);
+        tx.vout.push_back(out);
+        return CheckOutputTypes(CTransaction{tx});
+    }};
+    for (const Order& order : {WithSite(Buy(100'000'000, 7), 20), WithSite(Sell(5, 7), 1), WithSite(Buy(5), MAX_SITE_RATE)}) {
+        const CScript script{MakeOrderScript(order)};
+        BOOST_CHECK_EQUAL(script.size(), 128U);
+        BOOST_CHECK(IsOrderScript(script) && !IsTokenScript(script) && !IsPoolScript(script) && !script.IsUnspendable());
+        BOOST_CHECK(GetOrder(CTxOut{order.Vglm(), script}) == order);
+        BOOST_CHECK(allowed({order.Vglm(), script}));
+        // The output must also hold the fee of the site.
+        BOOST_CHECK(!allowed({order.Vglm() - 1, script}));
+        TxoutType type;
+        BOOST_CHECK(IsStandard(script, type));
+        for (size_t i{0}; i < script.size(); ++i) {
+            CScript other{script};
+            other[i] ^= 0x80;
+            const bool data{(i >= 3 && i < 35) || (i >= 59 && i < 91) || i >= 96};
+            const bool number{i >= 35 && i < 59};
+            if (!data && !number) BOOST_CHECK(!allowed({MAX_MONEY, other}));
+            BOOST_CHECK(!allowed({MAX_MONEY, CScript(script.begin(), script.begin() + i)}));
+        }
+        // The same data with another kind of push.
+        CScript longer{OP_PUSHDATA2};
+        longer.push_back(91);
+        longer.push_back(0);
+        longer.insert(longer.end(), script.begin() + 2, script.end());
+        BOOST_CHECK(!allowed({MAX_MONEY, longer}));
+    }
+    BOOST_CHECK_EQUAL(WithSite(Buy(100'000'000), 20).Vglm(), 100'200'000);
+    const auto bad{[&](const Order& order) { return !allowed({MAX_MONEY, MakeOrderScript(order)}); }};
+    BOOST_CHECK(!bad(WithSite(Buy(5), 1)) && !bad(WithSite(Buy(5), 100)));
+    for (const int64_t rate : {0, 101, 256, 10'000, 65'535}) BOOST_CHECK(bad(WithSite(Buy(5), rate)) && bad(WithSite(Sell(5), rate)));
+    // Only swaps have a site.
+    BOOST_CHECK(bad(WithSite(Add(5, 6), 20)) && bad(WithSite(Remove(5), 20)));
+    // Amounts for which adding the fee would overflow, or would be more coins than there are.
+    BOOST_CHECK(bad(WithSite(Buy(std::numeric_limits<int64_t>::max()), 100)) && bad(WithSite(Buy(MAX_MONEY + 1), 100)) && bad(WithSite(Buy(MAX_MONEY), 100)));
+    BOOST_CHECK(bad(WithSite(Buy(-1), 100)));
+    BOOST_CHECK(!bad(WithSite(Sell(MAX_TOKEN_SUPPLY), 100)) && bad(WithSite(Sell(MAX_TOKEN_SUPPLY + 1), 100)));
+}
+
+BOOST_AUTO_TEST_CASE(site_fee)
+{
+    const auto fee{[](int64_t rate, CAmount vglm) { return WithSite(Buy(1), rate).SiteFee(vglm); }};
+    BOOST_CHECK_EQUAL(fee(20, 10'000'000'000), 20'000'000); // 0.20% of 100 VGLM is 0.2
+    BOOST_CHECK_EQUAL(fee(100, MAX_MONEY), MAX_MONEY / 100);
+    // Too small to charge: under 0.2 VGLM with 0.20%
+    BOOST_CHECK_EQUAL(fee(20, 19'999'999), 0);
+    BOOST_CHECK_EQUAL(fee(20, 20'000'000), 40'000);
+    BOOST_CHECK_EQUAL(Buy(MAX_MONEY).SiteFee(MAX_MONEY), 0);
+    for (int i{0}; i < 100'000; ++i) {
+        const int64_t rate{1 + m_rng.randrange<int64_t>(MAX_SITE_RATE)};
+        const CAmount vglm{m_rng.randrange<int64_t>(MAX_MONEY >> m_rng.randrange(40)) + 1};
+        const int64_t exact{int64_t(__int128(vglm) * rate / 10'000)};
+        if (fee(rate, vglm) != (exact < MIN_SITE_FEE ? 0 : exact)) BOOST_ERROR("wrong fee");
+        // The limit of a wallet holds for every price, also around the amount where the fee begins.
+        const Order sell{WithSite(Sell(1), rate)};
+        const CAmount least{GetMinimumBeforeSiteFee(sell, vglm)};
+        for (const CAmount more : {CAmount{0}, CAmount{1}, m_rng.randrange<CAmount>(100'000), m_rng.randrange<CAmount>(vglm)}) {
+            if (least + more - sell.SiteFee(least + more) < vglm) BOOST_ERROR("less than the limit");
+        }
+        // And it does not ask more than needed.
+        BOOST_CHECK_LE(least - vglm, vglm / 99 + MIN_SITE_FEE + 1);
+    }
+    BOOST_CHECK_EQUAL(GetMinimumBeforeSiteFee(Sell(1), 12'345), 12'345);
+}
+
+BOOST_AUTO_TEST_CASE(settlement_pays_sites)
+{
+    const auto start{[](CCoinsViewCache& coins) {
+        Settle(coins, {OrderTx(Add(1'000'000'000'000, 1'000'000'000'000), 1'000'000'000'100, 1), OrderTx(Add(1'000'000'000'000, 1'000'000'000'000, 0, 1, B), 1'000'000'000'100, 2)});
+    }};
+    const auto paid{[](const CTransactionRef& tx, int who) {
+        CAmount sum{0};
+        for (const CTxOut& out : tx->vout) {
+            if (WithoutToken(out.scriptPubKey) == Owner(who) && !IsPoolScript(out.scriptPubKey)) sum += out.nValue;
+        }
+        return sum;
+    }};
+    const auto count{[](const CTransactionRef& tx, int who) { return std::ranges::count_if(tx->vout, [&](const CTxOut& o) { return o.scriptPubKey == Owner(who); }); }};
+
+    // The site changes nothing for the pool, the price, and what others get.
+    CCoinsViewCache with{&CoinsViewEmpty::Get()}, without{&CoinsViewEmpty::Get()};
+    start(with);
+    start(without);
+    const Order buy{Buy(1'000'000'000, 0, 5)}, sell{Sell(2'000'000'000, 0, 6)}, other{Buy(700'000'000, 0, 7)};
+    const auto a{Settle(without, {OrderTx(buy, buy.Vglm() + 100, 10), OrderTx(sell, 100, 11), OrderTx(other, other.Vglm() + 100, 12)})};
+    const Order buy2{WithSite(buy, 20)}, sell2{WithSite(sell, 20)};
+    const auto b{Settle(with, {OrderTx(buy2, buy2.Vglm() + 100, 10), OrderTx(sell2, 100, 11), OrderTx(other, other.Vglm() + 100, 12)})};
+    BOOST_CHECK(FindPool(with, A) == FindPool(without, A));
+    const CAmount got{paid(a, 6) - 100};
+    BOOST_CHECK_EQUAL(paid(b, 6), paid(a, 6) - got * 20 / 10'000);
+    BOOST_CHECK_EQUAL(paid(b, 100), 2'000'000 + got * 20 / 10'000);
+    BOOST_CHECK_EQUAL(count(b, 100), 1); // both fees in one payment
+    BOOST_CHECK_EQUAL(paid(b, 5), 100);
+    BOOST_CHECK_EQUAL(paid(b, 7), 100);
+    BOOST_CHECK(b->vout.back().scriptPubKey == Owner(100));
+
+    // Refused: the site gets nothing, and everything comes back, with the fee for the site.
+    const Order never{WithSite(Buy(1'000'000'000, MAX_TOKEN_SUPPLY, 5), 100)}, nope{WithSite(Sell(1'000'000'000, MAX_MONEY, 6), 100)};
+    auto s{Settle(with, {OrderTx(never, never.Vglm() + 100, 20), OrderTx(nope, 100, 21)})};
+    BOOST_CHECK_EQUAL(paid(s, 100), 0);
+    BOOST_CHECK_EQUAL(paid(s, 5), 1'010'000'100);
+    BOOST_CHECK(std::ranges::count(s->vout, CTxOut{100, MakeTokenScript({A, 1'000'000'000}, Owner(6))}) == 1);
+    // Also for a token without a pool.
+    const uint256 none{7};
+    const Order lost{WithSite(Buy(1'000'000'000, 0, 5, none), 50)};
+    s = Settle(with, {OrderTx(lost, lost.Vglm() + 100, 22)});
+    BOOST_CHECK(s->vout.size() == 1 && s->vout[0] == CTxOut(lost.Vglm() + 100, Owner(5)));
+
+    // One payment for each site, also with several tokens. Small swaps are free.
+    std::vector<CTransactionRef> txs;
+    for (int i{0}; i < 12; ++i) {
+        const Order order{WithSite(Buy(100'000'000, 0, 10 + i, i % 2 ? A : B), 10 * (1 + i % 3), 100 + i % 3)};
+        txs.push_back(OrderTx(order, order.Vglm() + 100, 30 + i));
+    }
+    const Order small{WithSite(Buy(3'999'999, 0, 30), 100, 103)};
+    BOOST_CHECK_EQUAL(small.Vglm(), 3'999'999);
+    txs.push_back(OrderTx(small, small.Vglm() + 100, 50));
+    s = Settle(with, txs);
+    for (int site{0}; site < 3; ++site) {
+        BOOST_CHECK_EQUAL(count(s, 100 + site), 1);
+        BOOST_CHECK_EQUAL(paid(s, 100 + site), 4 * 100'000 * (1 + site));
+    }
+    BOOST_CHECK_EQUAL(count(s, 103), 0);
+    BOOST_CHECK_EQUAL(paid(s, 30), 100);
+
+    // An owner that is its own site only pays itself.
+    const Order own{WithSite(Buy(1'000'000'000, 0, 5), 100, 5)};
+    s = Settle(with, {OrderTx(own, own.Vglm() + 100, 60)});
+    BOOST_CHECK_EQUAL(paid(s, 5), 10'000'100);
+}
+
+BOOST_AUTO_TEST_CASE(higher_site_fee_has_no_priority)
+{
+    // Only one of two equal swaps fits within the limits. The fee for a site does not decide which one.
+    std::vector<int> first;
+    for (const auto& [x, y] : {std::pair{0, 0}, {100, 0}, {0, 100}, {1, 100}}) {
+        CCoinsViewCache coins{&CoinsViewEmpty::Get()};
+        Settle(coins, {OrderTx(Add(1'000'000'000'000, 1'000'000'000'000), 1'000'000'000'100, 1)});
+        const Order plain{Buy(10'000'000'000, 9'800'000'000, 5)}, same{Buy(10'000'000'000, 9'800'000'000, 6)};
+        const Order a{x ? WithSite(plain, x) : plain}, b{y ? WithSite(same, y) : same};
+        const auto s{Settle(coins, {OrderTx(a, a.Vglm() + 100, 2), OrderTx(b, b.Vglm() + 100, 3)})};
+        int winner{0};
+        for (const CTxOut& out : s->vout) {
+            if (!GetToken(out.scriptPubKey)) continue;
+            BOOST_CHECK_EQUAL(winner, 0);
+            winner = WithoutToken(out.scriptPubKey) == Owner(5) ? 5 : 6;
+        }
+        first.push_back(winner);
+    }
+    BOOST_CHECK(first[0] != 0 && std::ranges::count(first, first[0]) == 4);
 }
 
 BOOST_AUTO_TEST_CASE(orders_hold_tokens)
@@ -386,6 +550,7 @@ BOOST_AUTO_TEST_CASE(random_settlements)
             case 2: order = Add(some(), some(), least(), n, id); break;
             case 3: order = Remove(some(), least(), least(), n, id); break;
             }
+            if (order.kind <= OrderKind::SELL && m_rng.randbool()) order = WithSite(order, 1 + m_rng.randrange<int64_t>(100), 100 + m_rng.randrange(3));
             txs.push_back(OrderTx(order, order.Vglm() + m_rng.randrange(1000), ++salt));
         }
         Settle(coins, txs); // checks that nothing is made or lost
@@ -480,12 +645,14 @@ BOOST_AUTO_TEST_CASE(largest_block_is_fast)
     for (uint32_t i{1}; i <= MAX_BLOCK_ORDERS; ++i) {
         const int64_t amount{1'000'000'000};
         const int64_t minimum{amount * 997 / 1000 - 1'000'000 - int64_t{i} * 1'000};
-        txs.push_back(OrderTx(i % 2 ? Buy(amount, minimum) : Sell(amount, minimum), amount + 100, i));
+        // Every order has a site of its own, so this is also the largest number of payments.
+        const Order order{WithSite(i % 2 ? Buy(amount, minimum) : Sell(amount, minimum), 100, 1000 + i)};
+        txs.push_back(OrderTx(order, amount + 10'000'100, i));
     }
     const auto start{std::chrono::steady_clock::now()};
     const auto s{MakeSettlement(txs, coins)};
     const auto time{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
-    BOOST_TEST_MESSAGE("Settlement of 1000 orders: " << time << " ms, " << std::ranges::count_if(s->vout, [](const CTxOut& o) { return o.nValue == 1'000'000'100; }) << " paid back");
+    BOOST_TEST_MESSAGE("Settlement of 1000 orders: " << time << " ms, " << std::ranges::count_if(s->vout, [](const CTxOut& o) { return o.nValue == 1'010'000'100; }) << " paid back");
     BOOST_CHECK_LT(time, 2000);
     BOOST_CHECK_LE(GetTransactionWeight(*s), int64_t(MAX_BLOCK_ORDERS) * ORDER_SETTLEMENT_VBYTES * WITNESS_SCALE_FACTOR);
 }

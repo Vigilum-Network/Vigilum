@@ -120,7 +120,7 @@ voor te veranderen. **De kanalen zelf bestaan nog niet.** Zo'n handtekening is g
 - Er is hooguit één pool per token, altijd tegen VGLM. Wie de eerste liquiditeit geeft, bepaalt de startprijs.
 - Niemand heeft een sleutel van een pool. Alleen de regels van de chain kunnen hem veranderen.
 - De eerste 1 000 kleinste aandelen blijven voor altijd vast. Zo kan niemand een pool leeghalen en de volgende gever bedriegen met afronding.
-- Een ruil kost 0,30%, volledig voor de gevers van liquiditeit. Er gaat niets naar de makers van Vigilum.
+- Een ruil kost 0,30%, volledig voor de gevers van liquiditeit. Er gaat niets naar de makers van Vigilum. Een site kan daarnaast een eigen kost vragen: zie [06-ruilsite.md](06-ruilsite.md).
 - **Prijs.** Met `x` VGLM en `y` tokens in de pool, en `a` VGLM en `b` tokens die in dit blok geruild worden (na de 0,30%), is de prijs voor iedereen `(x + a) / (y + b)`. Dan blijft `x × y` gelijk, wat er ook geruild wordt. Afronden gebeurt altijd in het voordeel van de pool.
 - Aandelen in een pool zijn zelf ook tokens. Je kunt ze dus versturen.
 

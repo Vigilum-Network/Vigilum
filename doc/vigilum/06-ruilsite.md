@@ -1,6 +1,9 @@
-# Eigen ruilsite met sitekost: ontwerp
+# Eigen ruilsite met sitekost
 
-Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd.**
+Stand: 25 december 2026.
+
+- **Gebouwd en getest (stap 2):** de keten betaalt de sitekost uit. De node kan zulke opdrachten maken en de explorer toont ze.
+- **Nog niet gebouwd (stap 3 en 4):** de sitekost in de extensie, toestemming per site, en de aparte ruilsite.
 
 ## 1. Wat is er beslist
 
@@ -41,7 +44,39 @@ De gezamenlijke prijs in een blok verandert niet door de sitekost. Een site met 
 
 **Waarom niet gewoon een aparte betaling aan de site?** Dat kan zonder nieuwe regels, maar dan betaal je ook als de ruil mislukt.
 
-**Gevolg:** de regels van de keten veranderen. Op het testnet kan dat vanaf een afgesproken blok. Pools, tokens en munten blijven bestaan. Na mainnet zou dezelfde wijziging veel moeilijker zijn, dus dit hoort ervoor.
+### De precieze regels (`src/consensus/pool.h`)
+
+- Een gewone opdracht heeft 57 bytes gegevens. Met een site zijn het er 91: het adres van de site (32) en het percentage in stappen van 0,01% (2) komen erbij.
+- Alleen kopen en verkopen kan met een site. Het percentage is 0,01% tot 1%. Elke andere vorm is ongeldig.
+- **Kopen:** de sitekost zit in de munt van de opdracht, boven op het bedrag voor de pool. Zit er te weinig in, dan is de opdracht ongeldig.
+- **Verkopen:** de sitekost gaat van de opbrengst af.
+- Het minimum in de opdracht telt **vóór** de sitekost. De wallet rekent dat om en toont altijd bedragen na aftrek.
+- De betalingen aan sites staan achteraan in de afrekening, één per site, in een vaste volgorde. Elke node rekent ze zelf na.
+- De plaats waarvoor elke opdracht al betaalt (380 bytes) is genoeg. Die netwerkkost stijgt dus niet. De opdracht zelf is 35 bytes langer: 0,0000035 VGLM.
+
+### Zelf proberen met de node
+
+    vigilum-cli buytoken "token" 2.5 null "adres van de site" 20
+    vigilum-cli selltoken "token" 150 null "adres van de site" 20
+
+`20` betekent 0,20%. Zonder de laatste twee waarden is er geen sitekost.
+
+### Getest
+
+Uitkomst van 25 december 2026:
+
+- **Miner:** het adres van de site vervangen, een ander bedrag, de betaling weglaten, dubbel zetten, splitsen of verplaatsen. Alles geweigerd, met echte nodes.
+- **Onderweg:** het adres, het percentage of het hele veld van de site veranderen, ook als de miner de afrekening mee aanpast. Geweigerd, omdat de handtekening niet meer klopt.
+- **Ongeldige opdrachten met een geldige handtekening:** 0%, meer dan 1%, te weinig munten voor de sitekost, een site bij liquiditeit, en een bedrag dat het rekenwerk wil laten overlopen. Geweigerd.
+- **Prijs:** dezelfde ruilen met en zonder sitekost geven precies dezelfde pool. Een hogere sitekost geeft geen voorrang.
+- **Terugdraaien:** verdwijnt een blok, dan verdwijnt ook de betaling aan de site.
+- **Willekeurige invoer:** ongeveer 181 000 fuzzrondes zonder fout. Een tweede berekening gaf telkens hetzelfde bedrag.
+- **Ingebouwde fouten:** 13 van 13 gevonden door de unittests, en 3 van 3 door de fuzztest.
+- **Eigen testnet:** kopen, verkopen en een mislukte ruil gaven precies de verwachte bedragen. Een nieuwe, lege node controleerde daarna de hele keten van 4 402 blokken en kwam op dezelfde munten uit.
+
+Niet getest: het echte internet en een audit. De extensie kan nog geen sitekost ondertekenen.
+
+**Gevolg:** de regels van de keten veranderen. Oude nodes weigeren een blok met een sitekost, dus alle nodes moeten eerst bijgewerkt zijn. Een vast startblok is op het testnet niet nodig: in de oude blokken kan zo'n opdracht niet voorkomen, want ze werd geweigerd. Pools, tokens en munten blijven bestaan. Na mainnet zou dezelfde wijziging veel moeilijker zijn, dus dit hoort ervoor.
 
 ## 4. Wat ziet de gebruiker?
 
@@ -79,12 +114,12 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 
 ## 8. Stappen, telkens met akkoord
 
-1. Dit ontwerp.
-2. De regel in de keten, met tests, fuzzing en nagebootste aanvallen.
+1. Dit ontwerp. **Klaar.**
+2. De regel in de keten, met tests, fuzzing en nagebootste aanvallen. **Klaar.**
 3. Node-wallet en extensie: de sitekost tonen en ondertekenen, en toestemming per site.
 4. De aparte ruilsite, en een proef op het testnet.
 
-## 9. Nog te beslissen
+## 9. Beslist
 
-- **Ruilen in de extensie zelf, zonder site.** Voorstel: daar 0%. Zo blijft de wallet neutraal, maar je loopt daar sitekosten mis.
-- **Naam en adres van de ruilsite.** Voorstel: voorlopig `dex.vigilum.network`, zonder extra kosten voor een tweede domein. Een eigen naam staat verder los van de keten en kan later nog.
+- **Ruilen in de extensie zelf, zonder site:** 0% sitekost. Zo blijft de wallet neutraal.
+- **Adres van de ruilsite:** voorlopig `dex.vigilum.network`. Een eigen naam kan later nog.

@@ -55,7 +55,8 @@
                    add: t("Liquiditeit voor pool van ", "Liquidity for the pool of "), remove: t("Liquiditeit uit pool van ", "Liquidity from the pool of ") };
     const pool = i => i.pool?.token
       ? el("span", {}, t("Pool met ", "Pool with "), tokenAmount({ id: i.pool.token, units: i.pool.units }, known))
-      : i.order?.token ? el("span", {}, KIND[i.order.kind], tokenLink(known.get(i.order.token)))
+      : i.order?.token ? el("span", {}, KIND[i.order.kind], tokenLink(known.get(i.order.token)),
+          i.order.site ? el("div", {}, t("Kost van de site: ", "Fee of the site: "), number(i.order.site_rate / 100, 2) + t("% voor ", "% for "), link("address", i.order.site)) : "")
       : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
     const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([

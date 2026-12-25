@@ -26,6 +26,12 @@ class CCoinsViewCache;
  *
  * To swap, or to put liquidity in or take it out, somebody pays into an order. That is an output with the script
  *     <57 bytes: kind (1), token (32), amount (8), second (8), minimum (8)> OP_DROP OP_0 <32 bytes: hash of the script of the owner>
+ * A swap can also name the site that made it, and what that site asks:
+ *     <91 bytes: the same 57, hash of the script of the site (32), rate in 1/10000 (2)> OP_DROP OP_0 <32 bytes: owner>
+ * The settlement pays the site, always in VGLM, and only if the swap is carried out. Whoever buys pays this on top, and
+ * for whoever sells it goes off the result. It does not change the price or the turn of a swap. The chain does not
+ * know or prefer any site, and an order without one costs nothing extra.
+ *
  * No signature can spend an order. A block with orders ends with one more transaction, the settlement. It has no
  * signatures. It spends the pools and all orders of the block, and pays the results to the owners. Every node calculates
  * the settlement itself and refuses a block if anything in it is different, so the miner has no choice about it. Orders
@@ -50,6 +56,11 @@ inline constexpr int64_t LOCKED_SHARES{1000};
 //! Room in the settlement for one order, at most. Whoever makes the order also pays the mandatory fee for this.
 inline constexpr int64_t ORDER_SETTLEMENT_VBYTES{380};
 
+//! The most that a site can ask for a swap, 1%, in units of 1/10000. So a dishonest site cannot ask for everything.
+inline constexpr int64_t MAX_SITE_RATE{100};
+//! A smaller fee for a site is not charged, because it costs about this much to spend such a coin.
+inline constexpr CAmount MIN_SITE_FEE{40'000};
+
 enum class OrderKind : uint8_t {
     BUY = 1,    //!< Pay `amount` VGLM for at least `minimum` units of the token.
     SELL = 2,   //!< Pay `amount` units of the token for at least `minimum` VGLM.
@@ -64,9 +75,14 @@ struct Order {
     int64_t second{0}; //!< 0 for swaps
     int64_t minimum{0};
     CScript owner; //!< Gets the result. An ordinary address.
+    CScript site{}; //!< Gets the fee of the site. Empty if there is none. Only for swaps.
+    int64_t site_rate{0}; //!< In units of 1/10000 of the VGLM in the swap. `minimum` does not include it.
+
+    //! What the site gets for a swap with this much VGLM.
+    CAmount SiteFee(CAmount vglm) const;
 
     //! VGLM that the order puts in. The output must hold at least this. What it holds on top goes back to the owner.
-    CAmount Vglm() const { return kind == OrderKind::BUY ? amount : kind == OrderKind::ADD ? second : 0; }
+    CAmount Vglm() const { return kind == OrderKind::BUY ? amount + SiteFee(amount) : kind == OrderKind::ADD ? second : 0; }
     //! Tokens or shares that the order puts in.
     std::optional<TokenAmount> Tokens() const;
     friend bool operator==(const Order&, const Order&) = default;
@@ -118,6 +134,9 @@ std::vector<std::optional<int64_t>> SwapAll(Pool& pool, std::span<const Swap> sw
 
 /** How much worse the price of a swap is than that of the pool, in percent, without the fee. Only to show to people. */
 double GetPriceImpact(const Pool& pool, bool buys, int64_t amount);
+
+/** The `minimum` for an order that sells, so that its owner gets at least `result` after the fee of the site. Only for wallets. */
+CAmount GetMinimumBeforeSiteFee(const Order& order, CAmount result);
 
 struct Added {
     CAmount vglm;

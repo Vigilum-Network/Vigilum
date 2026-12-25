@@ -457,6 +457,12 @@ static void TokenToUniv(const CTransaction& tx, const CTxOut& txout, UniValue& o
         obj.pushKV("second", util::ToString(order->second));
         obj.pushKV("minimum", util::ToString(order->minimum));
         obj.pushKV("address", EncodeDestination(owner));
+        if (order->site_rate > 0) {
+            CTxDestination site;
+            ExtractDestination(order->site, site);
+            obj.pushKV("site", EncodeDestination(site));
+            obj.pushKV("site_rate", order->site_rate);
+        }
         out.pushKV("order", std::move(obj));
     } else if (const auto pool{Consensus::GetPool(txout)}; pool && Consensus::IsSettlement(tx)) {
         UniValue obj{UniValue::VOBJ};

@@ -19,7 +19,12 @@ namespace Consensus {
 namespace {
 constexpr size_t ORDER_DATA_SIZE{1 + 32 + 3 * 8};
 constexpr size_t ORDER_PREFIX_SIZE{1 + ORDER_DATA_SIZE + 1};
-constexpr size_t ORDER_SCRIPT_SIZE{ORDER_PREFIX_SIZE + 2 + 32};
+constexpr size_t OWNER_SIZE{2 + 32};
+constexpr size_t ORDER_SCRIPT_SIZE{ORDER_PREFIX_SIZE + OWNER_SIZE};
+// With a site. This is too long for a push with one byte in front.
+constexpr size_t SITE_ORDER_DATA_SIZE{ORDER_DATA_SIZE + 32 + 2};
+constexpr size_t SITE_ORDER_PREFIX_SIZE{2 + SITE_ORDER_DATA_SIZE + 1};
+constexpr size_t SITE_ORDER_SCRIPT_SIZE{SITE_ORDER_PREFIX_SIZE + OWNER_SIZE};
 
 constexpr size_t POOL_DATA_SIZE{32 + 2 * 8};
 constexpr size_t POOL_SCRIPT_SIZE{1 + POOL_DATA_SIZE + 1};
@@ -55,7 +60,15 @@ int64_t WithoutFee(int64_t amount)
 {
     return amount - amount / 10'000 * SWAP_FEE - (amount % 10'000 * SWAP_FEE + 9'999) / 10'000;
 }
+
+bool HasSite(const CScript& script) { return script.size() == SITE_ORDER_SCRIPT_SIZE; }
 } // namespace
+
+CAmount Order::SiteFee(CAmount vglm) const
+{
+    const CAmount fee{vglm / 10'000 * site_rate + vglm % 10'000 * site_rate / 10'000};
+    return fee < MIN_SITE_FEE ? 0 : fee;
+}
 
 std::optional<TokenAmount> Order::Tokens() const
 {
@@ -65,19 +78,29 @@ std::optional<TokenAmount> Order::Tokens() const
 
 bool IsOrderScript(const CScript& script)
 {
-    return script.size() == ORDER_SCRIPT_SIZE && script[0] == ORDER_DATA_SIZE && script[ORDER_PREFIX_SIZE - 1] == OP_DROP &&
-           script[ORDER_PREFIX_SIZE] == OP_0 && script[ORDER_PREFIX_SIZE + 1] == 32;
+    const bool site{HasSite(script)};
+    if (!site && script.size() != ORDER_SCRIPT_SIZE) return false;
+    const size_t prefix{site ? SITE_ORDER_PREFIX_SIZE : ORDER_PREFIX_SIZE};
+    return (site ? script[0] == OP_PUSHDATA1 && script[1] == SITE_ORDER_DATA_SIZE : script[0] == ORDER_DATA_SIZE) &&
+           script[prefix - 1] == OP_DROP && script[prefix] == OP_0 && script[prefix + 1] == 32;
 }
 
 CScript MakeOrderScript(const Order& order)
 {
     Assert(order.owner.IsPayToWitnessScriptHash());
+    const bool site{!order.site.empty()};
+    Assert(!site || order.site.IsPayToWitnessScriptHash());
     std::vector<unsigned char> data(ORDER_DATA_SIZE);
     data[0] = static_cast<unsigned char>(order.kind);
     std::copy(order.token.begin(), order.token.end(), data.begin() + 1);
     WriteLE64(data.data() + 33, static_cast<uint64_t>(order.amount));
     WriteLE64(data.data() + 41, static_cast<uint64_t>(order.second));
     WriteLE64(data.data() + 49, static_cast<uint64_t>(order.minimum));
+    if (site) {
+        data.insert(data.end(), order.site.begin() + 2, order.site.end());
+        data.push_back(static_cast<unsigned char>(order.site_rate));
+        data.push_back(static_cast<unsigned char>(order.site_rate >> 8));
+    }
     CScript script;
     script << data << OP_DROP;
     script.insert(script.end(), order.owner.begin(), order.owner.end());
@@ -88,7 +111,8 @@ std::optional<Order> GetOrder(const CTxOut& out)
 {
     const CScript& script{out.scriptPubKey};
     if (!IsOrderScript(script)) return std::nullopt;
-    const unsigned char* data{script.data() + 1};
+    const bool site{HasSite(script)};
+    const unsigned char* data{script.data() + (site ? 2 : 1)};
     if (data[0] < uint8_t(OrderKind::BUY) || data[0] > uint8_t(OrderKind::REMOVE)) return std::nullopt;
     Order order;
     order.kind = static_cast<OrderKind>(data[0]);
@@ -96,12 +120,19 @@ std::optional<Order> GetOrder(const CTxOut& out)
     order.amount = static_cast<int64_t>(ReadLE64(data + 33));
     order.second = static_cast<int64_t>(ReadLE64(data + 41));
     order.minimum = static_cast<int64_t>(ReadLE64(data + 49));
-    order.owner = CScript(script.begin() + ORDER_PREFIX_SIZE, script.end());
+    order.owner = CScript(script.end() - OWNER_SIZE, script.end());
     if (order.amount < 1 || order.second < 0 || order.minimum < 0) return std::nullopt;
     const bool is_swap{order.kind == OrderKind::BUY || order.kind == OrderKind::SELL};
     if (is_swap && order.second != 0) return std::nullopt;
     if (order.kind == OrderKind::ADD && order.second < 1) return std::nullopt;
     if (order.kind != OrderKind::BUY && order.amount > MAX_TOKEN_SUPPLY) return std::nullopt;
+    if (site) {
+        order.site = CScript{} << OP_0 << std::span{data + ORDER_DATA_SIZE, 32};
+        order.site_rate = ReadLE16(data + ORDER_DATA_SIZE + 32);
+        if (!is_swap || order.site_rate < 1 || order.site_rate > MAX_SITE_RATE) return std::nullopt;
+    }
+    // Before adding a fee to it
+    if (order.kind == OrderKind::BUY && !MoneyRange(order.amount)) return std::nullopt;
     if (!MoneyRange(out.nValue) || order.Vglm() > out.nValue) return std::nullopt;
     return order;
 }
@@ -233,6 +264,17 @@ double GetPriceImpact(const Pool& pool, bool buys, int64_t amount)
     return 100 * net / (net + double(buys ? pool.vglm : pool.tokens));
 }
 
+CAmount GetMinimumBeforeSiteFee(const Order& order, CAmount result)
+{
+    if (order.site_rate == 0) return result;
+    const auto after{[&](CAmount vglm) { return vglm - order.SiteFee(vglm); }};
+    // From this amount there is a fee. So here the result goes down once, and after it only up.
+    const CAmount charged{(MIN_SITE_FEE * 10'000 + order.site_rate - 1) / order.site_rate};
+    if (result <= after(charged)) return result;
+    // result / (1 - rate), rounded down. That is enough, because the fee is rounded down too.
+    return std::max(charged, result + result * order.site_rate / (10'000 - order.site_rate));
+}
+
 std::optional<Added> AddLiquidity(Pool& pool, CAmount max_vglm, int64_t max_tokens, int64_t min_shares)
 {
     if (pool.shares == 0) {
@@ -281,6 +323,7 @@ CTransactionRef MakeSettlement(std::span<const CTransactionRef> txs, const CCoin
 
     CMutableTransaction tx;
     tx.version = SETTLEMENT_TX_VERSION;
+    std::map<CScript, CAmount> sites; // One payment for each, however many swaps it made
     for (const auto& [token, entries] : by_token) {
         const auto before{FindPool(coins, token)};
         Pool pool{before.value_or(Pool{})};
@@ -314,7 +357,9 @@ CTransactionRef MakeSettlement(std::span<const CTransactionRef> txs, const CCoin
             if (order.kind == OrderKind::BUY || order.kind == OrderKind::SELL) {
                 if (const auto got{swapped[next_swap++]}) {
                     const bool buys{order.kind == OrderKind::BUY};
-                    pay(e, token, buys ? *got : 0, rest, buys ? 0 : *got);
+                    const CAmount site_fee{order.SiteFee(buys ? order.amount : *got)};
+                    if (site_fee > 0) sites[order.site] += site_fee;
+                    pay(e, token, buys ? *got : 0, rest, buys ? 0 : *got - site_fee);
                     continue;
                 }
             } else if (order.kind == OrderKind::ADD) {
@@ -336,6 +381,7 @@ CTransactionRef MakeSettlement(std::span<const CTransactionRef> txs, const CCoin
         if (pool.shares > 0) tx.vout.push_back(MakePoolOutput(token, pool));
         tx.vout.insert(tx.vout.end(), payments.begin(), payments.end());
     }
+    for (const auto& [site, fee] : sites) tx.vout.emplace_back(fee, site);
     return MakeTransactionRef(std::move(tx));
 }
 

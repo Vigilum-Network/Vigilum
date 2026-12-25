@@ -476,6 +476,10 @@ FUZZ_TARGET(vigilum_pools)
             if (shares && provider.ConsumeBool()) order.second = SomeAmount(provider, MAX_MONEY / 200);
             if (provider.ConsumeBool()) order.minimum = SomeAmount(provider, MAX_TOKEN_SUPPLY);
             order.owner = GetScriptForDestination(WitnessV0ScriptHash{CScript{} << n});
+            if ((order.kind == OrderKind::BUY || order.kind == OrderKind::SELL) && provider.ConsumeBool()) {
+                order.site = GetScriptForDestination(WitnessV0ScriptHash{CScript{} << provider.ConsumeIntegralInRange<int>(100, 102)});
+                order.site_rate = provider.ConsumeIntegralInRange<int64_t>(1, MAX_SITE_RATE);
+            }
             CMutableTransaction tx;
             tx.vin.emplace_back(Txid::FromUint256(uint256{9}), ++salt);
             tx.vout.emplace_back(order.Vglm() + provider.ConsumeIntegralInRange<CAmount>(0, 1000), MakeOrderScript(order));
@@ -486,8 +490,30 @@ FUZZ_TARGET(vigilum_pools)
         const auto settlement{MakeSettlement(txs, coins)};
         assert(settlement && CheckOutputTypes(*settlement));
         assert(GetTransactionWeight(*settlement) <= int64_t(txs.size()) * ORDER_SETTLEMENT_VBYTES * WITNESS_SCALE_FACTOR);
+        // What every site and every owner that swaps must get, counted apart from the settlement.
+        std::map<CScript, CAmount> sites, coins_for;
+        for (const uint256& id : ids) {
+            std::vector<Swap> swaps;
+            std::vector<std::pair<Order, CAmount>> orders;
+            for (const auto& tx : txs) {
+                const Order order{*GetOrder(*tx)};
+                if (order.token != id || (order.kind != OrderKind::BUY && order.kind != OrderKind::SELL)) continue;
+                swaps.push_back({order.kind == OrderKind::BUY, order.amount, order.minimum});
+                orders.emplace_back(order, tx->vout[0].nValue);
+            }
+            Pool pool{before.contains(id) ? before[id] : Pool{}};
+            const auto got{SwapAll(pool, swaps)};
+            for (size_t i{0}; i < swaps.size(); ++i) {
+                const auto& [order, value]{orders[i]};
+                __int128 fee{got[i] ? __int128(swaps[i].buys ? order.amount : *got[i]) * order.site_rate / 10'000 : 0};
+                if (fee < 40'000) fee = 0;
+                if (fee > 0) sites[order.site] += CAmount(fee);
+                coins_for[order.owner] = value - CAmount(fee) + (!got[i] ? 0 : swaps[i].buys ? -order.amount : *got[i]);
+            }
+        }
         std::map<uint256, __int128> in, out;
         std::map<CScript, CAmount> paid;
+        std::map<CScript, int> payments;
         for (const auto& tx : txs) AddCoins(coins, *tx, 1);
         CTxUndo undo;
         for (const CTxIn& txin : settlement->vin) {
@@ -497,12 +523,16 @@ FUZZ_TARGET(vigilum_pools)
         }
         for (const CTxOut& txout : settlement->vout) {
             count(txout, out);
-            if (!IsPoolScript(txout.scriptPubKey)) paid[WithoutToken(txout.scriptPubKey)] += 1;
+            if (IsPoolScript(txout.scriptPubKey)) continue;
+            paid[WithoutToken(txout.scriptPubKey)] += txout.nValue;
+            ++payments[WithoutToken(txout.scriptPubKey)];
         }
+        for (const auto& [site, fee] : sites) assert(paid[site] == fee && payments[site] == 1);
+        for (const auto& [owner, value] : coins_for) assert(paid[owner] == value);
         std::erase_if(in, [](const auto& t) { return t.second == 0; });
         std::erase_if(out, [](const auto& t) { return t.second == 0; });
         assert(in == out);
-        assert(paid.size() == txs.size()); // everybody gets something back, at once
+        assert(paid.size() == txs.size() + sites.size()); // everybody gets something back, at once, and nobody else
         AddCoins(coins, *settlement, 1);
         for (const auto& tx : txs) assert(!coins.HaveCoin({tx->GetHash(), 0}));
 

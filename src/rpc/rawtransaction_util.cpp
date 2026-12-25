@@ -448,6 +448,8 @@ std::vector<RPCResult> TxDoc(const TxDocOptions& opts)
                         {RPCResult::Type::STR, "second", "For add: at most this many coins. For remove: at least this many coins"},
                         {RPCResult::Type::STR, "minimum", "The least that must come back: tokens for buy and remove, coins for sell, shares for add"},
                         {RPCResult::Type::STR, "address", "The address that gets the result"},
+                        {RPCResult::Type::STR, "site", /*optional=*/true, "The address of the site that asks a fee for this swap"},
+                        {RPCResult::Type::NUM, "site_rate", /*optional=*/true, "That fee, in units of 0.01% of the coins in the swap. It is not in the minimum"},
                     }},
                     {RPCResult::Type::OBJ, "pool", /*optional=*/true, "The pool of a token after this block. The value of the output is what it holds in coins", {
                         {RPCResult::Type::STR_HEX, "token", "The id of the token"},

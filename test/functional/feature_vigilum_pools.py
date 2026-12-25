@@ -70,6 +70,8 @@ class PoolsTest(BitcoinTestFramework):
         self.test_limits()
         self.test_forged_settlements()
         self.test_steal()
+        self.test_site_fee()
+        self.test_site_attacks()
         self.test_huge_order_pushes_nobody_out()
         self.test_liquidity()
         self.test_many_small_coins()
@@ -299,6 +301,167 @@ class PoolsTest(BitcoinTestFramework):
             result = node.testmempoolaccept([changed.serialize().hex()], 0)[0]
             assert_equal(result["allowed"], False)
         self.mine()
+        self.check_books()
+
+    def paid_to(self, address):
+        """The payments to an address in the settlement of the last block, in units."""
+        return [int(o["value"] * COIN) for o in self.tip()["tx"][-1]["vout"] if o["scriptPubKey"].get("address") == address]
+
+    def test_site_fee(self):
+        self.log.info("A site gets its fee in the same block, and only if the swap is carried out")
+        self.nodes[2].createwallet("site")
+        self.site_wallet = self.nodes[2].get_wallet_rpc("site")
+        site = self.site = self.site_wallet.getnewaddress()
+        for args, reason in (((site,), "Give both"), ((None, 20), "Give both"), (("x", 20), "Invalid address"), ((site, 0), "from 1 to 100"), ((site, 101), "from 1 to 100")):
+            assert_raises_rpc_error(None, reason, self.bob.buytoken, self.ice, "0.5", None, *args)
+        # Buy: the fee comes on top, and the pool does not notice it.
+        quote, pool = self.nodes[0].getpool(self.ice, "coins", COIN // 2)["get"], self.pool()
+        before = self.bob.getbalance(), self.units(self.bob, self.ice)
+        order = self.bob.buytoken(self.ice, "0.5", None, site, 20)
+        assert_equal((order["expected"], order["site_fee"]), (quote, "100000"))
+        self.sync_mempools()
+        raw = self.nodes[2].getrawtransaction(order["txid"], 1)
+        shown = next(o["order"] for o in raw["vout"] if "order" in o)
+        assert_equal((shown["site"], shown["site_rate"]), (site, 20))
+        assert_equal(self.site_wallet.getbalance(), 0)
+        self.mine()
+        assert_equal(self.paid_to(site), [100_000])
+        assert_equal(self.site_wallet.getbalance(), Decimal("0.001"))
+        assert_equal(self.units(self.bob, self.ice), before[1] + int(quote))
+        assert_equal(self.pool()[0], pool[0] + COIN // 2)
+        network = before[0] - self.bob.getbalance() - Decimal("0.501")
+        assert_greater_than(network, 0)
+        assert_greater_than(Decimal("0.005"), network)
+        # Sell: it goes off the result, and the limit counts after the fee.
+        quote = int(self.nodes[0].getpool(self.ice, "tokens", 4_000)["get"])
+        fee = quote * 20 // 10_000
+        for minimum in (quote - fee + 1, quote - fee):
+            before, tokens = self.bob.getbalance(), self.units(self.bob, self.ice)
+            order = self.bob.selltoken(self.ice, 4_000, Decimal(minimum) / COIN, site, 20)
+            assert_equal((order["expected"], order["minimum"], order["site_fee"]), (str(quote - fee), str(minimum), str(fee)))
+            self.mine()
+            done = minimum == quote - fee
+            assert_equal(self.paid_to(site), [fee] if done else [])
+            assert_equal(tokens - self.units(self.bob, self.ice), 4_000 if done else 0)
+            assert_approx(self.bob.getbalance() - before, Decimal(quote - fee if done else 0) / COIN, Decimal("0.002"))
+        # Refused: the fee for the site comes back too.
+        before = self.bob.getbalance()
+        self.bob.buytoken(self.ice, 2, 10**9, site, 100)
+        self.mine()
+        assert_equal(self.paid_to(site), [])
+        assert_approx(self.bob.getbalance(), before, Decimal("0.005"))
+        # Two people, one site: one payment. Another site with its own fee, and somebody without a site.
+        other = self.site_wallet.getnewaddress()
+        self.bob.buytoken(self.ice, "0.5", 0, site, 20)
+        self.alice.buytoken(self.ice, "0.3", 0, site, 20)
+        self.alice.buytoken(self.ice, "0.4", 0, other, 100)
+        self.bob.buytoken(self.ice, "0.5", 0)
+        self.mine()
+        assert_equal((self.paid_to(site), self.paid_to(other)), ([160_000], [400_000]))
+        # The site can spend it like any other coin.
+        have = self.site_wallet.getbalance()
+        assert_greater_than(have, Decimal("0.0055"))
+        self.site_wallet.sendtoaddress(self.alice.getnewaddress(), Decimal("0.004"))
+        self.mine()
+        assert_greater_than(have - Decimal("0.004"), self.site_wallet.getbalance())
+        self.check_books()
+
+    def test_site_attacks(self):
+        self.log.info("A miner or somebody on the way wants the fee of the site")
+        node, mine = self.nodes[0], bytes.fromhex("0020" + "11" * 32)
+        order = self.bob.buytoken(self.ice, "0.5", 0, self.site, 100)
+        self.alice.selltoken(self.ice, 5_000, 0, self.site, 100)
+        self.sync_mempools()
+        good = self.draft()
+        fee = good.vtx[-1].vout[-1]
+        assert_equal(bytes(fee.scriptPubKey).hex(), node.validateaddress(self.site)["scriptPubKey"])
+        assert_greater_than(fee.nValue, COIN // 200)
+
+        def change(tx, **values):
+            for key, value in values.items():
+                setattr(tx.vout[-1], key, value)
+
+        for attack in (
+            lambda tx: change(tx, scriptPubKey=mine),
+            lambda tx: change(tx, nValue=fee.nValue + 1),
+            lambda tx: change(tx, nValue=fee.nValue - 1),
+            lambda tx: tx.vout.pop(),
+            lambda tx: tx.vout.append(deepcopy(fee)),
+            lambda tx: tx.vout.insert(0, tx.vout.pop()),
+            lambda tx: tx.vout.__setitem__(slice(-1, None), [CTxOut(fee.nValue // 2, fee.scriptPubKey), CTxOut(fee.nValue - fee.nValue // 2, fee.scriptPubKey)]),
+            lambda tx: tx.vout.__setitem__(slice(-1, None), [CTxOut(fee.nValue // 2, fee.scriptPubKey), CTxOut(fee.nValue - fee.nValue // 2, mine)]),
+        ):
+            block = deepcopy(good)
+            attack(block.vtx[-1])
+            self.refused(block, "bad-settlement")
+
+        # Another site, another fee, or an order without the site: the signature no longer fits. The block shows the real reason.
+        raw = node.getrawtransaction(order["txid"])
+        n, script = next((i, bytes(o.scriptPubKey)) for i, o in enumerate(tx_from_hex(raw).vout) if len(o.scriptPubKey) == 128)
+        plain = bytes([57]) + script[2:59] + script[93:]
+        for changed in (script[:59] + mine[2:] + script[91:], script[:91] + b"\x01\x00" + script[93:], plain):
+            tx = tx_from_hex(raw)
+            tx.vout[n].scriptPubKey = changed
+            result = node.testmempoolaccept([tx.serialize().hex()], 0)[0]
+            assert_equal(result["allowed"], False)
+            block = deepcopy(good)
+            place = next(i for i, t in enumerate(block.vtx) if t.txid_hex == order["txid"])
+            block.vtx[place] = tx
+            # The miner also makes the settlement that belongs to the changed order. So only the signature is wrong.
+            settlement = block.vtx[-1]
+            for txin in settlement.vin:
+                if f"{txin.prevout.hash:064x}" == order["txid"]:
+                    txin.prevout.hash = tx.txid_int
+            settlement.vout[-1].nValue -= int(order["site_fee"])
+            if changed[59:91] == mine[2:]:
+                settlement.vout[-1:] = sorted([settlement.vout[-1], CTxOut(int(order["site_fee"]), mine)], key=lambda o: bytes(o.scriptPubKey))
+            else:
+                next(o for o in settlement.vout[1:] if len(o.scriptPubKey) > 34).nValue += int(order["site_fee"])
+            # A shorter order has a lower mandatory fee, so more of its fee is for the miner.
+            block.vtx[0].vout[0].nValue += 10 * (len(script) - len(changed))
+            self.refused(block, "script-verify")
+
+        # Orders that are signed but not valid: too high a fee, no fee, a fee that is not in the output, a site for another kind.
+        def signed(new_script, value=None):
+            tx = tx_from_hex(raw)
+            total = sum(int(node.gettxout(f"{i.prevout.hash:064x}", i.prevout.n, False)["value"] * COIN) for i in tx.vin)
+            tx.vout = [CTxOut(value or total - 200_000, new_script)]
+            if value:
+                tx.vout.append(CTxOut(total - value - 200_000, bytes.fromhex(self.bob.getaddressinfo(self.bob.getnewaddress())["scriptPubKey"])))
+            tx.wit.vtxinwit = []
+            answer = self.bob.signrawtransactionwithwallet(tx.serialize().hex())
+            assert_equal(answer["complete"], True)
+            return answer["hex"]
+
+        rate = lambda r: script[:91] + r.to_bytes(2, "little") + script[93:]
+        bad = [signed(rate(r)) for r in (0, 101, 10_000, 65_535)]
+        bad.append(signed(script, COIN // 2 + COIN // 200 - 1))
+        for kind in (3, 4, 0, 5):
+            bad.append(signed(script[:2] + bytes([kind]) + script[3:]))
+        bad.append(signed(script[:35] + (2**63 - 1).to_bytes(8, "little") + script[43:]))
+        bad.append(signed(bytes([0x4d, 91, 0]) + script[2:]))
+        for hexed in bad:
+            result = node.testmempoolaccept([hexed], 0)[0]
+            assert_equal(result["allowed"], False)
+            assert result["reject-reason"] in ("bad-txns-output-type", "scriptpubkey"), result
+            block = deepcopy(good)
+            block.vtx.insert(1, tx_from_hex(hexed))
+            self.refused(block, "bad-txns-output-type")
+        # The same way of signing gives a valid order if the numbers are right.
+        fine = signed(script, COIN // 2 + COIN // 200)
+        assert "bad-txns-output" not in node.testmempoolaccept([fine], 0)[0].get("reject-reason", ""), node.testmempoolaccept([fine], 0)
+
+        assert_equal(node.submitblock(self.solved(good)), None)
+        self.sync_all()
+        assert_equal(self.paid_to(self.site), [fee.nValue])
+
+        self.log.info("Another branch takes back the payment to a site")
+        have = self.site_wallet.getbalance()
+        tip = self.nodes[2].getbestblockhash()
+        self.nodes[2].invalidateblock(tip)
+        assert_equal(self.site_wallet.getbalance(), have - Decimal(fee.nValue) / COIN)
+        self.nodes[2].reconsiderblock(tip)
+        self.wait_until(lambda: self.site_wallet.getbalance() == have)
         self.check_books()
 
     def test_huge_order_pushes_nobody_out(self):

@@ -61,7 +61,8 @@ class VigilumMinerTest(BitcoinTestFramework):
             assert_equal(coinbase["vout"][0]["scriptPubKey"]["address"], address)
 
         self.log.info("A block with a payment and its fee")
-        self.generatetoaddress(node, 241, address)
+        for _ in range(15): # 750 blocks: rewards can be spent after 720
+            self.generatetoaddress(node, 50, address)
         payment = node.sendtoaddress(node.getnewaddress(), 1)
         self.mine(address, 1, "-threads=2")
         assert payment in node.getblock(node.getbestblockhash())["tx"]

@@ -66,10 +66,10 @@ BOOST_AUTO_TEST_CASE(asert_vigilum)
         const auto chainparams{CreateChainParams(ArgsManager{}, chain)};
         const auto& params{chainparams->GetConsensus()};
         BOOST_CHECK(params.pow_randomx);
-        BOOST_CHECK_EQUAL(params.nPowTargetSpacing, 60);
+        BOOST_CHECK_EQUAL(params.nPowTargetSpacing, 20);
         BOOST_CHECK_EQUAL(params.asert_half_life, 3 * 60 * 60);
-        BOOST_CHECK_EQUAL(params.coinbase_maturity, 240);
-        BOOST_CHECK_EQUAL(params.max_reorg_depth, 60);
+        BOOST_CHECK_EQUAL(params.coinbase_maturity, 720);
+        BOOST_CHECK_EQUAL(params.max_reorg_depth, 180);
         BOOST_CHECK_EQUAL(params.max_future_block_time, 600);
         BOOST_CHECK(!params.fPowAllowMinDifficultyBlocks);
         const uint32_t limit{UintToArith256(params.powLimit).GetCompact()};
@@ -78,15 +78,15 @@ BOOST_AUTO_TEST_CASE(asert_vigilum)
         BOOST_CHECK_EQUAL(GetNextWorkASERT(params, 0, start - 1'000'000, 0), params.asert_start_bits);
         // On schedule nothing changes.
         for (const int h : {1, 2, 1000, 56'803'680}) {
-            BOOST_CHECK_EQUAL(GetNextWorkASERT(params, h, start + (h - 1) * int64_t{60}, start), params.asert_start_bits);
+            BOOST_CHECK_EQUAL(GetNextWorkASERT(params, h, start + (h - 1) * int64_t{20}, start), params.asert_start_bits);
         }
         // Three hours ahead of schedule is twice as hard, six hours four times.
         for (int n{1}; n < 40; ++n) {
-            const auto bits{GetNextWorkASERT(params, 1 + 180 * n, start, start)};
+            const auto bits{GetNextWorkASERT(params, 1 + 540 * n, start, start)};
             BOOST_CHECK_EQUAL(bits, arith_uint256(Target(params.asert_start_bits) >> n).GetCompact());
         }
         // Behind schedule it becomes easier again, but never easier than the limit.
-        BOOST_CHECK_EQUAL(GetNextWorkASERT(params, 1 + 360, start + 180 * 60, start), arith_uint256(Target(params.asert_start_bits) >> 1).GetCompact());
+        BOOST_CHECK_EQUAL(GetNextWorkASERT(params, 1 + 1080, start + 540 * 20, start), arith_uint256(Target(params.asert_start_bits) >> 1).GetCompact());
         BOOST_CHECK_EQUAL(GetNextWorkASERT(params, 2, start + 365 * 24 * 3600, start), limit);
         BOOST_CHECK_EQUAL(GetNextWorkASERT(params, 2, std::numeric_limits<uint32_t>::max(), 0), limit);
         // The hardest possible target is 1, never 0.
@@ -103,9 +103,9 @@ BOOST_AUTO_TEST_CASE(asert_precision)
         for (int i{0}; i < 20000; ++i) {
             const arith_uint256 ref{Target(arith_uint256(limit >> m_rng.randrange(60)).GetCompact())};
             const int64_t height{m_rng.randrange<int64_t>(3000)};
-            const int64_t time{height * 60 + m_rng.randrange<int64_t>(400'000) - 200'000};
-            const double expected{std::min(ref.getdouble() * std::exp2((time - 60.0 * (height + 1)) / 10800), limit.getdouble())};
-            const double result{Target(CalculateASERT(ref, 60, time, height, limit, 10800)).getdouble()};
+            const int64_t time{height * 20 + m_rng.randrange<int64_t>(400'000) - 200'000};
+            const double expected{std::min(ref.getdouble() * std::exp2((time - 20.0 * (height + 1)) / 10800), limit.getdouble())};
+            const double result{Target(CalculateASERT(ref, 20, time, height, limit, 10800)).getdouble()};
             worst = std::max(worst, std::abs(result / expected - 1));
         }
         BOOST_CHECK_LT(worst, 0.0003);

@@ -346,7 +346,7 @@ BOOST_AUTO_TEST_CASE(sizes_and_weight)
     BOOST_CHECK_EQUAL(GetTransactionWeight(tx), 4 * 3882);
     BOOST_CHECK_EQUAL(GetVirtualTransactionSize(tx), 3882);
     BOOST_CHECK_EQUAL(GetTransactionInputWeight(tx.vin[0]), 4 * (41 + int64_t(GetMLDSAWitnessSize())));
-    BOOST_CHECK_EQUAL(Consensus::MaxBlockWeight(), 16'000'000U);
+    BOOST_CHECK_EQUAL(Consensus::MaxBlockWeight(), 5'333'332U);
     BOOST_CHECK_EQUAL(Consensus::GetMinimumFee(tx, {.minimum_per_vbyte = 10, .claim = std::nullopt}), 38'820);
     std::string reason;
     BOOST_CHECK(IsStandardTx(tx, std::nullopt, true, CFeeRate{DUST_RELAY_TX_FEE}, reason));

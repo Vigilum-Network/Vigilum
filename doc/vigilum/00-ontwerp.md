@@ -11,7 +11,7 @@ Het plan is bouwbaar, maar vier eisen botsen met elkaar of met de praktijk.
 | # | Probleem | Mijn voorstel |
 |---|---|---|
 | 1 | **Miners krijgen 54 jaar niets voor het opnemen van transacties.** Een leeg blok levert hen evenveel op en verspreidt sneller. Dat ondermijnt je doel van hoge doorvoer. | De verplichte minimumkost gaat volledig naar de pot. Wat iemand vrijwillig extra betaalt, gaat naar de miner. |
-| 2 | **Quantumveilige handtekeningen zijn groot.** Een gewone transactie is ongeveer 15 tot 19 keer groter dan bij klassieke handtekeningen. Realistisch is 9 tot 17 transacties per seconde, niet honderden. | Blokken van 4 MB per 60 seconden, en later een compacter schema of een tweede laag. |
+| 2 | **Quantumveilige handtekeningen zijn groot.** Een gewone transactie is ongeveer 15 tot 19 keer groter dan bij klassieke handtekeningen. Realistisch is 9 tot 17 transacties per seconde, niet honderden. | Blokken van 1,33 MB per 20 seconden, en later een compacter schema of een tweede laag. |
 | 3 | **Een kleine CPU-chain is goedkoop aan te vallen.** Dit is het grootste risico van het project. Het is te beperken, niet op te lossen. | Een eigen RandomX-variant, een grens op het terugdraaien van blokken, en lange wachttijden bij grote bedragen. |
 | 4 | **In jaar 55 valt het inkomen van miners sterk terug**, tenzij het netwerk dan zeer druk is. | Nu vastleggen dat dit een open risico is. Alternatieven staan in hoofdstuk 5. |
 
@@ -51,27 +51,27 @@ We kiezen een eigen genesisblok, netwerk-ID, poorten en adressen (bijvoorbeeld b
 
 ## 4. Uitgifte
 
-De beloning per blok blijft een jaar gelijk en daalt dan met 4%. Een "jaar" is een vast aantal blokken: 525.960 bij 60 seconden (365,25 dagen). Alles is integer-rekenwerk in de kleinste eenheid (1 VGLM = 100.000.000 eenheden):
+De beloning per blok blijft een jaar gelijk en daalt dan met 4%. Een "jaar" is een vast aantal blokken: 1.577.880 bij 20 seconden (365,25 dagen). Alles is integer-rekenwerk in de kleinste eenheid (1 VGLM = 100.000.000 eenheden):
 
 ```
-beloning(jaar 1)   = 461.600.502 eenheden
+beloning(jaar 1)   = 153.866.842 eenheden
 beloning(jaar n+1) = beloning(jaar n) × 96 / 100, naar beneden afgerond
-laatste blok van jaar 54 = gewone beloning + 5.125.680 eenheden (afrondingsrest)
+laatste blok van jaar 54 = gewone beloning + 15.644.880 eenheden (afrondingsrest)
 beloning(na jaar 54) = 0
 ```
 
 | Jaar | Per blok (VGLM) | Per jaar | Totaal uitgegeven |
 |---:|---:|---:|---:|
-| 1 | 4,61600502 | 2.427.834 | 2.427.834 |
-| 2 | 4,43136481 | 2.330.721 | 4.758.555 |
-| 5 | 3,92058796 | 2.062.072 | 11.206.111 |
-| 10 | 3,19674036 | 1.681.358 | 20.343.268 |
-| 20 | 2,12529728 | 1.117.821 | 33.868.136 |
-| 30 | 1,41296695 | 743.164 | 42.859.910 |
-| 40 | 0,93938650 | 494.080 | 48.837.934 |
-| 54 | 0,53044643 | 278.994 | **54.000.000** |
+| 1 | 1,53866842 | 2.427.834 | 2.427.834 |
+| 2 | 1,47712168 | 2.330.721 | 4.758.555 |
+| 5 | 1,30686271 | 2.062.073 | 11.206.112 |
+| 10 | 1,06558016 | 1.681.358 | 20.343.269 |
+| 20 | 0,70843244 | 1.117.821 | 33.868.137 |
+| 30 | 0,47098897 | 743.164 | 42.859.911 |
+| 40 | 0,31312880 | 494.080 | 48.837.935 |
+| 54 | 0,17681542 | 278.994 | **54.000.000** |
 
-Het totaal is **exact 54.000.000 VGLM**. Door het afronden zou 0,0512568 VGLM overblijven; dat restje gaat naar de miner van het laatste blok van jaar 54. Een miner moet zijn volledige beloning opnemen, anders is het blok ongeldig. Zo gaat er onderweg niets verloren en komt het totaal er nooit boven.
+Het totaal is **exact 54.000.000 VGLM**. Door het afronden zou 0,1564488 VGLM overblijven; dat restje gaat naar de miner van het laatste blok van jaar 54. Een miner moet zijn volledige beloning opnemen, anders is het blok ongeldig. Zo gaat er onderweg niets verloren en komt het totaal er nooit boven.
 
 ## 5. Transactiekosten, pot en inkomen van miners
 
@@ -184,24 +184,19 @@ Het advies aan gebruikers wordt: hou je VGLM op het moment van de momentopname i
 |---|---:|---:|---:|
 | 1 MB / 30 s | 4 – 9 | 10 – 20 | 1,05 TB |
 | 2 MB / 30 s | 9 – 17 | 20 – 39 | 2,1 TB |
-| **4 MB / 60 s (gekozen)** | **9 – 17** | **20 – 39** | **2,1 TB** |
+| **1,33 MB / 20 s (gekozen)** | **9 – 17** | **20 – 39** | **2,1 TB** |
 | 4 MB / 30 s | 17 – 34 | 40 – 78 | 4,2 TB |
 | 8 MB / 30 s | 35 – 69 | 80 – 156 | 8,4 TB |
 
-Het controleren van handtekeningen is geen knelpunt: een vol blok van 4 MB vraagt minder dan 0,1 seconde op één moderne processorkern. **Opslag en internetverkeer** zijn de grens.
+Het controleren van handtekeningen is geen knelpunt: een vol blok van 1,33 MB vraagt minder dan 0,1 seconde op één moderne processorkern. **Opslag en internetverkeer** zijn de grens.
 
-### Waarom 60 seconden in plaats van 30?
+### Waarom 20 seconden?
 
-Doorvoer hangt af van de hoeveelheid data per minuut, niet van de bloktijd. Een kortere bloktijd geeft een snellere eerste bevestiging, maar meer orphans:
+Doorvoer hangt af van de hoeveelheid data per minuut, niet van de bloktijd. Een blok van 1,33 MB per 20 seconden is evenveel als 4 MB per minuut. Een kortere bloktijd geeft een snellere bevestiging en snellere swaps, maar ook meer dubbel werk: iemand vindt een blok terwijl een ander blok nog onderweg is.
 
-| Tijd om een blok te verspreiden | Orphans bij 30 s | Orphans bij 60 s |
-|---:|---:|---:|
-| 1 s | 3,3% | 1,7% |
-| 2 s | 6,4% | 3,3% |
-| 5 s | 15,4% | 8,0% |
-| 10 s | 28,3% | 15,4% |
+Eerst was 60 seconden gekozen. Op 24 december 2026 is dat na overleg 20 seconden geworden. De metingen en nadelen staan in [05-dex.md](05-dex.md).
 
-Veel orphans bevoordelen grote miners en verlagen de veiligheid. Bovendien moet een nieuwe node elke blokkop met RandomX controleren. Dat kost bij 60 s ongeveer 4 tot 6 uur rekentijd op één kern per jaar geschiedenis, en bij 30 s het dubbele. 30 seconden kan ook, met deze nadelen.
+Een nieuwe node moet elke blokkop met RandomX controleren. Dat kost bij 20 seconden ongeveer 12 tot 18 uur rekentijd op één kern per jaar geschiedenis. Meer kernen helpen mee.
 
 ### Wat betekent dit voor een node thuis?
 
@@ -264,9 +259,9 @@ In het eerste geval volstaan ongeveer 150 tot 170 krachtige pc's voor een meerde
 | Maatregel | Effect | Nadeel |
 |---|---|---|
 | **Eigen RandomX-instellingen** | Standaard huurkracht werkt niet direct | Wie zijn software aanpast, kan nog steeds aanvallen |
-| **Reorg-grens**: nodes weigeren automatisch meer dan 60 blokken (1 uur) terug te draaien | Stopt diepe aanvallen | Bij een netwerkstoring kan de chain splitsen en is handmatig ingrijpen nodig |
-| **Lange wachttijd**: 60+ bevestigingen voor grote bedragen | Beschermt ontvangers | Trager |
-| **Nieuwe munten 240 blokken vast** (4 uur) | Beperkt schade bij reorgs | Miners wachten langer |
+| **Reorg-grens**: nodes weigeren automatisch meer dan 180 blokken (1 uur) terug te draaien | Stopt diepe aanvallen | Bij een netwerkstoring kan de chain splitsen en is handmatig ingrijpen nodig |
+| **Lange wachttijd**: 180+ bevestigingen (1 uur) voor grote bedragen | Beschermt ontvangers | Trager |
+| **Nieuwe munten 720 blokken vast** (4 uur) | Beperkt schade bij reorgs | Miners wachten langer |
 | **Bewaking** van reorgs en hashrate | Snelle waarschuwing | Lost niets op |
 
 Dit maakt aanvallen moeilijker, niet onmogelijk. Samen minen met Monero (merged mining) raad ik nu af: het is complexer en geeft grote Monero-pools direct veel macht.
@@ -322,10 +317,10 @@ Goedgekeurd op 24 december 2026. Afwijkingen van de oorspronkelijke eisen zijn g
 |---|---|---|
 | 1 ⚠ | Kosten in jaar 1-54 | Minimumkost naar de pot, vrijwillige extra naar de miner |
 | 2 ⚠ | Vorm van de airdrop | Claimen in de wallet binnen 5 jaar; restant naar de miners over jaar 60-108 |
-| 3 | Bloktijd en blokgrootte | 60 seconden en 4 MB |
+| 3 | Bloktijd en blokgrootte | 20 seconden en 1,33 MB (eerst 60 seconden en 4 MB) |
 | 4 | Minimumkost | 10 eenheden per byte |
 | 5 | Inkomen na jaar 54 | Niets veranderen, risico vermelden |
-| 6 | Reorg-grens | 60 blokken |
+| 6 | Reorg-grens | 180 blokken |
 | 7 | RandomX-versie | v2 met eigen instellingen (nog geen audit gevonden) |
 | 8 | ML-DSA-bibliotheek zonder gevonden audit | mldsa-native, opnieuw controleren in fase 4 |
 | 9 | Basis | Bitcoin Core-fork, DEX als later project |
@@ -383,7 +378,7 @@ Beperkingen op dit moment:
 - De naam van een blok (hash) blijft SHA-256. RandomX bepaalt alleen of er genoeg rekenwerk in zit.
 - De RandomX-sleutel verandert elke week en volgt uit de tijd in het blok. Zo kan een node elk blok controleren zonder de vorige blokken te kennen. De makers raden een hash uit de keten aan; een vaste reeks sleutels noemen ze als alternatief. Nadeel: toekomstige sleutels zijn vooraf bekend.
 - Een node gebruikt 256 MB extra geheugen, en 512 MB zodra er twee sleutels in gebruik zijn.
-- Eén controle duurt ongeveer 29 ms op de ontwikkel-pc. Een jaar geschiedenis kost zo'n 4 uur op één kern; bij de eerste synchronisatie rekenen meerdere kernen mee.
+- Eén controle duurt ongeveer 29 ms op de ontwikkel-pc. Een jaar geschiedenis kost bij blokken van 20 seconden zo'n 13 uur op één kern; bij de eerste synchronisatie rekenen meerdere kernen mee.
 
 **Moeilijkheid** (ASERT)
 
@@ -402,8 +397,8 @@ Beperkingen op dit moment:
 **Bescherming**
 
 - Een blok mag hooguit 10 minuten in de toekomst liggen.
-- Nieuwe munten zijn pas na 240 blokken te besteden.
-- Een bijgewerkte node draait nooit automatisch meer dan 60 blokken terug. Ze toont dan een waarschuwing en de beheerder kiest zelf. Tijdens de eerste synchronisatie geldt deze grens niet.
+- Nieuwe munten zijn pas na 720 blokken te besteden.
+- Een bijgewerkte node draait nooit automatisch meer dan 180 blokken terug. Ze toont dan een waarschuwing en de beheerder kiest zelf. Tijdens de eerste synchronisatie geldt deze grens niet.
 - **Risico van die grens**: valt het netwerk langer dan een uur in twee stukken uiteen, dan kunnen beide helften bij hun eigen keten blijven tot mensen ingrijpen.
 
 ### Fase 4: handtekeningen, adressen en wallet
@@ -440,6 +435,8 @@ Hoe je alles zelf draait, staat in [de testhandleiding](02-testen.md). Alle meti
 
 - **Een node was makkelijk bezig te houden.** Een aanvaller kon nepblokken sturen met telkens een andere week, zodat de node steeds een nieuwe RandomX-sleutel van 256 MB maakte. Dat kostte ongeveer 1,7 tot 1,9 seconde per bericht. Een bijgewerkte node negeert nu blokken die meer dan 5 dagen ouder zijn dan haar laatste blok, en ongevraagde blokken zonder bekende voorganger. Dat kost ongeveer 0,05 seconde. Een node die nog moet bijwerken, aanvaardt oude blokken wel.
 - De andere fouten zaten in tests die nog van Bitcoins regels uitgingen.
+
+De metingen hieronder komen uit fase 5, toen een blok 60 seconden duurde en 4 MB groot mocht zijn. Sinds 24 december 2026 is dat 20 seconden en 1,33 MB. Een grens van 60 blokken uit deze tekst is nu 180 blokken, dus nog steeds een uur.
 
 **Volle blokken**
 

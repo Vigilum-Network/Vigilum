@@ -19,9 +19,9 @@ Bouw niets terwijl deze tests lopen: de nodes reageren dan te traag en tests val
 |---|---|
 | `feature_vigilum_attacks.py` | Kapotte kopieën van goede blokken, een blok met een valse handtekening, en vloedgolven van nepbetalingen |
 | `feature_vigilum_randomx_dos.py` | Nepblokken die een node telkens een nieuwe RandomX-sleutel van 256 MB willen laten maken |
-| `feature_vigilum_double_spend.py` | Een aanvaller met de meeste rekenkracht draait een betaling terug: lukt tot 60 blokken, niet bij 61 |
+| `feature_vigilum_double_spend.py` | Een aanvaller met de meeste rekenkracht draait een betaling terug: lukt tot 180 blokken, niet bij 181 |
 | `feature_vigilum_many_nodes.py` | 16 nodes met splitsingen, netwerkbreuken, crashes en betalingen tegelijk. Daarna moet elke munt kloppen |
-| `feature_vigilum_stress.py` | Volle blokken van 4 MB, het zwaarst mogelijke rekenwerk en een volle wachtrij |
+| `feature_vigilum_stress.py` | Volle blokken van 1,33 MB, het zwaarst mogelijke rekenwerk en een volle wachtrij |
 
 De laatste drie duren langer en draaien niet standaard mee. Start ze zo:
 

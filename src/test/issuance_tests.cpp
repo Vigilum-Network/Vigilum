@@ -29,9 +29,9 @@ BOOST_AUTO_TEST_CASE(parameters)
     for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET4}) {
         const auto params{CreateChainParams(ArgsManager{}, chain)};
         const auto& issuance{params->GetConsensus().issuance};
-        BOOST_CHECK_EQUAL(issuance.blocks_per_year, 525'960);
-        BOOST_CHECK_EQUAL(issuance.initial_reward, 461'600'502);
-        BOOST_CHECK_EQUAL(issuance.final_extra, 5'125'680);
+        BOOST_CHECK_EQUAL(issuance.blocks_per_year, 1'577'880);
+        BOOST_CHECK_EQUAL(issuance.initial_reward, 153'866'842);
+        BOOST_CHECK_EQUAL(issuance.final_extra, 15'644'880);
     }
     BOOST_CHECK_EQUAL(MAX_MONEY, TOTAL);
     BOOST_CHECK(!CreateChainParams(ArgsManager{}, ChainType::REGTEST)->GetConsensus().issuance.Enabled());
@@ -43,7 +43,7 @@ BOOST_AUTO_TEST_CASE(every_block_adds_up_to_54_million)
     const auto params{CreateChainParams(ArgsManager{}, ChainType::MAIN)};
     const auto& consensus{params->GetConsensus()};
     const Issuance& issuance{consensus.issuance};
-    const int last{54 * 525'960};
+    const int last{54 * 1'577'880};
 
     BOOST_CHECK_EQUAL(GetBlockSubsidy(0, consensus), 0);
     CAmount sum{0}, previous{0};
@@ -54,10 +54,10 @@ BOOST_AUTO_TEST_CASE(every_block_adds_up_to_54_million)
         if (sum > TOTAL) ++wrong;
         // The reward only changes at the start of a year, to 96% rounded down.
         if (height > 1 && height < last) {
-            const bool new_year{(height - 1) % 525'960 == 0};
+            const bool new_year{(height - 1) % 1'577'880 == 0};
             if (reward != (new_year ? previous * 96 / 100 : previous)) ++wrong;
         }
-        if (height % 100'003 == 0 || height % 525'960 <= 1) {
+        if (height % 100'003 == 0 || height % 1'577'880 <= 1) {
             if (issuance.IssuedUntil(height) != sum) ++wrong;
         }
         previous = reward;
@@ -66,18 +66,18 @@ BOOST_AUTO_TEST_CASE(every_block_adds_up_to_54_million)
     BOOST_CHECK_EQUAL(sum, TOTAL);
 
     // The table in doc/vigilum/00-ontwerp.md.
-    const auto in_year{[&](int year) { return issuance.Reward((year - 1) * 525'960 + 1); }};
-    BOOST_CHECK_EQUAL(in_year(1), 461'600'502);
-    BOOST_CHECK_EQUAL(in_year(2), 443'136'481);
-    BOOST_CHECK_EQUAL(in_year(5), 392'058'796);
-    BOOST_CHECK_EQUAL(in_year(10), 319'674'036);
-    BOOST_CHECK_EQUAL(in_year(20), 212'529'728);
-    BOOST_CHECK_EQUAL(in_year(30), 141'296'695);
-    BOOST_CHECK_EQUAL(in_year(40), 93'938'650);
-    BOOST_CHECK_EQUAL(in_year(54), 53'044'643);
-    BOOST_CHECK_EQUAL(issuance.Reward(last), 58'170'323);
+    const auto in_year{[&](int year) { return issuance.Reward((year - 1) * 1'577'880 + 1); }};
+    BOOST_CHECK_EQUAL(in_year(1), 153'866'842);
+    BOOST_CHECK_EQUAL(in_year(2), 147'712'168);
+    BOOST_CHECK_EQUAL(in_year(5), 130'686'271);
+    BOOST_CHECK_EQUAL(in_year(10), 106'558'016);
+    BOOST_CHECK_EQUAL(in_year(20), 70'843'244);
+    BOOST_CHECK_EQUAL(in_year(30), 47'098'897);
+    BOOST_CHECK_EQUAL(in_year(40), 31'312'880);
+    BOOST_CHECK_EQUAL(in_year(54), 17'681'542);
+    BOOST_CHECK_EQUAL(issuance.Reward(last), 33'326'422);
     BOOST_CHECK_EQUAL(in_year(55), 0);
-    BOOST_CHECK_EQUAL(issuance.Reward(108 * 525'960), 0);
+    BOOST_CHECK_EQUAL(issuance.Reward(108 * 1'577'880), 0);
 }
 
 BOOST_AUTO_TEST_CASE(short_years_also_add_up)
@@ -141,10 +141,10 @@ static void Simulate(FastRandomContext& rng, CAmount max_locked_per_block, int c
 }
 
 BOOST_AUTO_TEST_CASE(pot_over_108_years_empty) { Simulate(m_rng, 0, 0); }
-BOOST_AUTO_TEST_CASE(pot_over_108_years_normal) { Simulate(m_rng, 4'000'000, 60); }
-// Every block of 54 years filled with 4 MB, and nobody claims.
-BOOST_AUTO_TEST_CASE(pot_over_108_years_full_blocks) { Simulate(m_rng, 80'000'000, 0); }
-BOOST_AUTO_TEST_CASE(pot_over_108_years_all_claimed) { Simulate(m_rng, 4'000'000, 100); }
+BOOST_AUTO_TEST_CASE(pot_over_108_years_normal) { Simulate(m_rng, 1'333'333, 60); }
+// Every block of 54 years filled, and nobody claims.
+BOOST_AUTO_TEST_CASE(pot_over_108_years_full_blocks) { Simulate(m_rng, 26'666'660, 0); }
+BOOST_AUTO_TEST_CASE(pot_over_108_years_all_claimed) { Simulate(m_rng, 1'333'333, 100); }
 
 BOOST_AUTO_TEST_CASE(airdrop_shares)
 {

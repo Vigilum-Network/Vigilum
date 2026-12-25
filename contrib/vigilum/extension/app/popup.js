@@ -172,7 +172,7 @@ function confirm(plan) {
   show(el("h1", {}, t("Klopt dit?", "Is this right?")), el("dl", { className: "box" }, ...line(t("Naar", "To"), plan.address, "id"), ...line(t("Bedrag", "Amount"), coins(plan.amount)), ...line(t("Kosten", "Fee"), coins(plan.fee)), ...line(t("Samen", "Total"), coins(plan.amount + plan.fee))),
     el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden.", "A payment cannot be undone.")), form([secret.label], t("Betalen", "Pay"), async () => {
       const txid = await wallet.pay(plan, secret.input.value);
-      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, t("Gemiddeld staat je betaling na één minuut in een blok.", "On average your payment is in a block after one minute.")), el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), home, true));
+      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds.")), el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), home, true));
     }, send));
 }
 function settings() {

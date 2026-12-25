@@ -5,7 +5,7 @@
 """Pay a shop, and reverse the payment with more computing power than the rest of the network.
 
 Node 0 belongs to the attacker, node 1 to the shop and node 2 to an honest miner. This works up to
-60 blocks, as on any small chain with proof of work. Deeper payments are safe at nodes that were online.
+180 blocks (an hour), as on any small chain with proof of work. Deeper payments are safe at nodes that were online.
 """
 import time
 
@@ -27,9 +27,9 @@ class DoubleSpendTest(BitcoinTestFramework):
         self.skip_if_no_wallet()
 
     def mine(self, node, count, start):
-        """Mine a block each minute after the given time, which keeps the difficulty the same."""
+        """Mine a block every 20 seconds after the given time, which keeps the difficulty the same."""
         for i in range(count):
-            node.setmocktime(start + 60 * (i + 1))
+            node.setmocktime(start + 20 * (i + 1))
             self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
 
     def set_time(self, now):
@@ -44,11 +44,11 @@ class DoubleSpendTest(BitcoinTestFramework):
         self.attacker, self.shop = attacker.get_wallet_rpc("attacker"), shop.get_wallet_rpc("shop")
         self.set_time(int(time.time()))
         self.generatetoaddress(attacker, 3, self.attacker.getnewaddress())
-        self.set_time(self.now + 260 * 60)
-        self.mine(attacker, 245, self.now - 250 * 60)
+        self.set_time(self.now + 740 * 20)
+        self.mine(attacker, 725, self.now - 730 * 20)
         self.set_time(self.now)
         self.sync_blocks(timeout=120)
-        for confirmations, works in ((6, True), (60, True), (61, False)):
+        for confirmations, works in ((6, True), (180, True), (181, False)):
             self.double_spend(attacker, shop, honest, confirmations, works)
 
     def double_spend(self, attacker, shop, honest, confirmations, works):
@@ -60,7 +60,7 @@ class DoubleSpendTest(BitcoinTestFramework):
         payment = shop.sendrawtransaction(to_shop, 0)
         honest.sendrawtransaction(to_shop, 0) # relay between nodes waits for the clock, which stands still here
         start = self.now
-        self.set_time(start + (confirmations + 5) * 60)
+        self.set_time(start + (confirmations + 5) * 20)
         self.mine(honest, confirmations, start)
         self.set_time(self.now)
         self.sync_blocks([shop, honest])
@@ -79,7 +79,7 @@ class DoubleSpendTest(BitcoinTestFramework):
             assert_equal(shop.getbestblockhash(), attacker.getbestblockhash())
         else:
             self.wait_until(lambda: any(t["hash"] == attacker.getbestblockhash() for t in shop.getchaintips()))
-            self.wait_until(lambda: any("replaces more than 60 blocks" in w for w in shop.getblockchaininfo()["warnings"]))
+            self.wait_until(lambda: any("replaces more than 180 blocks" in w for w in shop.getblockchaininfo()["warnings"]))
             assert_equal(shop.getbestblockhash(), honest_tip)
             assert_equal(honest.getbestblockhash(), honest_tip)
             assert_equal(self.shop.gettransaction(payment)["confirmations"], confirmations)

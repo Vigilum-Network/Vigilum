@@ -20,10 +20,25 @@ namespace Consensus {
  */
 inline std::atomic<bool> g_mldsa_rules{false};
 
-/** Every byte weighs 4 units, so signatures get no discount. A block is at most 4 MB. */
+/** The largest block, in bytes: 4 MB per minute, with a block every 20 seconds. */
+inline constexpr unsigned int VIGILUM_MAX_BLOCK_SIZE{1'333'333};
+/** Bitcoin's limit on signature checks for every 4 MB, for a third of the size. */
+inline constexpr int64_t VIGILUM_MAX_BLOCK_SIGOPS_COST{26'664};
+
+inline unsigned int MaxBlockSize()
+{
+    return g_mldsa_rules ? VIGILUM_MAX_BLOCK_SIZE : MAX_BLOCK_SERIALIZED_SIZE;
+}
+
+inline int64_t MaxBlockSigOpsCost()
+{
+    return g_mldsa_rules ? VIGILUM_MAX_BLOCK_SIGOPS_COST : MAX_BLOCK_SIGOPS_COST;
+}
+
+/** Every byte weighs 4 units, so signatures get no discount. */
 inline unsigned int MaxBlockWeight()
 {
-    return g_mldsa_rules ? MAX_BLOCK_SERIALIZED_SIZE * WITNESS_SCALE_FACTOR : MAX_BLOCK_WEIGHT;
+    return g_mldsa_rules ? VIGILUM_MAX_BLOCK_SIZE * WITNESS_SCALE_FACTOR : MAX_BLOCK_WEIGHT;
 }
 
 } // namespace Consensus

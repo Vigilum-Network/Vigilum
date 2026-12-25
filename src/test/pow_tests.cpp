@@ -20,7 +20,7 @@ BOOST_AUTO_TEST_CASE(get_next_work)
     const auto chainParams = CreateChainParams(*m_node.args, ChainType::MAIN);
     int64_t nLastRetargetTime = 1800000000; // Block #31680 (example)
     CBlockIndex pindexLast;
-    pindexLast.nHeight = 33119; // last block of a 1440-block period
+    pindexLast.nHeight = 34559; // last block of a 4320-block period
     pindexLast.nTime = 1800070000;  // 70000 seconds instead of 86400
     pindexLast.nBits = 0x1d00ffff;
 

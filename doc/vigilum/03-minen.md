@@ -26,7 +26,7 @@ Zonder `-address` vraagt de miner om je adres. Stoppen doe je met Ctrl+C.
 
 ## Wat je ziet
 
-- `FOUND BLOCK`: je vond een blok. De beloning kun je na 240 blokken uitgeven, ongeveer 4 uur.
+- `FOUND BLOCK`: je vond een blok. De beloning kun je na 720 blokken uitgeven, ongeveer 4 uur.
 - `came just too late`: een andere miner was net eerder. Dat is normaal.
 - `Waiting`: de node antwoordt niet of is nog niet bij. De miner probeert het vanzelf opnieuw.
 

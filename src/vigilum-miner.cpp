@@ -424,7 +424,7 @@ int Run()
     while (!g_stop && (wanted == 0 || miner.m_found < wanted)) {
         try {
             const std::string best{Call("getbestblockhash", Array()).get_str()};
-            if (best != tip || Clock::now() - refreshed > 20s) {
+            if (best != tip || Clock::now() - refreshed > 5s) {
                 UniValue rules{UniValue::VOBJ};
                 rules.pushKV("rules", Array({"segwit"}));
                 const auto job{MakeJob(Call("getblocktemplate", Array({rules})), script, threads)};
@@ -453,7 +453,7 @@ int Run()
             hashes = now;
             reported = Clock::now();
         }
-        std::this_thread::sleep_for(250ms);
+        std::this_thread::sleep_for(50ms); // work on an old block is lost
     }
     Say(strprintf("Stopped. Blocks found: %d", miner.m_found));
     return miner.m_refused ? EXIT_FAILURE : EXIT_SUCCESS;

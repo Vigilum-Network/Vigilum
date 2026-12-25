@@ -5,7 +5,7 @@
   "blocks_per_year": 525960,
   "pow": {
     "limit": "0000ffff00000000000000000000000000000000000000000000000000000000",
-    "target_spacing": 60,
+    "target_spacing": 20,
     "algorithm": "randomx",
     "asert_half_life": 10800,
     "mindiff_blocks": "no"

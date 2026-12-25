@@ -2,7 +2,7 @@
 # Copyright (c) 2026-present The Vigilum Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Simulate dishonest miners under Vigilum's difficulty rule (ASERT, 60 seconds, half-life 3 hours).
+"""Simulate dishonest miners under Vigilum's difficulty rule (ASERT, 20 seconds, half-life 3 hours).
 
 This is a model with chance, not a test of the node. It shows what such miners could gain.
 """
@@ -10,7 +10,7 @@ import math
 import random
 import statistics
 
-SPACING = 60
+SPACING = 20
 HALF_LIFE = 3 * 3600
 MAX_FUTURE = 600
 
@@ -77,7 +77,7 @@ def main():
         print(f"   {share:5.0%}   {selfish(share, 0, 400_000, rng):13.1%}   {selfish(share, 0.5, 400_000, rng):25.1%}")
 
     day = 24 * 3600
-    print("2. False times: average time between blocks over 20 days (should be 60 s)")
+    print("2. False times: average time between blocks over 20 days (should be 20 s)")
     for liar in (0, 0.3, 0.6, 1):
         for name, offset in (("10 minutes ahead", MAX_FUTURE), ("as early as allowed", -10 * day)):
             blocks = chain(20 * day, rng, liar=liar, offset=offset)
@@ -91,7 +91,7 @@ def main():
         after = [b[0] for b in blocks if b[0] >= 1.5 * day]
         longest = max(b - a for a, b in zip([1.5 * day] + after, after))
         normal = next(t for t, d, _ in blocks if t > 1.5 * day and d < 1.5)
-        print(f"   {power:2}x extra: {len(during)} blocks in 12 hours (normally 720), then a longest wait of {longest / 60:.0f} minutes, almost normal after {(normal - 1.5 * day) / 3600:.1f} hours")
+        print(f"   {power:2}x extra: {len(during)} blocks in 12 hours (normally 2160), then a longest wait of {longest / 60:.0f} minutes, almost normal after {(normal - 1.5 * day) / 3600:.1f} hours")
 
     print("4. Mining only while the difficulty is low, with as much power as all others together")
     blocks = chain(60 * day, rng, hashrate=lambda t, d: 2 if d < 1.3 else 1)

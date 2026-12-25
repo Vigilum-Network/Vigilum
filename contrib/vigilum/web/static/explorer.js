@@ -22,9 +22,9 @@
   const change = units => el("span", { className: units < 0 ? "minus" : "plus" }, (units > 0 ? "+" : "") + coins(units));
   const more = (text, href) => el("p", {}, el("a", { href, className: "go" }, text));
 
-  // Nodes that are online never replace more than 60 blocks by themselves.
-  const state = n => n === 0 ? t("Gezien, wacht op een blok (gemiddeld 1 minuut)", "Seen, waiting for a block (1 minute on average)")
-    : number(n) + (n === 1 ? t(" bevestiging", " confirmation") : t(" bevestigingen", " confirmations")) + (n > 60 ? t(": ook veilig voor grote bedragen", ": also safe for large amounts") : n >= 3 ? t(": genoeg voor kleine bedragen", ": enough for small amounts") : t(": wacht nog even", ": wait a little longer"));
+  // Nodes that are online never replace more than 180 blocks by themselves.
+  const state = n => n === 0 ? t("Gezien, wacht op een blok (gemiddeld 20 seconden)", "Seen, waiting for a block (20 seconds on average)")
+    : number(n) + (n === 1 ? t(" bevestiging", " confirmation") : t(" bevestigingen", " confirmations")) + (n > 180 ? t(": ook veilig voor grote bedragen", ": also safe for large amounts") : n >= 9 ? t(": genoeg voor kleine bedragen", ": enough for small amounts") : t(": wacht nog even", ": wait a little longer"));
 
   async function home(before) {
     const [s, list] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : ""))]);

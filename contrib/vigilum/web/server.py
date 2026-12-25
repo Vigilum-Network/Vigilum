@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
 CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL);
 """
 VERSION = 2 # an index of another version is made again
-TARGET = 60 # seconds between blocks
+TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 CHART_POINTS = 240
 RATE_BLOCKS = 30

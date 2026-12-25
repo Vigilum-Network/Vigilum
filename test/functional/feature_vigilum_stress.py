@@ -15,7 +15,7 @@ from test_framework.script_util import script_to_p2wsh_script
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error
 
-MAX_BLOCK = 4_000_000
+MAX_BLOCK = 1_333_333
 PAYMENTS = 2 * 1030
 
 
@@ -118,7 +118,7 @@ class StressTest(BitcoinTestFramework):
         script = CScript(ops)
         element = bytes(2421)
         # Three copies of the element are needed; the script only leaves them.
-        count = 510
+        count = 170
         fund = CTransaction()
         coin = self.block_coin(1)
         fund.vin = [CTxIn(coin[0])]
@@ -156,7 +156,7 @@ class StressTest(BitcoinTestFramework):
         seconds = time.time() - start
         self.log.info(f"{count} inputs, {count * 84 * 2421 // 10**6} MB to hash: node 0 needed {seconds:.2f} s")
         assert_equal(n0.getbestblockhash(), block.hash_hex)
-        self.spread("Expensive block of exactly 4,000,000 bytes")
+        self.spread(f"Expensive block of exactly {MAX_BLOCK:,} bytes")
         assert seconds < 60
 
         self.log.info("One byte more is refused")

@@ -145,10 +145,10 @@ struct Params {
         pow_randomx = true;
         asert_half_life = 3 * 60 * 60;
         asert_start_bits = start_bits;
-        coinbase_maturity = 240;
+        coinbase_maturity = 720; // 4 hours
         max_future_block_time = 10 * 60;
-        max_reorg_depth = 60;
-        nPowTargetSpacing = 60;
+        max_reorg_depth = 180; // 1 hour
+        nPowTargetSpacing = 20;
     }
     /** Vigilum's rules for transactions: only ML-DSA-44 signatures, one type of output, no signature discount.
      *  If false, Bitcoin's rules apply (regtest only, for the inherited tests). */

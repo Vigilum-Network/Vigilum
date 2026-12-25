@@ -112,7 +112,7 @@ public:
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
-        assert(consensus.issuance.initial_reward == 461'600'502 && consensus.issuance.final_extra == 5'125'680);
+        assert(consensus.issuance.initial_reward == 153'866'842 && consensus.issuance.final_extra == 15'644'880);
         consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
@@ -314,7 +314,7 @@ public:
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
-        assert(consensus.issuance.initial_reward == 461'600'502 && consensus.issuance.final_extra == 5'125'680);
+        assert(consensus.issuance.initial_reward == 153'866'842 && consensus.issuance.final_extra == 15'644'880);
         consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};

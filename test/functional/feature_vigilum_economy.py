@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Run real nodes through all 108 years of Vigilum's issuance and fee pot.
 
-A year lasts 10 blocks here instead of 525,960. The rules are the same.
+A year lasts 10 blocks here instead of 1,577,880. The rules are the same.
 audit() recomputes every amount from the raw blocks, independently of the C++ code.
 """
 from decimal import Decimal

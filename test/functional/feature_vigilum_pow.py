@@ -54,7 +54,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.generate(n0, 1)
         first = self.now
         for _ in range(8):
-            self.generate(n0, 36)
+            self.generate(n0, 108)
         assert 2.5 < self.difficulty(n0) < 3.5
         assert_equal(n0.getblockheader(n0.getblockhash(1))["difficulty"], self.floor)
 
@@ -116,7 +116,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.generate(node, 1)
 
     def check_maturity(self, node):
-        self.log.info("Mined coins can be spent after 240 blocks")
+        self.log.info("Mined coins can be spent after 720 blocks")
         wallet = MiniWallet(node)
         self.generate(wallet, 1)
         utxo = wallet.get_utxo(txid=node.getblock(node.getbestblockhash())["tx"][0])
@@ -124,11 +124,11 @@ class VigilumPowTest(BitcoinTestFramework):
         # Nodes drop peers that are silent for 20 minutes, so reconnect after the jump.
         self.disconnect_nodes(0, 1)
         self.disconnect_nodes(1, 2)
-        self.set_time(self.now + 240 * 60)
+        self.set_time(self.now + 720 * 20)
         self.connect_nodes(0, 1)
         self.connect_nodes(1, 2)
         for _ in range(7):
-            self.generate(node, 34)
+            self.generate(node, 102)
         assert_equal(node.testmempoolaccept([tx])[0]["reject-reason"], "bad-txns-premature-spend-of-coinbase")
         self.generate(node, 1)
         assert_equal(node.testmempoolaccept([tx])[0]["allowed"], True)
@@ -136,7 +136,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.utxo = utxo
 
     def check_invalid_long_chain(self, n0, n1, n2):
-        self.log.info("Return to our own chain when a longer one is invalid after more than 60 blocks")
+        self.log.info("Return to our own chain when a longer one is invalid after more than 180 blocks")
         # Create a coin that only node 2 can spend.
         script = CScript([500, OP_CHECKSEQUENCEVERIFY, OP_DROP, OP_TRUE])
         fund = self.wallet.create_self_transfer(utxo_to_spend=self.utxo)["tx"]
@@ -155,14 +155,14 @@ class VigilumPowTest(BitcoinTestFramework):
         self.isolate(n2)
         self.disconnect_nodes(0, 1)
         fork = n0.getblockcount()
-        self.mine(n0, 58)
+        self.mine(n0, 174)
         own_tip = n0.getbestblockhash()
         # Node 2 is five hours later. Its blocks are easier, so it needs more of them for the same work.
         self.set_time(self.now + 5 * HOUR)
-        self.mine(n2, 74)
+        self.mine(n2, 222)
         self.generateblock(n2, output="raw(51)", transactions=[spend.serialize().hex()], sync_fun=self.no_op)
         bad = n2.getbestblockhash()
-        work_before_bad = int(n2.getblockheader(n2.getblockhash(fork + 74))["chainwork"], 16)
+        work_before_bad = int(n2.getblockheader(n2.getblockhash(fork + 222))["chainwork"], 16)
         own_work = int(n0.getblockheader(own_tip)["chainwork"], 16)
         assert_greater_than(own_work, work_before_bad)
         while int(n2.getblockheader(n2.getbestblockhash())["chainwork"], 16) <= own_work:
@@ -177,7 +177,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.sync_blocks([n0, n1])
 
     def check_reorg_limit(self, n0, n1):
-        for depth, accepted in ((60, True), (61, False)):
+        for depth, accepted in ((180, True), (181, False)):
             self.log.info(f"A heavier chain that replaces {depth} blocks is {'followed' if accepted else 'refused'}")
             self.disconnect_nodes(0, 1)
             fork = n0.getblockcount()
@@ -196,16 +196,16 @@ class VigilumPowTest(BitcoinTestFramework):
 
         self.log.info("The node keeps following its own chain, also after a restart")
         self.mine(n0, 1)
-        assert_equal(n0.getblockhash(fork + 61), tip0)
+        assert_equal(n0.getblockhash(fork + 181), tip0)
         self.restart_node(0, extra_args=self.rules + [f"-mocktime={self.now}"])
-        assert_equal(n0.getblockhash(fork + 61), tip0)
+        assert_equal(n0.getblockhash(fork + 181), tip0)
         self.connect_nodes(0, 1)
         self.wait_until(lambda: "was refused" in str(n0.getblockchaininfo()["warnings"]))
 
         self.log.info("Mining on the heavier chain does not change that")
         self.mine(n1, 5)
         self.wait_until(lambda: any(t["hash"] == n1.getbestblockhash() for t in n0.getchaintips()))
-        assert_equal(n0.getblockcount(), fork + 62)
+        assert_equal(n0.getblockcount(), fork + 182)
 
         self.log.info("The user can choose the other chain by hand")
         n0.invalidateblock(n0.getblockhash(fork + 1))

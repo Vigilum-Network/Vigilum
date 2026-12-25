@@ -53,10 +53,10 @@ Result<void> CheckMiningOptions(BlockCreateOptions options, bool use_argnames)
                                             use_argnames ? "-blockmaxweight" : "block_max_weight",
                                             *options.block_max_weight))};
     }
-    if (options.coinbase_output_max_additional_sigops > MAX_BLOCK_SIGOPS_COST) {
+    if (options.coinbase_output_max_additional_sigops > Consensus::MaxBlockSigOpsCost()) {
         return Error{Untranslated(strprintf("%s (%zu) exceeds consensus maximum block sigops cost (%d)",
                                             "coinbase_output_max_additional_sigops",
-                                            options.coinbase_output_max_additional_sigops, MAX_BLOCK_SIGOPS_COST))};
+                                            options.coinbase_output_max_additional_sigops, Consensus::MaxBlockSigOpsCost()))};
     }
     return {};
 }

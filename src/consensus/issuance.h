@@ -37,8 +37,8 @@ inline constexpr int ISSUANCE_YEARS{54};
 inline constexpr int CLAIM_END_YEAR{59};
 inline constexpr int PAYOUT_END_YEAR{108};
 inline constexpr int AIRDROP_PERCENT{5};
-//! 365.25 days of one-minute blocks.
-inline constexpr int BLOCKS_PER_YEAR{525'960};
+//! 365.25 days of blocks of 20 seconds.
+inline constexpr int BLOCKS_PER_YEAR{1'577'880};
 //! Mandatory fee per virtual byte, in the smallest unit.
 inline constexpr CAmount MINIMUM_FEE_PER_VBYTE{10};
 //! A transaction with this version claims the airdrop for its inputs.

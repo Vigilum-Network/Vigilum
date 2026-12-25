@@ -263,7 +263,7 @@ FUZZ_TARGET(vigilum_asert)
     const auto target{[&](int64_t t, int64_t h) {
         bool negative, overflow;
         arith_uint256 result;
-        result.SetCompact(CalculateASERT(reference, 60, t, h, limit, half_life), &negative, &overflow);
+        result.SetCompact(CalculateASERT(reference, 20, t, h, limit, half_life), &negative, &overflow);
         assert(!negative && !overflow && result > 0 && result <= limit);
         return result;
     }};

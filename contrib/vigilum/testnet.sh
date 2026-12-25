@@ -36,7 +36,7 @@ case "${1:-run}" in
     address="$(echo "$address" | tr -d '[:space:]')"
     if ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "Dit is geen Vigilum-testnetadres."; exit 1; fi
     if txid="$("$HERE/local-testnet.sh" cli 0 sendtoaddress "$address" 25 2>&1)"; then
-      echo "25 testmunten verstuurd. Ze staan na ongeveer een minuut in een blok."; echo "$SITE/explorer#/tx/$txid"; exit 0
+      echo "25 testmunten verstuurd. Ze staan na ongeveer 20 seconden in een blok."; echo "$SITE/explorer#/tx/$txid"; exit 0
     fi
     echo "Dat lukte niet: $txid"; exit 1 ;;
   *) echo "Usage: $0 [run | stop | give]"; exit 1 ;;

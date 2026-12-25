@@ -43,7 +43,8 @@ inline constexpr bool DEFAULT_TXRECONCILIATION_ENABLE{false};
     orphan, replaced, and rejected transactions. */
 inline constexpr uint32_t DEFAULT_BLOCK_RECONSTRUCTION_EXTRA_TXN{100};
 /** Default maximum per-second rate for sending transaction inventory to peers. */
-inline constexpr unsigned int DEFAULT_TX_SEND_RATE{14};
+//! Three times what fits in full blocks. Bitcoin has 14.
+inline constexpr unsigned int DEFAULT_TX_SEND_RATE{50};
 inline constexpr bool DEFAULT_PEERBLOOMFILTERS = false;
 inline constexpr bool DEFAULT_PEERBLOCKFILTERS = false;
 /** Maximum number of outstanding CMPCTBLOCK requests for the same block. */

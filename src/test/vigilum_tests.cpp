@@ -71,7 +71,7 @@ BOOST_AUTO_TEST_CASE(network_is_separate_from_bitcoin)
 BOOST_AUTO_TEST_CASE(one_minute_blocks)
 {
     for (const ChainType chain : {ChainType::MAIN, ChainType::TESTNET4}) {
-        BOOST_CHECK_EQUAL(CreateChainParams(ArgsManager{}, chain)->GetConsensus().nPowTargetSpacing, 60);
+        BOOST_CHECK_EQUAL(CreateChainParams(ArgsManager{}, chain)->GetConsensus().nPowTargetSpacing, 20);
     }
 }
 

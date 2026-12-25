@@ -1,0 +1,17 @@
+/* A swap site has a picture and an accent of its own, so that nobody takes it for the site of the chain. */
+:root{--aurora:#7fe3ff;--panel:#0b2036}
+.brand img{border-radius:50%}
+.go.main,button.main{color:#021c2b}.go.main:hover,button.main:hover{background:#c4f3ff}
+button:disabled{opacity:.45;cursor:not-allowed}
+main .band{padding-block:clamp(44px,6vw,88px)}main>.band:nth-of-type(odd){background:var(--deep)}
+.hero.swap{min-height:min(940px,calc(100svh - 100px))}.hero.swap .back{object-position:78% 30%}
+.hero.swap picture::after{background:linear-gradient(90deg,#020a18f0,#020a18a8 40%,#020a1800 66%),linear-gradient(0deg,var(--night),#020a1800 16%)}
+.hero.swap .in{padding-block:44px 56px}.deal{width:min(560px,100%)}.deal h1{font-size:clamp(38px,4.6vw,62px);max-width:none}.deal>p{margin-bottom:1em}
+.deal .box{margin:0 0 16px;padding:16px 22px}.deal .calc{margin:0;background:#0b2036e6;border:1px solid #2d5679;box-shadow:0 24px 60px #000a18a6}
+.calc form{gap:12px}main .facts,main .scroll{background:var(--panel);border-radius:18px;padding:22px 26px}main .scroll{padding-block:6px}main .facts{margin:26px 0}.chart .scroll{background:none;padding:0}main>.band:nth-of-type(odd) .scroll{background:#0d2a46}
+h1 small{font-size:.42em;font-weight:400;color:var(--mist);letter-spacing:0}h1{font-size:clamp(38px,5vw,62px)}
+@media(max-width:980px){.hero.swap{min-height:0}.hero.swap picture::after{background:linear-gradient(0deg,var(--night),#020a1800 40%),linear-gradient(#020a18d9,#020a1866 30%,#020a1800 46%)}
+ .hero.swap .in{align-self:start;padding-block:26px 40px}.hero.swap .back{object-position:50% 0;height:auto;max-height:none}.deal{display:grid}.deal .calc{margin-top:min(74vw,420px)}}
+@media(max-width:560px){main .facts,main .scroll{padding-inline:16px}}
+@media(max-width:980px){.deal .box{order:3;margin:16px 0 0}}
+@media(max-width:560px){main .num{white-space:normal}main .token .id{display:none}main .chart .num{white-space:nowrap}main form input{flex-basis:160px}}

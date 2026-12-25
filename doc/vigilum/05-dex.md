@@ -2,7 +2,7 @@
 
 Stand op 25 december 2026:
 
-- **Gebouwd en getest (stap 2 tot 4):** blokken van 20 seconden, snellere verspreiding, tokens, pools, ruilen, de DEX-pagina, ondertekenen met de extensie, en een eerste pool met testmunten.
+- **Gebouwd en getest (stap 2 tot 4):** blokken van 20 seconden, snellere verspreiding, tokens, pools, ruilen, de ruilsite, ondertekenen met de extensie, en een eerste pool met testmunten.
 - **Alleen op het eigen testnet.** Er is niets online gezet.
 
 Er is geen onafhankelijke audit.
@@ -86,7 +86,7 @@ In tijd blijft het gelijk. Het maximum van 54 000 000 en de 54 jaar blijven geli
 
 De wallet berekent uit de wachtende ruilen wat je waarschijnlijk krijgt en toont dat als "verwacht". Het bedrag kan nog veranderen,
 maar nooit onder het minimum dat je zelf ondertekende. Wordt dat minimum niet gehaald, dan krijg je je inleg terug, min de netwerkkost.
-De DEX-pagina en de extensie tellen wachtende ruilen mee. `getpool` kijkt alleen naar de pool na het laatste blok.
+De ruilsite en de extensie tellen wachtende ruilen mee. `getpool` kijkt alleen naar de pool na het laatste blok.
 
 ## 2. Tokens
 
@@ -148,9 +148,9 @@ Een grens blijft: twee ruilen die alleen sámen kunnen, omdat ze geen enkele spe
 
 Opdrachten: zie [01-wallet.md](01-wallet.md).
 
-### De DEX-pagina
+### Ruilsite en explorer
 
-`/dex` op de website toont alle tokens, de prijs, de pool, de grafiek van de prijs en de grootste bezitters. Tekenen gebeurt in de
+Ruilen gebeurt op een aparte site: zie [06-ruilsite.md](06-ruilsite.md). De explorer toont per token alle houders, alle transacties, de prijs en de pool. Tekenen gebeurt in de
 extensie: zie [04-extensie.md](04-extensie.md). De volgorde van de lijst is hoeveel VGLM er in de pool zit; dat is geen aanbeveling.
 Eén persoon kan zijn tokens over veel adressen spreiden. De lijst van bezitters toont dus het kleinste deel dat iemand kan hebben, niet het grootste.
 

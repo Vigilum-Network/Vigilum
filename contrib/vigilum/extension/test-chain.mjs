@@ -156,6 +156,17 @@ test("a site gets exactly the fee that was shown, and nothing if the swap fails"
     await assert.rejects(wallet.pay(wrong, PASSWORD), /bad-site/);
   }
 });
+test("a site that asks something for a launch gets exactly that", async () => {
+  const address = cli("getnewaddress"), site = { address, fee: 540_000_000n }, facts = { symbol: "OWL", name: "Launched at a site", decimals: 0, supply: 5n }, before = await wallet.refresh();
+  const plan = await wallet.prepareLaunch(facts, site);
+  await wallet.pay(plan, PASSWORD);
+  await mine();
+  const now = await wallet.refresh();
+  assert.equal(now.tokens.get(plan.token), 5n);
+  assert.equal(cli("getreceivedbyaddress", address), 5.4);
+  assert.equal(before.balance - now.balance, plan.fee + site.fee + core.DUST);
+  for (const bad of [{ fee: core.LAUNCH_FEE + 1n }, { fee: core.DUST - 1n }, { fee: 0n }, { fee: 5 }, { address: address.slice(1) }]) await assert.rejects(wallet.prepareLaunch(facts, { ...site, ...bad }), /bad-site/);
+});
 test("a limit that is not reached: everything comes back", async () => {
   const { pool } = await wallet.token(id), got = core.quoteSwap(pool, true, core.COIN);
   await carryOut({ kind: "buy", token: id, amount: core.COIN, second: 0n, minimum: got + 1n }, { coins: 0n });
@@ -201,6 +212,6 @@ test("24 words bring back the tokens too", async () => {
   const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);
   const [a, b] = [await wallet.refresh(), await again.refresh()];
   assert.equal(a.balance, b.balance);
-  assert.ok(a.tokens.size === 2);
+  assert.equal(a.tokens.size, 3); // the token, the share of its pool, and the token launched at a site
   assert.deepEqual(new Map([...a.tokens].sort()), new Map([...b.tokens].sort()));
 });

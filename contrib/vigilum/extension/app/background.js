@@ -5,17 +5,16 @@
 import { allowedSites } from "./sites.js";
 
 // Opens the wallet when somebody clicks on a button of a swap site. A site can ask a fee for a swap: its address and its rate.
-const REQUEST = /^ask=(launch|swap|(add|remove)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?|(buy|sell)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?(&site=[a-z0-9]{14,90}&rate=([1-9][0-9]?|100))?)$/;
-const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/dex([?#]|$)/; // the page of your own node, as in the manifest
+const REQUEST = /^ask=(launch(&site=[a-z0-9]{14,90}&fee=[1-9][0-9]{4,9})?|swap|(add|remove)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?|(buy|sell)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?(&site=[a-z0-9]{14,90}&rate=([1-9][0-9]?|100))?)$/;
 chrome.runtime.onMessage.addListener(async (message, sender) => {
   if (sender.id !== chrome.runtime.id || !sender.tab || typeof message !== "string" || !REQUEST.test(message)) return;
   // The browser says which site this is, not the site itself. A page that was open when you took back your permission stops here.
   const { protocol, hostname, origin } = new URL(sender.url);
-  if (!LOCAL.test(sender.url) && !(await allowedSites()).includes(`${protocol}//${hostname}/*`)) return;
+  if (!(await allowedSites()).includes(`${protocol}//${hostname}/*`)) return;
   chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#${message}&from=${encodeURIComponent(origin)}`), type: "popup", width: 420, height: 760 });
 });
 
-// Other swap sites: only those that you allowed.
+// Only on the swap sites that you allowed. There is no site that always works, also not that of the makers of Vigilum.
 async function followSites() {
   const matches = await allowedSites();
   await chrome.scripting.unregisterContentScripts({ ids: ["sites"] }).catch(() => {}); // there was none

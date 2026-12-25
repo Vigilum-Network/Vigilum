@@ -65,12 +65,15 @@ if ! "$HERE/local-testnet.sh" start 9>&- >"$DIR/testnet.log" 2>&1; then
   echo "De nodes starten niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"
   finish 1
 fi
-python3 "$HERE/web/server.py" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
+# The swap site asks a fee. Its address comes from the wallet of the first node, once. The site only knows the address.
+[ -s "$DIR/swap-address" ] || "$HERE/local-testnet.sh" cli 0 -rpcwallet=test getnewaddress swapsite > "$DIR/swap-address"
+python3 "$HERE/web/server.py" --swap-port 8055 --swap-address "$(cat "$DIR/swap-address")" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
 web=$!
 for _ in $(seq 60); do if (exec 3<>/dev/tcp/127.0.0.1/8054) 2>/dev/null; then break; fi; sleep 0.5; done
 if ! kill -0 "$web" 2>/dev/null; then echo "De website start niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
 echo
 echo "  Website en explorer:  $SITE"
+echo "  Ruilsite:             http://localhost:8055"
 echo "  Stoppen:              sluit dit venster, of druk op Ctrl+C"
 echo
 open_site

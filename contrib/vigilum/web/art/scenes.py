@@ -1,11 +1,11 @@
-# Pictures of the Vigilum website.  blender -b --factory-startup -P scenes.py -- <hero|tall|chain|coin> <out.png> <width> <samples>
+# Pictures of the Vigilum website.  blender -b --factory-startup -P scenes.py -- <hero|tall|chain|coin|owl|owltall> <out.png> <width> <samples>
 import math
 import os
 import random
 import sys
 
 import bpy
-from mathutils import Vector, noise
+from mathutils import Matrix, Vector, noise
 
 which, out, width, samples = sys.argv[sys.argv.index("--") + 1:]
 width, samples = int(width), int(samples)
@@ -335,6 +335,24 @@ def sky(low, high, stars=0.0, strength=1.0):
     back.inputs[1].default_value = strength
 
 
+def iris(tree, end):
+    """An eye that glows like in the logo, dark in the middle and at the edge. It looks along its Z."""
+    where = node(tree, "TexCoord")
+    split = node(tree, "SeparateXYZ")
+    tree.links.new(where.outputs["Object"], split.inputs[0])
+    far = node(tree, "MapRange")
+    far.inputs[1].default_value, far.inputs[2].default_value = 0.146, 0.06
+    tree.links.new(split.outputs["Z"], far.inputs[0])
+    ramp = node(tree, "ValToRGB")
+    e = ramp.color_ramp.elements
+    e[0].position, e[0].color, e[1].position, e[1].color = 0.0, (0, 0, 0, 1), 1.0, (0, 0.02, 0.05, 1)
+    e.new(0.36).color, e.new(0.40).color, e.new(0.80).color = (0, 0, 0, 1), (0.01, 0.62, 0.85, 1), (0.0, 0.22, 0.45, 1)
+    tree.links.new(far.outputs[0], ramp.inputs[0])
+    p = principled(tree, end, **{"Roughness": 0.05, "Coat Weight": 1.0, "Coat Roughness": 0.02, "Emission Strength": 1.5})
+    tree.links.new(ramp.outputs[0], p.inputs["Base Color"])
+    tree.links.new(ramp.outputs[0], p.inputs["Emission Color"])
+
+
 clear_ice = material("ice", ice)
 letter_ice = material("letter ice", lambda t, e: ice(t, e, tint=(0.8, 0.95, 1, 1), rough=0.22, bumps=0.3, scale=1.6, density=0.22, shine=0.16))
 block_ice = material("block ice", lambda t, e: ice(t, e, tint=(0.7, 0.92, 1, 1), rough=0.05, bumps=0.13, scale=1.5, density=0.25))
@@ -476,6 +494,186 @@ elif which == "coin":
     area((6, -2, 2), (0, 0, 0), 4, 420, (0.4, 0.85, 1))
     area((2, 7, 5), (0, 0, 0), 5, 900, (0.6, 0.95, 1))
     camera((0, -11.5, 1.1), (0.05, 0, -0.35), 57, 1.06)
+
+elif which in ("owl", "owltall"):
+    sky((0.012, 0.055, 0.10, 1), (0.0015, 0.006, 0.02, 1), stars=9, strength=1.0)
+    rock = material("rock", snow_rock)
+    ridge_line(120, 17, rock, 5.3, across=420)
+    ridge_line(70, 8, rock, 2.2, across=300, deep=34)
+    bpy.ops.mesh.primitive_plane_add(size=900, location=(0, 300, -1.2))
+    bpy.context.object.data.materials.append(material("water", water))
+
+    def plumage(dark, tip):
+        """White, with a dark bar near the end of some feathers, as snowy owls have."""
+        def build(tree, end):
+            p = principled(tree, end, Roughness=0.62, **{"Subsurface Weight": 0.25, "Subsurface Radius": (0.05, 0.07, 0.1), "Sheen Weight": 0.4})
+            along = node(tree, "SeparateXYZ")
+            tree.links.new(node(tree, "UVMap", uv_map="uv").outputs[0], along.inputs[0])
+            bar = node(tree, "ValToRGB")
+            e = bar.color_ramp.elements
+            e[0].position, e[0].color, e[1].position, e[1].color = tip - 0.12, (0, 0, 0, 1), tip + 0.12, (0, 0, 0, 1)
+            e.new(tip).color = (1, 1, 1, 1)
+            tree.links.new(along.outputs[1], bar.inputs[0])
+            some = node(tree, "MapRange")
+            some.inputs[1].default_value, some.inputs[2].default_value = 1 - dark, 1 - dark + 0.12
+            tree.links.new(node(tree, "ObjectInfo").outputs["Random"], some.inputs[0])
+            much = node(tree, "Math", operation="MULTIPLY")
+            tree.links.new(bar.outputs[0], much.inputs[0])
+            tree.links.new(some.outputs[0], much.inputs[1])
+            mix = node(tree, "Mix", data_type="RGBA")
+            mix.inputs[6].default_value, mix.inputs[7].default_value = (0.95, 0.97, 1, 1), (0.02, 0.03, 0.05, 1)
+            tree.links.new(much.outputs[0], mix.inputs[0])
+            tree.links.new(mix.outputs[2], p.inputs["Base Color"])
+            barbs = node(tree, "TexWave", Scale=9.0, Distortion=1.5)
+            slant = node(tree, "Mapping")
+            slant.inputs["Rotation"].default_value = (0, 0, 0.9)
+            tree.links.new(node(tree, "UVMap", uv_map="uv").outputs[0], slant.inputs[0])
+            tree.links.new(slant.outputs[0], barbs.inputs["Vector"])
+            bump = node(tree, "Bump", Strength=0.35, Distance=0.01)
+            tree.links.new(barbs.outputs[1], bump.inputs["Height"])
+            tree.links.new(bump.outputs[0], p.inputs["Normal"])
+        return build
+
+    def feather(name, width, mat, curl=0.10, sharp=0.75):
+        """One feather of length 1 along Y, with its outside to Z."""
+        rows, across = 10, 5
+        points, uvs, faces = [], [], []
+        for j in range(rows):
+            v = j / (rows - 1)
+            half = width * (math.sin(math.pi * min(1, 0.12 + 0.88 * v) ** sharp) ** 0.7 if j < rows - 1 else 0.04)
+            for i in range(across):
+                u = i / (across - 1) * 2 - 1
+                points.append((u * half, v - 0.10 * abs(u) * v, 0.05 * (1 - u * u) * width * 4 - curl * v * v))
+                uvs.append((i / (across - 1), v))
+        for j in range(rows - 1):
+            for i in range(across - 1):
+                a = j * across + i
+                faces.append((a, a + 1, a + across + 1, a + across))
+        data = bpy.data.meshes.new(name)
+        data.from_pydata(points, [], faces)
+        layer = data.uv_layers.new(name="uv")
+        for loop in data.loops:
+            layer.data[loop.index].uv = uvs[loop.vertex_index]
+        data.materials.append(mat)
+        data.shade_smooth()
+        return data
+
+    holder = bpy.data.objects.new("owl", None)
+    scene.collection.objects.link(holder)
+
+    def put(data, place, along, out_, size, lift=0.16, wide=1.0):
+        out_ = Vector(out_).normalized()
+        along = Vector(along)
+        along = (along - out_ * along.dot(out_)).normalized()
+        y = (along + out_ * lift).normalized()
+        x = y.cross(out_).normalized()
+        z = x.cross(y)
+        ob = bpy.data.objects.new("feather", data)
+        turn = Matrix((x, y, z)).transposed().to_4x4()
+        ob.matrix_world = Matrix.Translation(place) @ turn @ Matrix.Diagonal((size * wide, size, size, 1))
+        ob.parent = holder
+        scene.collection.objects.link(ob)
+
+    def cover(middle, radii, data, size, rows, low, high, skip=None, lift=0.16, jitter=0.10):
+        """Rows of feathers over an egg, each over the one below it."""
+        middle, radii = Vector(middle), Vector(radii)
+        for r in range(rows):
+            polar = low + (high - low) * r / (rows - 1) # from the bottom to the top
+            ring = max(0.05, math.sin(polar)) * (radii.x + radii.y) / 2 * math.tau
+            n = max(5, int(ring / (size * 0.30)))
+            for k in range(n):
+                a = (k + 0.5 * (r % 2) + random.uniform(-0.15, 0.15)) / n * math.tau
+                unit = Vector((math.sin(polar) * math.sin(a), -math.sin(polar) * math.cos(a), -math.cos(polar)))
+                place = Vector((unit.x * radii.x, unit.y * radii.y, unit.z * radii.z))
+                if skip and skip(place + middle):
+                    continue
+                normal = Vector((unit.x / radii.x, unit.y / radii.y, unit.z / radii.z)).normalized()
+                put(data, middle + place, Vector((random.uniform(-jitter, jitter), random.uniform(-jitter, jitter), -1)), normal, size * random.uniform(0.88, 1.12), lift)
+
+    chest = feather("chest", 0.26, material("chest", plumage(0.42, 0.80)))
+    down = feather("down", 0.30, material("down", plumage(0.0, 0.8)))
+    crown = feather("crown", 0.24, material("crown", plumage(0.22, 0.75)))
+    wing = feather("wing", 0.17, material("wing", plumage(0.75, 0.78)), curl=0.06)
+    base = material("base", lambda t, e: principled(t, e, **{"Base Color": (0.6, 0.7, 0.8, 1), "Roughness": 0.9}))
+    for place, radii in (((0, 0.1, 1.62), (0.92, 0.80, 1.55)), ((0, -0.06, 3.18), (0.80, 0.72, 0.70))):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=place)
+        egg = bpy.context.object
+        egg.scale = [r * 0.985 for r in radii]
+        egg.data.materials.append(base)
+        egg.data.shade_smooth()
+        egg.parent = holder
+    eyes = [Vector((side * 0.285, -0.60, 3.22)) for side in (1, -1)]
+    cover((0, 0.1, 1.62), (0.92, 0.80, 1.55), chest, 0.42, 27, 0.35, 2.75)
+    cover((0, -0.06, 3.18), (0.80, 0.72, 0.70), crown, 0.23, 24, 0.55, 3.10, skip=lambda p: p.y < -0.35 and min((p - e).length for e in eyes) < 0.33)
+    # Wings, folded against the sides
+    for side in (1, -1):
+        for r in range(15):
+            v = r / 14
+            for k in range(8):
+                u = k / 7
+                a = 0.55 + 1.35 * u
+                z = 0.62 + 1.75 * v - 0.25 * u
+                swell = math.sin(min(1, 0.25 + v * 0.75) * math.pi) ** 0.5
+                out_ = Vector((side * math.sin(a), -math.cos(a) * 0.9, 0.12))
+                place = Vector((side * (0.30 + 0.76 * swell * math.sin(a)), 0.10 - 0.78 * swell * math.cos(a), z))
+                put(wing, place, (side * -0.10, 0.22, -1), out_, (0.95 - 0.40 * v) * random.uniform(0.93, 1.07), 0.05)
+    # The face: feathers that lie around each eye
+    for eye, side in zip(eyes, (1, -1)):
+        for r, (radius, size, lift) in enumerate(((0.36, 0.22, 0.25), (0.29, 0.22, 0.22), (0.22, 0.21, 0.20), (0.155, 0.20, 0.18))):
+            n = 40 - 5 * r
+            for k in range(n):
+                a = (k + 0.5 * (r % 2)) / n * math.tau
+                away = Vector((math.cos(a), 0, math.sin(a)))
+                place = eye + away * radius * 0.9 + Vector((0, 0.02 - 0.06 * r + 0.55 * max(0, side * away.x) * radius, 0))
+                if side * place.x < 0.01:
+                    continue
+                put(down, place, away, (side * 0.30 + 0.3 * away.x, -1, 0.25 * away.z), size * random.uniform(0.9, 1.1), lift)
+        # Brows in a V, as in the logo
+        for k in range(11):
+            u = k / 10
+            put(crown, (side * (0.03 + 0.44 * u), -0.84 + 0.20 * u, 3.24 + 0.24 * u), (side * 1.0, 0.25, 0.50), (side * 0.15, -1, 0.55), 0.26 + 0.26 * u, 0.10, 1.0)
+        for radius, forward, mat, flat in ((0.165, 0.0, material("rim", lambda t, e: principled(t, e, **{"Base Color": (0.004, 0.006, 0.01, 1), "Roughness": 0.25})), 1.0),
+                                     (0.146, 0.040, material("iris", iris), 1.0)):
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, radius=radius, location=eye + Vector((0, -0.03 - forward, 0)))
+            ob = bpy.context.object
+            ob.rotation_euler = (math.pi / 2, 0, side * 0.12)
+            ob.data.materials.append(mat)
+            ob.data.shade_smooth()
+            ob.parent = holder
+    # The beak
+    horn = material("horn", lambda t, e: principled(t, e, **{"Base Color": (0.01, 0.014, 0.02, 1), "Roughness": 0.22, "Coat Weight": 0.6}))
+    rings, points, faces = 14, [], []
+    for j in range(rings):
+        v = j / (rings - 1)
+        r = 0.098 * (1 - v) ** 0.55 + 0.002
+        for k in range(20):
+            a = k / 20 * math.tau
+            points.append((r * 0.8 * math.cos(a), -0.86 - 0.17 * math.sin(v * 2.0) + r * 0.8 * math.sin(a), 3.13 - 0.27 * v ** 1.35))
+    for j in range(rings - 1):
+        for k in range(20):
+            faces.append((j * 20 + k, j * 20 + (k + 1) % 20, (j + 1) * 20 + (k + 1) % 20, (j + 1) * 20 + k))
+    mesh("beak", points, faces, horn, smooth=True).parent = holder
+    for side in (1, -1): # feathers next to the beak
+        for k in range(9):
+            put(down, (side * 0.055, -0.80 - 0.012 * k, 3.26 - 0.028 * k), (side * 0.35, -0.1, -1), (side * 0.75, -1, 0.1), 0.20, 0.12)
+        cover((side * 0.36, -0.28, 0.20), (0.27, 0.32, 0.30), down, 0.26, 9, 0.5, 2.6)
+    holder.location, holder.rotation_euler, holder.scale = (3.3, 6.2, 0.35), (0, 0, math.radians(-24)), (1.12,) * 3
+    # Its perch: a ridge of clear ice
+    for x, y, z, r, h, s in ((3.3, 6.5, -0.95, 1.9, 1.45, 41), (5.2, 7.3, -1.2, 1.7, 1.9, 12), (1.5, 7.4, -1.3, 1.5, 1.3, 17), (4.5, 5.0, -1.3, 1.0, 1.05, 23), (7.3, 8.6, -1.3, 1.8, 2.7, 31), (2.2, 5.1, -1.35, 0.8, 0.9, 52)):
+        berg((x, y, z), r, h, snow_ice if s % 2 else clear_ice, s * 7.3, 0.8)
+    for x, y, r, h, s in ((-20, 52, 6, 5, 1), (24, 50, 7, 8, 2), (-6, 60, 4, 2.6, 4), (13, 34, 2.6, 2.6, 5)):
+        berg((x, y, -1.2), r, h, snow_ice, s * 7.3)
+    green, blue, violet = (0.05, 1, 0.5, 1), (0.03, 0.45, 1, 1), (0.25, 0.2, 1, 1)
+    aurora(lambda u: (-190 + 400 * u, 200 + 26 * math.sin(u * 8 + 1) + 12 * math.sin(u * 21)), 24, 85, 5.0, (green, blue), 3.4)
+    aurora(lambda u: (-150 + 330 * u, 235 + 34 * math.sin(u * 6) + 10 * math.sin(u * 29)), 44, 95, 3.6, ((0.03, 0.85, 0.8, 1), violet), 7.7)
+    area((-3.5, -1, 6.5), (3.3, 6.2, 2.6), 2.5, 1250, (0.86, 0.94, 1))  # moon
+    area((8.5, 10.5, 5.5), (3.3, 6.2, 2.6), 3, 2600, (0.25, 1, 0.75)) # aurora from behind
+    area((-1.5, 11, 5), (3.3, 6.2, 3), 3, 700, (0.25, 0.6, 1))
+    area((-90, 20, 60), (0, 110, 0), 40, 60000, (0.35, 0.75, 1))
+    if which == "owl":
+        camera((0.4, -4.4, 2.2), (0.75, 6.2, 2.45), 38, 16 / 9, 2.8, (3.0, 5.3, 3.6))
+    else:
+        camera((2.3, -5.2, 2.0), (3.15, 6.2, 4.6), 34, 10 / 17, 2.8, (3.0, 5.3, 3.6))
 
 try:
     prefs = bpy.context.preferences.addons["cycles"].preferences

@@ -4,12 +4,13 @@ Stand: 25 december 2026.
 
 - **Gebouwd en getest (stap 2):** de keten betaalt de sitekost uit. De node kan zulke opdrachten maken en de explorer toont ze.
 - **Gebouwd en getest (stap 3):** de extensie toont en ondertekent de sitekost, en vraagt toestemming per ruilsite: zie [04-extensie.md](04-extensie.md).
-- **Nog niet gebouwd (stap 4):** de aparte ruilsite.
+- **Gebouwd en getest (stap 4):** de aparte ruilsite, op je eigen pc: http://localhost:8055. Voorlopige naam: ArcticOwl.
 
 ## 1. Wat is er beslist
 
 - De ruilpagina komt op een eigen site, los van de site van de keten.
 - Die site vraagt **0,20%** per ruil, voor het project. Een andere site mag een andere kost vragen, of 0%.
+- Een token starten via die site kost **5,4 VGLM** voor het project, boven op de 10 VGLM voor de keten. Samen 15,4 VGLM.
 - De keten zelf geeft de makers niets. Er is geen vast adres in de regels en geen voorrang voor één site.
 - De 0,30% voor wie de pool vult, blijft zoals ze is.
 
@@ -26,7 +27,8 @@ Voorbeeld: tokens kopen voor 100 VGLM.
 - **Kopen:** je betaalt 100,20 VGLM. De 100 gaat naar de pool, met daarin de 0,30.
 - **Verkopen:** de sitekost gaat af van de VGLM die je krijgt.
 - De sitekost is altijd in VGLM, nooit in een token.
-- Liquiditeit geven of opnemen en een token starten krijgen geen sitekost.
+- Liquiditeit geven of opnemen heeft geen sitekost.
+- Een token starten rechtstreeks in de extensie heeft geen sitekost: dan betaal je alleen de keten.
 
 ## 3. Hoe het werkt in de keten
 
@@ -44,6 +46,8 @@ De laatste transactie van het blok, die nu al alle ruilen afrekent, betaalt ook 
 De gezamenlijke prijs in een blok verandert niet door de sitekost. Een site met een hogere kost krijgt ook geen voorrang.
 
 **Waarom niet gewoon een aparte betaling aan de site?** Dat kan zonder nieuwe regels, maar dan betaal je ook als de ruil mislukt.
+
+**De kost van een tokenstart** is een gewone betaling in dezelfde transactie als het token. Zonder token is er dus geen betaling. De keten kent deze kost niet; de extensie toont ze apart en weigert meer dan 10 VGLM.
 
 ### De precieze regels (`src/consensus/pool.h`)
 
@@ -91,12 +95,32 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 | | Site van de keten | Ruilsite |
 |---|---|---|
 | Inhoud | uitleg, explorer, risico's, downloads | tokens, prijzen, ruilen, pools, token starten |
-| Kost | geen | 0,20% per ruil |
+| Kost | geen | 0,20% per ruil, 5,4 VGLM per tokenstart |
 | Verwijst naar | een lijst met ruilsites | de explorer |
 
 - De ruilsite mag zeggen dat ze van de maker van Vigilum is, want dat klopt. Ze zegt ook duidelijk dat ze 0,20% vraagt en dat andere sites kunnen bestaan.
 - De code blijft open source. Wie een eigen site wil, kan ze overnemen en de eigen kost invullen.
 - Tot de livegang draait de ruilsite op je eigen pc, op een eigen adres naast de andere site.
+
+### Zelf een ruilsite draaien
+
+    server.py ... --swap-port 8055 --swap-name "ArcticOwl" --swap-address "adres voor de kost" --explorer-url http://localhost:8054
+
+- Naam en kosten staan in `contrib/vigilum/web/static/swap-sites.json`. `rate` is in stappen van 0,01%, `launch` in de kleinste eenheid. Beide mogen 0 zijn.
+- Dezelfde lijst staat op de site van de keten. Een andere ruilsite komt er met één regel bij.
+- Op de server staat alleen het adres, nooit een sleutel. Op het testnet maakt `testnet.sh` dat adres één keer aan in de wallet `test`.
+- De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
+
+### Getest
+
+Uitkomst van 25 december 2026:
+
+- **Browsers:** kopen, verkopen, pool en tokenstart via de ruilsite in Chrome en Edge. In Firefox kopen, en van de tokenstart alleen het eerste scherm. Zonder toestemming doet de site niets.
+- **Explorer:** alle houders en alle transacties van een token zijn vergeleken met de blokken van de node, ook nadat een blok vervangen was.
+- **Ingebouwde fouten in de server:** 4 van 4 gevonden.
+- **Eigen testnet:** ArcticOwl kreeg precies 0,20% van een koop en een verkoop, en precies 5,4 VGLM voor een tokenstart.
+
+Niet getest: Brave, het toestemmingsvenster van Chrome zelf, het echte internet en een audit.
 
 ## 6. Het geld van het project
 
@@ -109,6 +133,8 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 
 - Een ruil kost samen 0,50%. Wie dat te veel vindt, gaat naar een site die minder vraagt.
 - Niemand is verplicht de sitekost te betalen: wie zelf een opdracht maakt met de node, betaalt ze niet.
+- Ook de 5,4 VGLM is te vermijden, door het token rechtstreeks in de extensie te starten.
+- De 10 VGLM voor de keten is een vast aantal. Wordt VGLM veel duurder of goedkoper, dan wordt een tokenstart dat ook. Dit moet vóór mainnet nog beslist worden.
 - De inkomsten zijn onzeker en kunnen nul zijn. Hierop hoort geen belofte aan anderen te steunen.
 - Wordt de ruilsite gehackt, dan kan de aanvaller het adres van de sitekost vervangen. De gebruiker verliest daardoor hooguit 1%, maar het project loopt inkomsten mis.
 - Wie een kost vraagt voor ruilen, kan sneller als dienstverlener gelden onder MiCA dan wie alleen software aanbiedt. Er kan ook belasting op komen. **Vraag dit aan een jurist voor de ruilsite publiek gaat.** Dit is geen juridisch advies.
@@ -118,7 +144,7 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 1. Dit ontwerp. **Klaar.**
 2. De regel in de keten, met tests, fuzzing en nagebootste aanvallen. **Klaar.**
 3. Node-wallet en extensie: de sitekost tonen en ondertekenen, en toestemming per site. **Klaar.**
-4. De aparte ruilsite, en een proef op het testnet.
+4. De aparte ruilsite, en een proef op het testnet. **Klaar, wacht op akkoord.**
 
 ## 9. Beslist
 

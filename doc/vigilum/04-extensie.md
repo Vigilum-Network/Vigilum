@@ -19,14 +19,14 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 - De 24 woorden zijn dezelfde als die van de node-wallet. Je kunt dus overstappen.
 - Een oneerlijke server kan je saldo verbergen of fout tonen, maar je munten niet uitgeven. Liegt hij over een bedrag, dan is de handtekening ongeldig.
 - Liegt een server over hoeveel tokens in een munt zitten, of verzwijgt hij ze, dan is de handtekening ook ongeldig. Je kunt tokens zo dus niet per ongeluk weggooien.
-- De extensie werkt op `/dex` op je eigen computer (`localhost`) en op ruilsites die jij toelaat. Op andere websites doet ze niets.
+- De extensie werkt alleen op ruilsites die jij toelaat, ook op je eigen computer. Op andere websites doet ze niets.
 - Haar rechten: `storage` (de versleutelde wallet bewaren), `scripting` (actief worden op een toegelaten ruilsite) en `activeTab` (het adres invullen van de site waar je de wallet opent). Toegang tot een website vraagt je browser pas als jij die site toevoegt.
 
 ## Tokens en ruilen
 
 De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools, en voegt liquiditeit toe of haalt ze op.
 
-**Hoe de DEX-pagina en de extensie samenwerken**
+**Hoe een ruilsite en de extensie samenwerken**
 
 1. De pagina toont tokens en prijzen. Ze ziet nooit een sleutel, geen saldo en geen adres van jou.
 2. Klik je op een knop, dan opent je wallet met het token en het bedrag al ingevuld. Meer kan de pagina niet: een script op de pagina kan de wallet niet openen, en vreemde verzoeken worden genegeerd.
@@ -35,6 +35,10 @@ De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools,
 - **Verwacht** telt de ruilen mee die op hetzelfde blok wachten.
 - **Minstens** volgt alleen uit de pool na het laatste blok, min 0,5% (of 1% of 3%, als je dat kiest). Zo kan niemand met nepopdrachten je minimum omlaag duwen.
 - Een ruil die de prijs meer dan 1% verschuift, en liquiditeit toevoegen, vragen eerst een extra vinkje.
+
+### Een pool starten
+
+Je kiest eerst de prijs, bijvoorbeeld 1 VGLM = 1 000 stuks. Daarna vul je één kant in, en de extensie rekent de andere uit. Zo klopt de verhouding altijd met je prijs.
 
 ### De berekening
 
@@ -52,12 +56,13 @@ Een ruilsite mag een kost vragen: zie [06-ruilsite.md](06-ruilsite.md).
 
 - meer dan 1% vragen. Zo'n verzoek wordt genegeerd, en de keten weigert het ook;
 - zich voordoen als een andere site: het adres komt van de browser;
+- meer dan 10 VGLM vragen om een token te starten;
 - de prijs bepalen: die haalt de extensie bij je eigen server;
 - iets laten ondertekenen zonder jouw klik en je wachtwoord.
 
 Ruilen vanuit de extensie zelf heeft geen sitekost.
 
-**Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
+**Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Een knop om een token te starten: `ask=launch`, of `ask=launch&site=<adres>&fee=540000000` voor 5,4 VGLM. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
 
 **Grens:** de prijs komt van de server. Een oneerlijke server kan een foute prijs tonen, en dan teken je een te laag minimum. De extensie kan dat niet
 merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je eigen node en server.
@@ -74,8 +79,8 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer) test de berekeningen.
 
-`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Tien tests:
-token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site, een grens die niet
+`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Elf tests:
+token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
 gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, en herstellen met 24 woorden.
 
 Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
@@ -83,8 +88,9 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Wat | Chrome | Edge | Firefox 162 |
 |---|---|---|---|
 | Wallet maken, betalen, herstellen, 24 woorden | ja | op 24 december | op 24 december |
-| Ruilen vanaf de DEX-pagina | ja | ja | ja |
+| Ruilen vanaf de aparte ruilsite | ja | ja | ja |
 | Token en pool starten, liquiditeit ophalen | ja | ja | nee |
+| Token starten met 5,4 VGLM voor de site | ja | ja | alleen het scherm |
 | Script klikt op de knop: geweigerd | ja | ja | ja |
 | Vreemd verzoek, nepopdracht in de wachtrij, HTML in een tokennaam | ja | ja | nee |
 | Kost van een ruilsite: tonen, ondertekenen, precies zo betaald | ja | ja | ja |

@@ -134,10 +134,12 @@ export class Wallet {
     // The result can have two outputs with tokens. The coins for those come back with them.
     return this.prepareWithTokens(id, order.amount, { value: coins + 2n * core.DUST, order });
   }
-  async prepareLaunch(launch) {
+  /** site: {address, fee}, if a site asks something. It is in the same transaction, so without the token there is no payment. */
+  async prepareLaunch(launch, site = null) {
     if (!core.validLaunch(launch)) throw new Error("bad-launch");
+    if (site && !core.validLaunchSite(site)) throw new Error("bad-site");
     const token = { id: "00".repeat(32), units: launch.supply };
-    const outputs = [{ value: 0n, launch }, { value: core.DUST, token }];
+    const outputs = [{ value: 0n, launch }, { value: core.DUST, token }, ...site ? [{ address: site.address, value: site.fee }] : []];
     const plan = core.fund((await this.coins()).plain, [], outputs);
     token.id = await core.newTokenId(plan.chosen[0]);
     return { outputs, ...plan, token: token.id };

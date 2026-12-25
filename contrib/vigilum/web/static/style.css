@@ -51,7 +51,7 @@ html[lang=nl] [lang=en],html[lang=en] [lang=nl]{display:none}
 .bars{display:flex;align-items:flex-end;gap:clamp(1px,.4vw,5px);height:clamp(180px,24vw,300px);margin:26px 0 8px}
 .bars i{flex:1;background:linear-gradient(#0a7fc0,#0b4f86);border-radius:3px 3px 0 0}
 .scale{margin-bottom:52px;display:flex;justify-content:space-between;font-size:15px}
-#join{background:var(--deep)}
+#sites{background:var(--panel);border-radius:18px;padding:6px 26px;max-width:720px;margin:26px 0}#join{background:var(--deep)}
 .code{overflow-x:auto;background:#020a18;border:1px solid var(--line);border-radius:14px;padding:18px 20px;font:15px/1.7 Consolas,ui-monospace,monospace;color:var(--aurora)}
 .two .code{margin:18px 0 0}#join .two{margin-block:34px}
 .risk{background:linear-gradient(#0d2c4c,var(--night))}
@@ -87,6 +87,10 @@ dl.info dt{color:var(--mist)}dl.info dd{margin:0}
 .token{display:flex;align-items:center;gap:14px}.flake{width:44px;height:44px;flex:none}h1 .flake{width:clamp(60px,7vw,88px);height:clamp(60px,7vw,88px)}
 html[data-vigilum-wallet] .nowallet{display:none}
 
+.tabs{display:flex;gap:6px;margin:40px 0 18px;border-bottom:1px solid var(--line);overflow-x:auto}.tabs a{padding:12px 18px;color:var(--mist);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}.tabs a:hover{color:var(--ice)}.tabs a[aria-current]{color:var(--ice);border-color:var(--aurora)}
+.tag{display:inline-block;padding:2px 11px;border-radius:999px;font-size:14px;background:#17385a;color:#cfe6f7;white-space:nowrap}.tag.order{background:#3a2f10;color:#ffdf9a}.tag.settlement{background:#0f3d33;color:#a5f5d9}.tag.launch{background:#362a5e;color:#dccfff}
+.lists{gap:30px;margin-top:44px}.lists h2{font-size:27px}.lists .go{margin-top:4px}.place{align-self:center;color:var(--mist)}
+.part{display:inline-grid;justify-items:end;gap:5px}.track{width:clamp(70px,12vw,150px);height:5px;border-radius:3px;background:#17385a;overflow:hidden}.track i{display:block;height:100%;background:var(--aurora)}
 .charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 .chart h3{margin-bottom:.4em}.chart p{margin:0}
 .chart .big{font:700 34px/1.15 var(--title)}

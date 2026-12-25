@@ -65,6 +65,25 @@ function flake(id) {
   if (at(7) > 5) draw("circle", { r: 3 + at(7) / 2, fill: at(6) & 2 ? `hsl(${hue} 85% 82%)` : "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3 });
   return svg;
 }
+const percent = (part, whole) => BigInt(whole) ? number(Number(BigInt(part) * 1000000n / BigInt(whole)) / 10000, 2) + "%" : "–";
+// Prices. Tokens can be worth very little. Then the price is for a thousand or a million of them.
+const digits = value => value === 0 ? "0" : number(value, value >= 1000 ? 0 : Math.min(12, Math.max(2, 3 - Math.floor(Math.log10(value))))).replace(/([.,]\d*?)0+$/, "$1").replace(/[.,]$/, "");
+const price = (pool, decimals, per = 1) => pool.coins / 1e8 / (Number(pool.units) / 10 ** decimals) * per;
+const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && price(pool, decimals, per) < 0.01) per *= 1000; return per; };
+const priceText = (pool, token) => { const per = scale(pool, token.decimals); return `${digits(price(pool, token.decimals, per))} VGLM` + (per > 1 ? ` per ${number(per)} ${token.symbol}` : ""); };
+const priceFact = x => { const per = scale(x.pool, x.decimals); return [t("Prijs", "Price") + (per > 1 ? ` per ${number(per)} ${x.symbol}` : ""), `${digits(price(x.pool, x.decimals, per))} VGLM`]; };
+const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
+const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. The snowflake is drawn from the id, but two flakes can look alike."));
+const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }), el("div", { className: "plot" }), el("p", { className: "note" }),
+  el("p", { className: "what" }, t("Een prijs van vroeger zegt niets over later.", "A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
+const showPrice = x => {
+  const per = scale(x.pool, x.decimals);
+  showChart("price", {
+    line: true, least: 0, format: value => digits(value), column: () => t("Prijs", "Price"),
+    points: s => s.history.map(h => ({ height: h.height, value: price(h, x.decimals, per) })),
+    headline: p => [`${digits(p.at(-1).value)} VGLM`, t(`per ${number(per)} ${x.symbol}. Elk punt is een blok waarin de pool veranderde`, `per ${number(per)} ${x.symbol}. Each point is a block that changed the pool`)],
+  }, x);
+};
 const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
 document.addEventListener("DOMContentLoaded", () => {
   const button = document.getElementById("language");

@@ -13,6 +13,7 @@ from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_approx, assert_equal, p2p_port, rpc_port
 
+SITE = "bcrt1q" + "q" * 58 # looks like an address; nothing is paid to it here
 HONEST = "raw(0020" + "11" * 32 + ")"
 
 
@@ -26,8 +27,8 @@ class ExplorerTest(BitcoinTestFramework):
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
 
-    def ask(self, path, body=None, code=200):
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+    def ask(self, path, body=None, code=200, port=None):
+        connection = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=30)
         connection.request("POST" if body is not None else "GET", path, body)
         response = connection.getresponse()
         data = response.read()
@@ -59,16 +60,62 @@ class ExplorerTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        self.port = p2p_port(5)
+        self.port, self.swap_port = p2p_port(5), p2p_port(6)
         self.database = os.path.join(self.options.tmpdir, "explorer.sqlite")
         server = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py")
-        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+        self.check_swap_settings(server)
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", SITE, "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
         try:
             self.run_explorer(node)
         finally:
             self.server.terminate()
             self.server.wait()
+
+    def check_swap_settings(self, server):
+        self.log.info("A swap site does not start with a wrong address or name")
+        for extra, error in (([], "--swap-address"), (["--swap-address", "x"], "--swap-address"), (["--swap-address", SITE, "--swap-name", "Nobody"], "swap-sites.json")):
+            result = subprocess.run([sys.executable, server, "--rpc-port", "1", "--cookie", "x", "--database", "x", "--swap-port", "1", *extra], capture_output=True, text=True)
+            assert_equal((result.returncode, error in result.stderr), (2, True))
+
+    def check_lists(self, node, token, supply):
+        """All holders and all transactions of a token, compared with the blocks of the node."""
+        owned, moves = {}, {}
+        coins = {}
+        for height in range(1, node.getblockcount() + 1):
+            for tx in node.getblock(node.getblockhash(height), 2)["tx"]:
+                touched = False
+                for vin in tx["vin"]:
+                    touched |= bool(coins.pop((vin.get("txid"), vin.get("vout")), None))
+                for out in tx["vout"]:
+                    if out.get("token", {}).get("id") == token:
+                        coins[tx["txid"], out["n"]] = (out["token"]["address"], int(out["token"]["units"]))
+                        touched = True
+                    elif token in (out.get("pool", {}).get("token"), out.get("order", {}).get("token")):
+                        coins[tx["txid"], out["n"]] = None
+                        touched = True
+                if touched:
+                    moves[tx["txid"]] = height
+        for address, units in filter(None, coins.values()):
+            owned[address] = owned.get(address, 0) + units
+        listed, page = [], 0
+        while found := self.ask(f"/api/token/{token}/holders?page={page}"):
+            assert_equal(found["count"], len(owned))
+            if not found["holders"]:
+                break
+            listed, page = listed + [(h["address"], int(h["units"])) for h in found["holders"]], page + 1
+        assert_equal(listed, sorted(owned.items(), key=lambda h: (-h[1], h[0])))
+        pool = self.ask(f"/api/token/{token}")["pool"]
+        assert_equal(sum(units for _, units in listed) + (int(pool["units"]) if pool else 0), supply)
+        seen, page = {}, 0
+        while (found := self.ask(f"/api/token/{token}/transactions?page={page}"))["transactions"]:
+            assert_equal(found["count"], len(moves))
+            seen.update({x["txid"]: x["height"] for x in found["transactions"]})
+            page += 1
+        assert_equal(seen, moves)
+        assert_equal(list(seen.values()), sorted(seen.values(), reverse=True))
+        facts = self.ask(f"/api/token/{token}")
+        assert_equal((facts["holder_count"], facts["move_count"]), (len(owned), len(moves)))
 
     def run_explorer(self, node):
         def ready():
@@ -168,6 +215,10 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal([facts[key] for key in ("symbol", "name", "decimals", "supply", "pool", "history", "waiting")], ["ICE", "Ice token", 2, "100000", None, [], []])
         assert_equal([h["units"] for h in facts["holders"]], ["99850", "150"])
         assert_equal(facts["holders"][1]["address"], owner)
+        self.check_lists(node, token, 100_000)
+        assert_equal([(x["txid"], x["kind"], x["units"], x["to_count"]) for x in self.ask(f"/api/token/{token}/transactions")["transactions"]], [(sent, "token", "100000", 2), (launch["txid"], "launch", "100000", 1)])
+        latest = self.ask("/api/latest")["transactions"]
+        assert_equal([(x["txid"], x["kind"]) for x in latest[:2]], [(sent, "token"), (launch["txid"], "launch")])
         self.check_all_coins()
 
         self.log.info("A pool and its settlements, also when blocks are replaced")
@@ -202,6 +253,9 @@ class ExplorerTest(BitcoinTestFramework):
             assert_equal([t["pool"] for t in self.ask("/api/tokens")["tokens"]], [now])
             assert_equal(self.ask(f"/api/token/{pool['share_id']}")["shares_of"], token)
         check_pool([start, start + 1])
+        self.check_lists(node, token, 100_000)
+        assert_equal([(x["kind"], x["units"]) for x in self.ask(f"/api/token/{token}/transactions")["transactions"]][-3:-2], [("order", "50000")] if order["txid"] else [])
+        assert_equal([x["kind"] for x in self.ask("/api/latest")["transactions"][:4]], ["settlement", "order", "settlement", "order"])
         for text, found in (("ice", 1), (token, 1), ("ICES", 0), ("%25", 0), ("%27%20OR%201=1--", 0)):
             assert_equal(len(self.ask(f"/api/tokens?q={text}")["tokens"]), found)
         assert_equal(self.ask(f"/api/search?q={token}")["type"], "token")
@@ -210,6 +264,34 @@ class ExplorerTest(BitcoinTestFramework):
         self.wait_for_tip()
         self.check_all_coins()
         check_pool([start] + [h for h in (start + 1, start + 2) if len(node.getblock(node.getblockhash(h))["tx"]) > 1])
+
+        self.log.info("Long lists of holders and transactions")
+        for _ in range(6): # together more than a page
+            for _ in range(5):
+                w.sendtoken(w.getnewaddress(), token, 7)
+            self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+        self.wait_for_tip()
+        self.check_lists(node, token, 100_000)
+        start_lists = node.getblockcount()
+        node.invalidateblock(node.getblockhash(start_lists))
+        self.generatetodescriptor(node, 2, "raw(0020" + "44" * 32 + ")", sync_fun=self.no_op)
+        self.wait_for_tip()
+        self.check_lists(node, token, 100_000)
+
+        self.log.info("The swap site: its own page and fee, the same data")
+        site = self.ask("/site.json", port=self.swap_port)
+        assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "address": SITE, "explorer": None})
+        assert b"swap.js" in self.ask("/", port=self.swap_port)
+        assert_equal(self.ask("/api/tokens", port=self.swap_port), self.ask("/api/tokens"))
+        for path in ("/explorer", "/explorer.html", "/index.html", "/server.py"):
+            self.ask(path, port=self.swap_port, code=404)
+        for path in ("/site.json", "/swap.html", "/dex", "/dex.html"):
+            self.ask(path, code=404)
+        for name in ("holders", "transactions"):
+            self.ask(f"/api/token/{'0' * 64}/{name}", code=404)
+            self.ask(f"/api/token/{token}/{name}?page=-1", code=400)
+            self.ask(f"/api/token/{token}/{name}?page=x", code=400)
+            assert_equal(self.ask(f"/api/token/{token}/{name}?page=999999")[name], [])
 
         self.log.info("Bad requests")
         for path in ("/api/token/" + "0" * 64, "/api/token/ICE", "/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):

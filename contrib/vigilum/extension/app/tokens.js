@@ -124,7 +124,7 @@ export async function pickToken(text = "") {
     ...list.tokens.map(token => el("button", { type: "button", className: "token", disabled: !token.pool, onclick: () => swap(token.id, true) },
       el("span", {}, `${token.symbol} (${token.name})`, el("small", {}, short(token.id))), el("span", {}, token.pool ? coins(BigInt(token.pool.coins)) : t("geen pool", "no pool")))),
     list.tokens.length ? null : el("p", {}, t("Niets gevonden.", "Nothing found.")),
-    el("h2", {}, t("Zelf een token starten", "Launch your own token")), button(t("Token starten", "Launch a token"), launch));
+    el("h2", {}, t("Zelf een token starten", "Launch your own token")), button(t("Token starten", "Launch a token"), () => launch()));
 }
 /** site: {address, rate, from} if a website asked for this swap with a fee. from: which website, according to the browser. */
 async function swap(id, buys, typed = "", site = null) {
@@ -237,15 +237,19 @@ async function removeLiquidity(id) {
 }
 
 // --- A new token ---
-function launch() {
+/** site: {address, fee, from} if a website asks something for a launch. */
+function launch(site = null) {
+  if (site && !core.validLaunchSite(site)) throw new Error("bad-site");
   const symbol = field(t("Symbool (hoofdletters en cijfers)", "Symbol (capital letters and digits)"), { type: "text", maxLength: 10 }), long = field(t("Naam", "Name"), { type: "text", maxLength: 40 });
   const supply = field(t("Aantal tokens", "Number of tokens"), { type: "text", inputMode: "numeric" }), decimals = choice(t("Cijfers na de komma", "Decimals"), [...Array(9).keys()].map(n => [n, String(n)]));
   decimals.input.value = "2";
-  const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), el("p", {}, t(`Een start kost ${coins(core.LAUNCH_FEE)}. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(core.LAUNCH_FEE)}. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
+  const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${coins(site.fee)} voor een start, boven op de kost van de keten.`, `. This site asks ${coins(site.fee)} for a launch, on top of the cost of the chain.`)),
+    el("p", {}, t(`Een start kost ${coins(core.LAUNCH_FEE)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(core.LAUNCH_FEE)} for the chain. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
     form([symbol.label, long.label, supply.label, decimals.label], t("Verder", "Next"), async () => {
       const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
-      const plan = await wallet.prepareLaunch(facts);
-      review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], [t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)]],
+      const plan = await wallet.prepareLaunch(facts, site);
+      review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], [site ? t("Keten en netwerk", "Chain and network") : t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)],
+        ...site ? [[t("Kost van deze site", "Fee of this site"), coins(site.fee), "strong"], [t("Je betaalt samen", "You pay in total"), coins(plan.fee + site.fee)], [t("De kost gaat naar", "The fee goes to"), site.address, "id"]] : []],
         [el("p", {}, t("Een token uitgeven kan wettelijke plichten hebben. Vraag dat na voor je het aan anderen aanbiedt.", "Issuing a token can have legal duties. Check that before you offer it to others."))],
         t("Je token bestaat zodra het in een blok staat. Geef anderen altijd het kenmerk, niet alleen de naam.", "Your token exists as soon as it is in a block. Always give others the id, not only the name."), again);
     }, () => pickToken()));
@@ -255,9 +259,10 @@ function launch() {
 /** Open the screen that a website asked for. Everything in it can still be changed, and nothing is signed yet. */
 export function openRequest(request) {
   const token = request.get("token"), typed = request.get("amount") || "";
-  const site = request.get("site") && { address: request.get("site"), rate: Number(request.get("rate")), from: request.get("from") };
-  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), launch, swap: () => pickToken() }[request.get("ask")];
+  const from = request.get("from"), site = request.get("site") && { address: request.get("site"), rate: Number(request.get("rate")), from };
+  const start = () => launch(site && { address: site.address, fee: BigInt(request.get("fee")), from });
+  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), launch: start, swap: () => pickToken() }[request.get("ask")];
   if (!open) return false;
-  Promise.resolve(open()).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
+  Promise.resolve().then(open).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
   return true;
 }

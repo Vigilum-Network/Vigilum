@@ -150,6 +150,8 @@ export const shareId = token => tokenHash("Vigilum/share", txidBytes(token));
 
 /** A site can ask at most 1%: also a consensus rule. rate: in hundredths of a percent. */
 export const validSite = ({ address, rate }) => Boolean(decodeAddress(address)) && Number.isInteger(rate) && rate >= 1 && rate <= 100;
+/** What a site asks for a launch: a fixed amount, and never more than the chain asks. */
+export const validLaunchSite = ({ address, fee }) => Boolean(decodeAddress(address)) && typeof fee === "bigint" && fee >= DUST && fee <= LAUNCH_FEE;
 const MIN_SITE_FEE = 40000n;
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&

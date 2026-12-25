@@ -23,7 +23,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 STATIC = Path(__file__).resolve().parent / "static"
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml"}
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json"}
+PAGES = {"/": "index.html", "/explorer": "explorer.html"}
+SWAP_PAGES = {"/": "swap.html"} # of a swap site, that can run beside this one or alone
 HASH = re.compile(r"[0-9a-f]{64}")
 SETTLEMENT = 56 # version of the transaction that carries out the orders for pools
 ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
@@ -53,6 +55,8 @@ CHART_BLOCKS = 60
 CHART_POINTS = 240
 RATE_BLOCKS = 30
 HOLDERS = 5
+LATEST = 10
+LATEST_BLOCKS = 5000 # how far back to look for payments, if there are few
 # What is in an output. In the index, "address" is the owner of the first three, and the script of the others.
 PLAIN, TOKEN, ORDER, POOL, OTHER = range(5)
 
@@ -284,6 +288,21 @@ class Explorer:
             db.close()
         return {"blocks": [dict(row) for row in rows]}
 
+    KINDS = """CASE WHEN EXISTS (SELECT 1 FROM tokens WHERE tokens.txid = txs.txid AND shares_of IS NULL) THEN 'launch'
+        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 3) THEN 'settlement'
+        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 2) THEN 'order'
+        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 1) THEN 'token' ELSE 'payment' END"""
+
+    def latest(self):
+        """The last transactions that are not a reward for a miner."""
+        db = self.connect()
+        try:
+            rows = db.execute(f"""SELECT txid, height, time, {self.KINDS} AS kind, (SELECT COALESCE(SUM(value), 0) FROM coins WHERE coins.txid = txs.txid) AS value
+                FROM txs JOIN blocks USING (height) WHERE pos > 0 AND height > (SELECT MAX(height) FROM blocks) - ? ORDER BY height DESC, pos DESC LIMIT ?""", (LATEST_BLOCKS, LATEST)).fetchall()
+        finally:
+            db.close()
+        return {"transactions": [dict(row) for row in rows]}
+
     def block(self, key, page):
         db = self.connect()
         try:
@@ -432,9 +451,48 @@ class Explorer:
         try:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
+            return {"tokens": [{**self.token_facts(row), "holder_count": self.count_holders(db, row["id"])} for row in rows]}
         finally:
             db.close()
-        return {"tokens": [self.token_facts(row) for row in rows]}
+
+    @staticmethod
+    def count_holders(db, token):
+        return db.execute("SELECT COUNT(DISTINCT address) FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL", (token,)).fetchone()[0]
+
+    # Everything that touched a token: it was made, sent, put in an order, or paid by a settlement.
+    MOVES = "SELECT txid, height FROM coins WHERE token = :t UNION SELECT spent_txid, spent_height FROM coins WHERE token = :t AND spent_txid IS NOT NULL"
+
+    def holders(self, token, page):
+        """All addresses with a token, the largest first. What is in the pool has no address, and is not in this list."""
+        db = self.connect()
+        try:
+            if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
+                raise NotFound("token")
+            rows = db.execute("SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ? OFFSET ?", (token, PAGE, page * PAGE)).fetchall()
+            return {"holders": [{"address": row["address"], "units": str(row["units"])} for row in rows], "count": self.count_holders(db, token)}
+        finally:
+            db.close()
+
+    def moves(self, token, page):
+        """The transactions of a token, the last first. units: what they gave to addresses, with change, or what an order put in."""
+        db = self.connect()
+        try:
+            db.execute("BEGIN")
+            if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
+                raise NotFound("token")
+            count = db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]
+            rows = db.execute(f"SELECT txid, height, time, {self.KINDS} AS kind FROM ({self.MOVES}) JOIN txs USING (txid, height) JOIN blocks USING (height) ORDER BY height DESC, pos DESC LIMIT :l OFFSET :o",
+                              {"t": token, "l": PAGE, "o": page * PAGE}).fetchall()
+            result = []
+            for row in rows:
+                to = db.execute("SELECT address, SUM(units) AS units FROM coins WHERE txid = ? AND token = ? AND kind = 1 GROUP BY address ORDER BY SUM(units) DESC, address", (row["txid"], token)).fetchall()
+                units = sum(r["units"] for r in to)
+                if row["kind"] == "order":
+                    units = db.execute("SELECT COALESCE(SUM(units), 0) FROM coins WHERE token = ? AND kind = 1 AND spent_height = ? AND spent_txid = ?", (token, row["height"], row["txid"])).fetchone()[0] - units
+                result.append({**dict(row), "units": str(units), "to": [{"address": r["address"], "units": str(r["units"])} for r in to[:HOLDERS]], "to_count": len(to)})
+        finally:
+            db.close()
+        return {"transactions": result, "count": count}
 
     def token(self, token):
         unconfirmed, db = self.snapshot()
@@ -444,7 +502,8 @@ class Explorer:
                 raise NotFound("token")
             holders = lambda which: [{"address": h["address"], "units": str(h["units"])} for h in db.execute(
                 "SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ?", (which, HOLDERS))]
-            result = {**self.token_facts(row), "holders": holders(token)}
+            result = {**self.token_facts(row), "holders": holders(token), "holder_count": self.count_holders(db, token),
+                      "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
                 history = db.execute("SELECT height, time, value, units, address FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 ORDER BY height DESC LIMIT ?", (token, CHART_POINTS)).fetchall()
                 result["history"] = [{"height": h["height"], "time": h["time"], **pool_state(h["value"], h["units"], h["address"])} for h in reversed(history)]
@@ -499,6 +558,12 @@ class Explorer:
                 return self.address(address, page)
             case ["address", address, "coins"] if ADDRESS.fullmatch(address):
                 return self.coins(address)
+            case ["latest"]:
+                return self.latest()
+            case ["token", token, "holders"] if HASH.fullmatch(token):
+                return self.holders(token, page)
+            case ["token", token, "transactions"] if HASH.fullmatch(token):
+                return self.moves(token, page)
             case ["tokens"]:
                 return self.tokens(page, query.get("q", [""])[0][:64])
             case ["token", token] if HASH.fullmatch(token):
@@ -508,7 +573,7 @@ class Explorer:
         raise NotFound(path)
 
 
-def make_handler(explorer):
+def make_handler(explorer, pages, site=None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = 20
@@ -548,10 +613,12 @@ def make_handler(explorer):
             url = urlsplit(self.path)
             if url.path.startswith("/api/"):
                 return self.handle_api(lambda: explorer.answer(url.path, parse_qs(url.query)))
-            name = {"/": "index.html", "/explorer": "explorer.html", "/dex": "dex.html"}.get(url.path, url.path[1:])
+            if url.path == "/site.json" and site:
+                return self.reply_json(200, site)
+            name = pages.get(url.path, url.path[1:])
             file = STATIC / name
             # Only files directly in the folder, by exact name.
-            if name not in {f.name for f in STATIC.iterdir()} or file.suffix not in TYPES:
+            if name not in {f.name for f in STATIC.iterdir()} or file.suffix not in TYPES or file.suffix == ".html" and url.path not in pages:
                 return self.reply(404, b"Not found", "text/plain")
             self.reply(200, file.read_bytes(), TYPES[file.suffix], "max-age=300")
 
@@ -573,6 +640,22 @@ def make_handler(explorer):
     return Handler
 
 
+def swap_site(parser, args):
+    """What the pages of a swap site need to know. rate: its fee for a swap, in hundredths of a percent. launch: its fee for a launch, in units. 0 for none."""
+    sites = json.loads((STATIC / "swap-sites.json").read_text(encoding="utf-8"))
+    site = next((s for s in sites if args.swap_name in (None, s["name"])), None)
+    if not site:
+        parser.error(f"{args.swap_name} is not in swap-sites.json")
+    if type(site["rate"]) is not int or not 0 <= site["rate"] <= 100:
+        parser.error("the fee of a swap site is 0 to 100 hundredths of a percent")
+    if type(site["launch"]) is not int or site["launch"] and not 12_000 <= site["launch"] <= 1_000_000_000:
+        parser.error("the fee of a swap site for a launch is 0, or 12000 to 1000000000 units")
+    paid = site["rate"] or site["launch"]
+    if paid and not ADDRESS.fullmatch(args.swap_address or ""):
+        parser.error("--swap-address must be the address that gets the fee")
+    return {"name": site["name"], "rate": site["rate"], "launch": site["launch"], "address": args.swap_address if paid else None, "explorer": args.explorer_url.rstrip("/")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--listen", default="127.0.0.1")
@@ -581,12 +664,21 @@ def main():
     parser.add_argument("--rpc-port", type=int, required=True)
     parser.add_argument("--cookie", required=True, help="the .cookie file of the node")
     parser.add_argument("--database", required=True, help="where to keep the index")
+    parser.add_argument("--swap-port", type=int, help="also start a swap site on this port, that asks a fee")
+    parser.add_argument("--swap-address", help="who gets the fee of the swap site. Only an address: never put a key on a server")
+    parser.add_argument("--swap-name", help="which swap site of static/swap-sites.json this is; the first by default")
+    parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     args = parser.parse_args()
+    site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()
+    if site:
+        swap = ThreadingHTTPServer((args.listen, args.swap_port), make_handler(explorer, SWAP_PAGES, site))
+        threading.Thread(target=swap.serve_forever, daemon=True).start()
+        print(f"{site['name']}: http://{args.listen}:{args.swap_port}", flush=True)
     print(f"http://{args.listen}:{args.port}", flush=True)
-    ThreadingHTTPServer((args.listen, args.port), make_handler(explorer)).serve_forever()
+    ThreadingHTTPServer((args.listen, args.port), make_handler(explorer, PAGES)).serve_forever()
 
 
 if __name__ == "__main__":

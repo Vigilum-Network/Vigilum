@@ -91,6 +91,8 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
 gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, en herstellen met 24 woorden.
 
+`contrib/vigilum/extension/test-votes.mjs` doet dat voor stemmen, op een nieuwe keten. Zeven tests: voor de eerste stemming, stemmen, andere betalingen, vervangen, alles in meer transacties en weer intrekken, een server die liegt, en een uitslag met de nieuwe kost.
+
 Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
 
 | Wat | Chrome | Edge | Firefox 162 |
@@ -108,6 +110,7 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Kopen uit een losse pool vraagt een vinkje | ja | ja | nee |
 | Saldo onder elk vak, en "Alles" | ja | ja | nee |
 | Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
+| Stemmen, vervangen, intrekken en de uitslag (26 december) | ja | nee | nee |
 
 De test in Firefox vond een echte fout: Firefox geeft een extensie toegang tot heel `localhost`, ook als ze maar één pagina vraagt. Daarom telt een site nu pas mee als ze in je eigen lijst staat én de browser toestemming heeft.
 

@@ -12,7 +12,9 @@ export const MAX_SUPPLY = 54000000n * COIN;
 export const FEE_RATE = 10n; // units per byte: a consensus rule, so never taken from a server
 export const DUST = 12000n; // smaller outputs cost more than they are worth, and nodes refuse them
 export const MAX_INPUTS = 25; // nodes pass on transactions of at most 100,000 bytes
-export const LAUNCH_FEE = 10n * COIN; // on top of the normal fee for a new token: also a consensus rule
+export const LAUNCH_FEE = 10n * COIN; // on top of the normal fee for a new token: also a consensus rule. Votes can make it less
+export const MIN_LAUNCH_FEE = COIN / 100n; // but never less than this
+export const MIN_VOTE = COIN / 1000n;
 export const ORDER_FEE = 3800n; // on top of the normal fee for an order: its place in the settlement
 export const MAX_UNITS = 10n ** 18n; // of one token
 export const MATURITY = 720; // blocks before a mined coin can be spent
@@ -161,15 +163,17 @@ export const shareId = token => tokenHash("Vigilum/share", txidBytes(token));
 /** A site can ask at most 1%: also a consensus rule. rate: in hundredths of a percent. */
 export const validSite = ({ address, rate }) => Boolean(decodeAddress(address)) && Number.isInteger(rate) && rate >= 1 && rate <= 100;
 /** What a site asks for a launch: a fixed amount, and never more than the chain asks. */
-export const validLaunchSite = ({ address, fee }) => Boolean(decodeAddress(address)) && typeof fee === "bigint" && fee >= DUST && fee <= LAUNCH_FEE;
+export const validLaunchSite = ({ address, fee }, cost = LAUNCH_FEE) => Boolean(decodeAddress(address)) && typeof fee === "bigint" && fee >= DUST && fee <= cost;
 const MIN_SITE_FEE = 40000n;
+export const ANSWERS = { halve: 1, keep: 2, double: 3 };
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
-/** The script of {address}, {address, token: {id, units}}, {address, order: {kind, token, amount, second, minimum, site}}, {launch} or {record}.
+/** The script of {address}, {address, token: {id, units}}, {address, ballot: {vote, answer}},
+ *  {address, order: {kind, token, amount, second, minimum, site}}, {launch} or {record}.
  *  record: the moment of a lock in the same transaction. With it everybody can calculate that the lock is real.
  *  site: {address, rate} of the site that asks a fee for a swap, or nothing. */
-function scriptOf({ address, token, order, launch, record }) {
+function scriptOf({ address, token, ballot, order, launch, record }) {
   if (record) return concat([0x6a], prefixed(concat(encoder.encode("VGLML1"), little(record, 4))));
   if (launch) {
     if (!validLaunch(launch)) throw new Error("bad launch");
@@ -181,6 +185,10 @@ function scriptOf({ address, token, order, launch, record }) {
     if (token.units < 1n || token.units > MAX_UNITS) throw new Error("bad units");
     return concat(prefixed(concat(txidBytes(token.id), little(token.units, 8))), [0x75], owner);
   }
+  if (ballot) {
+    if (!Number.isInteger(ballot.vote) || ballot.vote < 0 || ballot.vote > 0x7fffffff || !Object.hasOwn(ANSWERS, ballot.answer)) throw new Error("bad vote");
+    return concat(prefixed(concat(little(ballot.vote, 4), [ANSWERS[ballot.answer]])), [0x75], owner);
+  }
   if (order) {
     const data = concat([ORDERS[order.kind]], txidBytes(order.token), little(order.amount, 8), little(order.second, 8), little(order.minimum, 8));
     if (!order.site) return concat(prefixed(data), [0x75], owner);
@@ -189,14 +197,14 @@ function scriptOf({ address, token, order, launch, record }) {
   }
   return owner;
 }
-const outputSize = ({ token, order, launch, record }) => 9 + (record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : 34);
+const outputSize = ({ token, ballot, order, launch, record }) => 9 + (record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : ballot ? 41 : 34);
 
 const SEQUENCE = 0xfffffffd;
 export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
-export const minimumFee = (inputs, outputs) => BigInt(txSize(inputs, outputs)) * FEE_RATE + outputs.reduce((sum, o) => sum + (o.launch ? LAUNCH_FEE : o.order ? ORDER_FEE : 0n), 0n);
+export const minimumFee = (inputs, outputs) => BigInt(txSize(inputs, outputs)) * FEE_RATE + outputs.reduce((sum, o) => sum + (o.launch ? o.cost ?? LAUNCH_FEE : o.order ? ORDER_FEE : 0n), 0n);
 
 const extraBytes = inputs => LOCK_BYTES * inputs.filter(i => i.lock).length;
-/** inputs: [{txid, n, value, address, token, seed, lock}], lock: until when the address is locked, or nothing. outputs: as for scriptOf(), with a value. Values and units are BigInt. */
+/** inputs: [{txid, n, value, address, token, ballot, seed, lock}], lock: until when the address is locked, or nothing. outputs: as for scriptOf(), with a value. Values and units are BigInt. */
 export async function makeTransaction(inputs, outputs) {
   const version = little(2, 4), lockTime = little(Math.max(0, ...inputs.map(i => i.lock || 0)), 4);
   const outpoints = inputs.map(i => concat(txidBytes(i.txid), little(i.n, 4)));
@@ -204,7 +212,7 @@ export async function makeTransaction(inputs, outputs) {
   const outs = outputs.map(o => concat(little(o.value, 8), prefixed(scriptOf(o))));
   // The signature covers all amounts, tokens and addresses that are spent. If a server lies about them, it is not valid.
   const shared = concat(await sha256(...outpoints), await sha256(...inputs.map(i => little(i.value, 8))),
-    await sha256(...inputs.map(i => prefixed(scriptOf({ address: i.address, token: i.token })))), await sha256(...inputs.map(() => sequence)), await sha256(...outs));
+    await sha256(...inputs.map(i => prefixed(scriptOf({ address: i.address, token: i.token, ballot: i.ballot })))), await sha256(...inputs.map(() => sequence)), await sha256(...outs));
   const witnesses = [];
   for (const [position, input] of inputs.entries()) {
     const script = concat(input.lock ? lockUntil(input.lock) : [], lockScript(publicKey(input.seed)));
@@ -247,6 +255,30 @@ export function choose(coins, amount, all = false) {
   }
   if (amount < DUST) throw new Error("too-small");
   return { amount, ...fund(coins, [], [{ value: amount }]) };
+}
+/** Choose coins that vote. held: what this wallet votes with already; it is always included, because a new vote replaces it.
+ *  amount: null for all coins. answer: null to take the votes back. A signature is large, so many small coins need several transactions.
+ *  A ballot can have a little more than was asked, if the rest is too small to give back. */
+export function chooseVote(held, coins, vote, answer, amount) {
+  const queue = [...largestFirst(held, "value"), ...largestFirst(coins, "value")], ballot = { ballot: { vote, answer } }, parts = [];
+  let used = 0, left = answer ? amount ?? MAX_SUPPLY : 0n;
+  if (answer && left < MIN_VOTE) throw new Error("small-vote");
+  while (used < queue.length && (used < held.length || left >= MIN_VOTE)) {
+    const chosen = [], votes = left >= MIN_VOTE, first = votes ? ballot : {};
+    let total = 0n;
+    while (used < queue.length && chosen.length < MAX_INPUTS && (used < held.length || total < left + DUST + minimumFee(chosen.length, [first, {}]))) total += queue[used].value, chosen.push(queue[used++]);
+    let fee = minimumFee(chosen.length, [first, {}]), value = left, change = total - fee - left;
+    if (!votes || change < DUST) {
+      fee = minimumFee(chosen.length, [first]);
+      value = total - fee;
+      change = 0n;
+    }
+    if (value < DUST) break; // only crumbs are left
+    if (votes) left -= value;
+    parts.push({ chosen, fee, change, outputs: [{ value, ...votes ? first : {} }], votes: votes ? value : 0n });
+  }
+  if (!parts.length || answer && amount !== null && left >= MIN_VOTE) throw new Error(answer ? "not-enough" : "no-votes");
+  return parts;
 }
 /** Choose coins with at least this many units of a token. left: units that must go back to the wallet. */
 export function chooseTokens(coins, id, units) {

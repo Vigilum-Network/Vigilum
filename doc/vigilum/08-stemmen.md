@@ -143,7 +143,7 @@ Dit is geen juridisch advies.
 
 1. Dit ontwerp. **Akkoord: keuze A.**
 2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Ook stemmen met de wallet van de node. **Gebouwd: zie deel 12.**
-3. Stemmen in de extensie, en de pagina bij de explorer.
+3. Stemmen in de extensie, en de pagina bij de explorer. **Gebouwd: zie deel 12.** Nog niet op je eigen testnet: die nodes kennen de regel nog niet.
 4. Adviesvragen.
 5. Proberen op je eigen testnet, met een stemming van een uur.
 
@@ -184,11 +184,28 @@ Code: `src/consensus/vote.cpp` (de regel), `src/validation.cpp` (blokken), `src/
 - Een handtekening is groot. Met veel kleine munten maakt de wallet daarom meer transacties, van hoogstens 20 munten elk.
 - De kost van een stem verhoog je niet achteraf met `bumpfee`. Stem dan gewoon opnieuw.
 
+### Stemmen met de extensie
+
+Knop **Stemmen** op het eerste scherm. Je ziet de kost, de datums en wat je nu stemt. Je kiest een antwoord en een bedrag, of alles.
+
+- Je ziet alles nog eens voor je je wachtwoord invult: antwoord, bedrag, netwerkkost en tot wanneer de munten moeten blijven staan.
+- Stem je opnieuw, dan vervangt dat je vorige stem. Intrekken kan met een knop, ook nog na de 14 stemdagen, zolang er niet geteld is.
+- Gewone betalingen laten munten met een stem staan. Heb je zonder die munten niet genoeg, dan zegt de wallet dat.
+- Veel kleine munten: hoogstens 25 per transactie. De wallet maakt er dan meer, met één keer je wachtwoord.
+- Je stem kan een klein beetje hoger zijn dan je bedrag: een rest onder 0,00012 VGLM is te klein om terug te geven en stemt mee.
+- De extensie rekent een tokenstart met de kost van dat moment, en weigert een kost buiten 0,01 tot 10 VGLM.
+
+### De pagina bij de explorer
+
+`/explorer#/vote`: de kost nu, de stand per antwoord, of er genoeg stemmers zijn, de datums, en de laatste twaalf uitslagen. De server vraagt alles aan de node en telt zelf niets. Stemmen doe je in de extensie; de knop op de pagina werkt alleen op een site die je zelf hebt toegelaten.
+
+Een ruilsite vraagt voor een start telkens hetzelfde deel van de ketenkost. Bij ArcticOwl is dat 54%: 5,4 VGLM bij een kost van 10, en 2,7 bij een kost van 5.
+
 ### Proberen
 
 Op regtest duurt een dag één blok: `-testmldsa -testblocksperyear=<n> -testfirstvote=<blok>`.
 
-De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`.
+De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`. Voor de pagina: `test/functional/tool_vigilum_votes.py`. Voor de extensie: `contrib/vigilum/extension/test-votes.mjs`.
 
 ### Goed om te weten
 

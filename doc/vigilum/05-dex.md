@@ -94,7 +94,7 @@ De ruilsite en de extensie tellen wachtende ruilen mee. `getpool` kijkt alleen n
 - Een token heeft een vast maximum, dat bij de start volledig wordt gemaakt. Bijmaken kan daarna niet.
 - Het kenmerk van een token volgt uit de eerste munt die de start uitgeeft. Een munt kan maar één keer weg, dus niemand kan hetzelfde kenmerk nog eens maken.
 - Symbolen (1 tot 10 hoofdletters en cijfers) en namen (tot 40 gewone tekens) zijn **niet uniek**. Kijk altijd naar het kenmerk. Letters uit andere alfabetten zijn verboden, omdat ze op gewone letters kunnen lijken.
-- Een start kost **10 VGLM (voorlopig)**, tegen spam. Dat gaat naar de kostenpot, zoals andere kosten. Het bedrag moet vóór mainnet vastliggen.
+- Een start kost **10 VGLM**, tegen spam. Dat gaat naar de kostenpot, zoals andere kosten. Vanaf het tweede jaar kunnen houders daarover stemmen: zie [08-stemmen.md](08-stemmen.md).
 - Een token heeft hooguit 8 decimalen en hooguit 10^18 kleinste eenheden.
 
 **Hoe het werkt** (`src/consensus/token.h`)

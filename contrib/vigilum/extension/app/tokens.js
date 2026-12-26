@@ -46,7 +46,7 @@ export function tokenList({ tokens, orders, locks }, names) {
 const identity = facts => [[t("Token", "Token"), `${facts.symbol} (${facts.name})`], [t("Kenmerk", "Id"), facts.id, "id"]];
 const NAMES = () => el("p", { className: "soft" }, t("Iedereen kan een token met dezelfde naam maken. Vergelijk het kenmerk met dat van de maker.", "Anyone can make a token with the same name. Compare the id with that of its maker."));
 /** Show that something is loading, and errors with a way back. */
-async function loading(work, back = go.home) {
+export async function loading(work, back = go.home) {
   show(el("p", { className: "soft" }, t("Even geduld…", "One moment…")));
   const mine = current();
   try {
@@ -57,7 +57,7 @@ async function loading(work, back = go.home) {
     return null;
   }
 }
-const box = lines => el("dl", { className: "box" }, ...lines.flatMap(([key, value, cls]) => [el("dt", {}, key), el("dd", { className: cls || "" }, value)]));
+export const box = lines => el("dl", { className: "box" }, ...lines.flatMap(([key, value, cls]) => [el("dt", {}, key), el("dd", { className: cls || "" }, value)]));
 async function tokenScreen(id, value) {
   const facts = await loading(async () => { await name(id); return wallet.token(id); });
   if (!facts) return;
@@ -148,7 +148,7 @@ const OUTCOME = () => t("De uitkomst komt in hetzelfde blok, gemiddeld na 20 sec
 const ordered = plan => [[t("Netwerkkost", "Network fee"), coins(plan.fee)], [t("Gaat mee en komt terug", "Goes along and comes back"), coins(2n * core.DUST)]];
 /** Which website asks for this, and what it wants for it. */
 const asks = site => site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${percent(site.rate / 100)} van de VGLM in de ruil, alleen als de ruil lukt.`, `. This site asks ${percent(site.rate / 100)} of the VGLM in the swap, only if it succeeds.`));
-const choice = (text, options) => {
+export const choice = (text, options) => {
   const input = el("select", {}, ...options.map(([value, label]) => el("option", { value }, label)));
   return { input, label: el("label", {}, text, input) };
 };
@@ -319,13 +319,15 @@ async function removeLiquidity(id) {
 
 // --- A new token ---
 /** site: {address, fee, from} if a website asks something for a launch. */
-function launch(site = null) {
+async function launch(site = null) {
   if (site && !core.validLaunchSite(site)) throw new Error("bad-site");
+  const votes = await loading(() => wallet.votes());
+  if (!votes) return;
   const symbol = field(t("Symbool (hoofdletters en cijfers)", "Symbol (capital letters and digits)"), { type: "text", maxLength: 10 }), long = field(t("Naam", "Name"), { type: "text", maxLength: 40 });
   const supply = field(t("Aantal tokens", "Number of tokens"), { type: "text", inputMode: "numeric" }), decimals = choice(t("Cijfers na de komma", "Decimals"), [...Array(9).keys()].map(n => [n, String(n)]));
   decimals.input.value = "2";
   const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${coins(site.fee)} voor een start, boven op de kost van de keten.`, `. This site asks ${coins(site.fee)} for a launch, on top of the cost of the chain.`)),
-    el("p", {}, t(`Een start kost ${coins(core.LAUNCH_FEE)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(core.LAUNCH_FEE)} for the chain. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
+    el("p", {}, t(`Een start kost ${coins(votes.cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(votes.cost)} for the chain. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
     form([symbol.label, long.label, supply.label, decimals.label], t("Verder", "Next"), async () => {
       const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
       const plan = await wallet.prepareLaunch(facts, site);

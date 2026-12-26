@@ -34,6 +34,7 @@ ADDRESS = re.compile(r"(vglm|tvglm|bcrt)1[02-9ac-hj-np-z]{20,80}")
 HEIGHT = re.compile(r"[0-9]{1,9}")
 PAGE = 25
 POT_WORDS = {"feepot", "pot", "spaarpot", "kostenpot"} # what people type to find the fee pot, that has no address
+VOTE_WORDS = {"vote", "votes", "voting", "stem", "stemmen", "stemming", "dao"}
 POT_BLOCKS = 10
 MAX_COINS = 2000
 MAX_TX_HEX = 1_000_000
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, m
 CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL, payments INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS blocks_time ON blocks (time);
 """
-VERSION = 4 # an index of another version is made again
+VERSION = 5 # an index of another version is made again
 TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 MATURITY = 720 # a reward can be spent in this block after its own
@@ -70,13 +71,16 @@ RATE_BLOCKS = 30
 RANGES = {"day": (1800, 48), "week": (10800, 56), "month": (43200, 60)} # seconds in a point of a chart, and how many points
 HOLDERS = 5
 LATEST = 10
+PAST_VOTES = 12
 MAX_LOCKS = 50
 LOCK_RECORD = "6a0a" + b"VGLML1".hex() # OP_RETURN, the name, and 4 bytes with the moment
 LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
 LOCK_TO = 0x7fffffff
 LATEST_BLOCKS = 5000 # how far back to look for payments, if there are few
-# What is in an output. In the index, "address" is the owner of the first three, and the script of the others.
-PLAIN, TOKEN, ORDER, POOL, OTHER = range(5)
+# What is in an output. In the index, "address" is the owner of the first three and of a ballot, and the script of the others.
+PLAIN, TOKEN, ORDER, POOL, OTHER, BALLOT = range(6)
+ANSWERS = ("halve", "keep", "double")
+LOWEST_SITE_FEE = 12_000 # for a launch: a smaller output is not worth spending
 
 
 def tagged_hash(tag, token):
@@ -92,7 +96,7 @@ def pool_places(tx):
 
 
 def describe(out):
-    """The kind of an output, its owner or script, its token and the units of that."""
+    """The kind of an output, its owner or script, its token and the units of that. A ballot has its vote and answer there."""
     script = out["scriptPubKey"]
     if "token" in out:
         return TOKEN, out["token"]["address"], out["token"]["id"], int(out["token"]["units"])
@@ -100,7 +104,13 @@ def describe(out):
         return ORDER, out["order"]["address"], out["order"]["token"], None
     if "pool" in out:
         return POOL, script["hex"], out["pool"]["token"], int(out["pool"]["units"])
+    if "ballot" in out:
+        return BALLOT, out["ballot"]["address"], None, out["ballot"]["vote"] * 4 + ANSWERS.index(out["ballot"]["answer"])
     return (PLAIN, script["address"], None, None) if "address" in script else (OTHER, script["hex"], None, None)
+
+
+def ballot(number):
+    return {"vote": number // 4, "answer": ANSWERS[number % 4]}
 
 
 def pool_state(coins, units, script):
@@ -177,10 +187,11 @@ class Explorer:
         self.network_cache = {}
         self.names_file = None # names of other miners, for example a second computer
         self.miners_file = None # the addresses of the miner on this computer, if it wants to show them
-        self.status_cache = (0, None)
+        self.status_cache = (0, None, None)
         self.pot_cache = (None, None)
         self.names, self.notes_file = [], None # names of addresses that this server knows, and what their payments were for
-        self.supply = None # at the last block in the index
+        self.supply = self.votes = None # at the last block in the index
+        self.past_votes = (None, None)
         with self.connect() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
                 # How long payments waited is not in the blocks, so keep what was measured.
@@ -218,7 +229,7 @@ class Explorer:
                         supply = self.rpc("getsupplyinfo")
                         if supply["blockhash"] != tip["hash"]:
                             continue # a new block came in between
-                        self.supply = supply
+                        self.supply, self.votes = supply, self.rpc("getvoteinfo", tip["hash"])
                         break
                     block = self.rpc("getblock", self.rpc("getblockhash", height), 2)
                     if tip and block["previousblockhash"] != tip["hash"]:
@@ -300,8 +311,8 @@ class Explorer:
     # --- answers ---
 
     def status(self):
-        when, answer = self.status_cache
-        if time.time() - when < 2:
+        when, about, answer = self.status_cache
+        if time.time() - when < 2 and about is self.supply: # never older than the last block
             return answer
         # Everything is about the last block in the index, not that of the node: it must fit with the answers about addresses.
         supply = self.supply
@@ -317,10 +328,11 @@ class Explorer:
             "network": {"main": "mainnet", "testnet4": "testnet"}.get(chain["chain"], chain["chain"]),
             "height": supply["height"], "time": chain["time"], "syncing": chain["initialblockdownload"],
             "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool), "transactions": transactions or 0,
-            "year": supply["year"], "min_fee_rate": 10,
+            "year": supply["year"], "min_fee_rate": 10, "token_fee": units(self.votes["token_fee"]),
+            "vote": self.votes["vote"]["number"] if self.votes["phase"] in ("voting", "holding") else None, # coins that vote in this one must not move
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},
         }
-        self.status_cache = (time.time(), answer)
+        self.status_cache = (time.time(), supply, answer)
         return answer
 
     @staticmethod
@@ -456,6 +468,7 @@ class Explorer:
     KINDS = """CASE WHEN EXISTS (SELECT 1 FROM tokens WHERE tokens.txid = txs.txid AND shares_of IS NULL) THEN 'launch'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 3) THEN 'settlement'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 2) THEN 'order'
+        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 5) THEN 'vote'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 1) THEN 'token' ELSE 'payment' END"""
 
     def latest(self):
@@ -509,12 +522,12 @@ class Explorer:
                     out = self.mempool[vin["txid"]]["vout"][vin["vout"]]
                     coin = {**dict(zip(("kind", "address", "token", "units"), describe(out))), "value": units(out["value"])}
                 kind = coin["kind"] if coin else OTHER
-                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if kind == PLAIN else None, "value": coin["value"] if coin else None,
+                inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if kind in (PLAIN, BALLOT) else None, "ballot": ballot(coin["units"]) if kind == BALLOT else None, "value": coin["value"] if coin else None,
                                "token": {"id": coin["token"], "units": str(coin["units"]), "address": coin["address"]} if kind == TOKEN else None, "order": kind == ORDER})
             outputs = []
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
-                outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address"),
+                outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address") or out.get("ballot", {}).get("address"), "ballot": {key: out["ballot"][key] for key in ("vote", "answer")} if "ballot" in out else None,
                                 "token": {**out["token"], "until": self.locked_until(db, out["token"]["address"])} if "token" in out else None, "lock": lock_record(out), "launch": out.get("token_launch"), "order": out.get("order"), "pool": out.get("pool"),
                                 "data": out["scriptPubKey"]["hex"] if out["scriptPubKey"]["type"] == "nulldata" else None, "spent_by": spent["spent_txid"] if spent else None})
         finally:
@@ -546,11 +559,11 @@ class Explorer:
         unconfirmed, db = self.snapshot()
         spending = unconfirmed[1]
         try:
-            count, confirmed, received = db.execute("""SELECT COUNT(*), COALESCE(SUM(CASE WHEN spent_txid IS NULL AND kind = 0 THEN value END), 0), COALESCE(SUM(CASE WHEN kind = 0 THEN value END), 0)
+            count, confirmed, received = db.execute("""SELECT COUNT(*), COALESCE(SUM(CASE WHEN spent_txid IS NULL AND kind IN (0, 5) THEN value END), 0), COALESCE(SUM(CASE WHEN kind IN (0, 5) THEN value END), 0)
                 FROM coins WHERE address = ?""", (address,)).fetchone()
-            changes = """SELECT txid, height, kind, token, units, value FROM coins WHERE address = :a AND kind IN (0, 1)
-                UNION ALL SELECT spent_txid, spent_height, kind, token, -units, -value FROM coins WHERE address = :a AND kind IN (0, 1) AND spent_txid IS NOT NULL"""
-            rows = db.execute(f"SELECT txid, height, time, change, {self.KINDS} AS kind FROM (SELECT txid, height, SUM(CASE WHEN kind = 0 THEN value ELSE 0 END) AS change FROM ({changes}) GROUP BY txid, height) JOIN txs USING (txid, height) JOIN blocks USING (height) ORDER BY height DESC, txid LIMIT :l OFFSET :o",
+            changes = """SELECT txid, height, kind, token, units, value FROM coins WHERE address = :a AND kind IN (0, 1, 5)
+                UNION ALL SELECT spent_txid, spent_height, kind, token, -units, -value FROM coins WHERE address = :a AND kind IN (0, 1, 5) AND spent_txid IS NOT NULL"""
+            rows = db.execute(f"SELECT txid, height, time, change, {self.KINDS} AS kind FROM (SELECT txid, height, SUM(CASE WHEN kind IN (0, 5) THEN value ELSE 0 END) AS change FROM ({changes}) GROUP BY txid, height) JOIN txs USING (txid, height) JOIN blocks USING (height) ORDER BY height DESC, txid LIMIT :l OFFSET :o",
                               {"a": address, "l": PAGE, "o": page * PAGE}).fetchall()
             transactions = {row["txid"]: {**dict(row), "tokens": []} for row in rows}
             if rows:
@@ -561,7 +574,7 @@ class Explorer:
                         transactions[row["txid"]]["tokens"].append({"token": row["token"], "units": str(row["units"])})
             named = self.name_of(address)
             if named: # money that came back as change did not come in, and did not go out
-                came, went = db.execute(f"SELECT COALESCE(SUM(MAX(change, 0)), 0), COALESCE(SUM(MIN(change, 0)), 0) FROM (SELECT SUM(value) AS change FROM ({changes}) WHERE kind = 0 GROUP BY txid)", {"a": address}).fetchone()
+                came, went = db.execute(f"SELECT COALESCE(SUM(MAX(change, 0)), 0), COALESCE(SUM(MIN(change, 0)), 0) FROM (SELECT SUM(value) AS change FROM ({changes}) WHERE kind IN (0, 5) GROUP BY txid)", {"a": address}).fetchone()
                 named = {"name": named, "in": came, "out": -went, "count": db.execute(f"SELECT COUNT(DISTINCT txid) FROM ({changes})", {"a": address}).fetchone()[0], "notes": self.notes([*transactions, *(unconfirmed[1].values() if not page else ())])}
             tokens = db.execute("SELECT token, SUM(units) AS units FROM coins WHERE address = ? AND kind = 1 AND spent_txid IS NULL GROUP BY token", (address,)).fetchall()
             waiting, orders = {}, []
@@ -575,23 +588,26 @@ class Explorer:
             until = self.locked_until(db, address, True)
             def change(txid, kind, token, amount, value):
                 entry = waiting.setdefault(txid, {"txid": txid, "change": 0, "tokens": {}})
-                if kind == PLAIN:
+                if kind in (PLAIN, BALLOT):
                     entry["change"] += value
                 else:
                     entry["tokens"][token] = entry["tokens"].get(token, 0) + amount
             for out in self.pending(unconfirmed, db, address):
                 if out["kind"] == ORDER:
                     orders.append({"txid": out["txid"], **out["order"]})
-                elif out["kind"] in (PLAIN, TOKEN):
+                elif out["kind"] in (PLAIN, TOKEN, BALLOT):
                     change(out["txid"], out["kind"], out["token"], out["units"], out["value"])
-            for coin in db.execute("SELECT txid, n, kind, token, units, value FROM coins WHERE address = ? AND kind IN (0, 1) AND spent_txid IS NULL", (address,)) if spending else ():
+            for coin in db.execute("SELECT txid, n, kind, token, units, value FROM coins WHERE address = ? AND kind IN (0, 1, 5) AND spent_txid IS NULL", (address,)) if spending else ():
                 if spender := spending.get((coin["txid"], coin["n"])):
                     change(spender, coin["kind"], coin["token"], -(coin["units"] or 0), -coin["value"])
+            # What votes, also in payments that wait. Not what is on its way to somewhere else.
+            ballots = [(b["units"], b["value"]) for b in db.execute("SELECT txid, n, units, value FROM coins WHERE address = ? AND kind = ? AND spent_txid IS NULL", (address, BALLOT)) if (b["txid"], b["n"]) not in spending]
+            ballots += [(out["units"], out["value"]) for out in self.pending(unconfirmed, db, address) if out["kind"] == BALLOT]
         finally:
             db.close()
         text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
         return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
-                "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
+                "ballots": [{**ballot(number), "value": value} for number, value in ballots], "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
 
     @staticmethod
     def locked_until(db, address, always=False):
@@ -637,9 +653,38 @@ class Explorer:
             self.pot_cache = (supply["blockhash"], answer)
         return answer
 
+    @staticmethod
+    def vote_numbers(info):
+        """An answer of the node about votes, with whole units."""
+        result = {"height": info["height"], "phase": info["phase"], **{key: units(info[key]) for key in ("token_fee", "next_token_fee", "lowest", "highest")}}
+        if vote := info.get("vote"):
+            result["vote"] = {key: units(value) if isinstance(value, Decimal) else value for key, value in vote.items()}
+        return result
+
+    def vote(self):
+        """What a token costs, the vote about that, and the results of the ones before. The node counts, not this server."""
+        votes, supply = self.votes, self.supply
+        if not votes or not supply:
+            raise OSError("the index is not ready")
+        answer = {**self.vote_numbers(votes), "circulating": units(supply["circulating"]), "past": []}
+        if "vote" in answer:
+            vote, length = answer["vote"], answer["vote"]["next"] - answer["vote"]["start"]
+            last = vote["number"] - (vote["count"] > votes["height"]) # the last one that was counted
+            key = (last, self.rpc("getblockhash", vote["count"] - (vote["number"] - last) * length) if last >= 0 else None)
+            if self.past_votes[0] != key:
+                results = [self.vote_numbers(self.rpc("getvoteinfo", vote["count"] - (vote["number"] - n) * length)) for n in range(last, max(-1, last - PAST_VOTES), -1)]
+                self.past_votes = key, results
+            answer["past"] = self.past_votes[1]
+        return answer
+
+    def site_launch(self, fee):
+        """What a swap site asks for a launch. It goes down and up with the cost of the chain, so it stays the same part of it."""
+        votes = self.votes
+        return max(LOWEST_SITE_FEE, fee * units(votes["token_fee"]) // units(votes["highest"])) if fee and votes else fee
+
     def coins(self, address):
         """What a wallet needs to make a payment. Coins with tokens are apart, so that they are never spent as ordinary ones."""
-        result = {PLAIN: [], TOKEN: []}
+        result = {PLAIN: [], TOKEN: [], BALLOT: []}
         unconfirmed, db = self.snapshot()
         spending = unconfirmed[1]
         try:
@@ -656,7 +701,10 @@ class Explorer:
             del coin["token"], coin["units"]
         for coin in result[TOKEN]:
             coin["units"] = str(coin["units"])
-        return {"coins": result[PLAIN], "tokens": result[TOKEN]}
+        for coin in result[BALLOT]:
+            del coin["token"]
+            coin.update(ballot(coin.pop("units")))
+        return {"coins": result[PLAIN], "tokens": result[TOKEN], "ballots": result[BALLOT]}
 
     TOKEN_QUERY = """SELECT tokens.*, coins.value AS coins, coins.units AS units, coins.address AS script FROM tokens
         LEFT JOIN coins ON coins.token = COALESCE(shares_of, id) AND coins.kind = 3 AND coins.spent_txid IS NULL"""
@@ -747,6 +795,8 @@ class Explorer:
         word = re.sub(r"[^a-z0-9]", "", text)
         if word in POT_WORDS:
             return {"type": "pot"}
+        if word in VOTE_WORDS:
+            return {"type": "vote"}
         for name in self.names:
             if word in name["words"]:
                 return {"type": "address", "id": name["address"], "name": name["name"]}
@@ -794,6 +844,8 @@ class Explorer:
                 return {"names": [{"name": n["name"], "address": n["address"]} for n in self.names]}
             case ["pot"]:
                 return self.pot()
+            case ["vote"]:
+                return self.vote()
             case ["latest"]:
                 return self.latest()
             case ["token", token, "holders"] if HASH.fullmatch(token):
@@ -850,7 +902,7 @@ def make_handler(explorer, pages, site=None):
             if url.path.startswith("/api/"):
                 return self.handle_api(lambda: explorer.answer(url.path, parse_qs(url.query)))
             if url.path == "/site.json" and site:
-                return self.reply_json(200, site)
+                return self.reply_json(200, {**site, "launch": explorer.site_launch(site["launch"]), "chain": units(explorer.votes["token_fee"]) if explorer.votes else 1_000_000_000})
             name = pages.get(url.path, url.path[1:])
             file = STATIC / name
             # Only files directly in the folder, by exact name.
@@ -881,7 +933,7 @@ def make_handler(explorer, pages, site=None):
 
 
 def swap_site(parser, args):
-    """What the pages of a swap site need to know. rate: its fee for a swap, in hundredths of a percent. launch: its fee for a launch, in units. 0 for none."""
+    """What the pages of a swap site need to know. rate: its fee for a swap, in hundredths of a percent. launch: its fee for a launch, in units, when the chain asks the most: see site_launch(). 0 for none."""
     sites = json.loads((STATIC / "swap-sites.json").read_text(encoding="utf-8"))
     site = next((s for s in sites if args.swap_name in (None, s["name"])), None)
     if not site:

@@ -69,6 +69,35 @@ test("choosing coins: nothing is lost and the fee is at least the minimum", () =
   assert.throws(() => core.choose([], 0n, true), /not-enough/);
   assert.throws(() => core.choose([coin(1e9)], 11999n), /too-small/);
 });
+test("choosing coins that vote: nothing is lost, old votes are always replaced", () => {
+  const coin = (value, ballot) => ({ value: BigInt(value), ...ballot ? { ballot: { vote: 1, answer: "keep" } } : {} }), sum = (list, key = "value") => list.reduce((total, x) => total + x[key], 0n);
+  const many = (most, ballot) => Array.from({ length: Math.floor(Math.random() * most) }, () => coin(200000 + Math.floor(Math.random() * 10 ** (4 + Math.random() * 7)), ballot));
+  let failed = 0;
+  for (let round = 0; round < 3000; ++round) {
+    const held = many(40, true), coins = many(80), answer = round % 5 ? "halve" : null, amount = !answer || round % 7 === 0 ? null : BigInt(100000 + Math.floor(Math.random() * 10 ** (5 + Math.random() * 7)));
+    let parts;
+    try { parts = core.chooseVote(held, coins, 1, answer, amount); } catch (e) {
+      ++failed;
+      assert.equal(e.message, answer ? "not-enough" : "no-votes");
+      assert.ok(!answer || amount === null || sum(held) + sum(coins) < amount + 50000n * 125n);
+      continue;
+    }
+    const chosen = parts.flatMap(part => part.chosen), votes = sum(parts, "votes");
+    assert.equal(new Set(chosen).size, chosen.length);
+    assert.ok(held.every(c => chosen.includes(c)));
+    for (const part of parts) {
+      assert.ok(part.chosen.length <= core.MAX_INPUTS);
+      assert.equal(sum(part.chosen), part.outputs[0].value + part.fee + part.change);
+      assert.equal(part.fee, core.minimumFee(part.chosen.length, [...part.outputs, ...part.change ? [{}] : []]));
+      assert.ok(part.outputs[0].value >= core.DUST && (part.change === 0n || part.change >= core.DUST));
+      assert.deepEqual(part.outputs[0].ballot, part.votes ? { vote: 1, answer: "halve" } : undefined);
+    }
+    if (amount !== null) assert.ok(votes > amount - core.MIN_VOTE && votes < amount + core.DUST + 1000n);
+    if (!answer) assert.deepEqual([votes, chosen.length], [0n, held.length]);
+    if (answer && amount === null) assert.equal(chosen.length, held.length + coins.length);
+  }
+  assert.ok(failed > 10 && failed < 1500);
+});
 test("transactions: size, fresh randomness, and never a coin of someone else", async () => {
   const seed = await core.deriveSeed(zero, false, 0), address = await core.deriveAddress(zero, false, 0);
   const input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed };
@@ -78,6 +107,16 @@ test("transactions: size, fresh randomness, and never a coin of someone else", a
   assert.equal(first.txid, second.txid);
   assert.notEqual(first.hex, second.hex);
   await assert.rejects(core.makeTransaction([{ ...input, address: outputs[0].address }], outputs), /another key/);
+});
+test("a ballot: the script that the node counts, the size, and no crumbs back", async () => {
+  const seed = await core.deriveSeed(zero, false, 0), address = await core.deriveAddress(zero, false, 0), ballot = { vote: 258, answer: "double" }, outputs = [{ address, value: 5n, ballot }];
+  const input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed }, { hex } = await core.makeTransaction([input], outputs);
+  assert.equal(hex.length / 2, core.txSize(1, outputs));
+  assert.ok(hex.includes("2905020100000375" + "0020")); // 41 bytes: a push of vote 258 and answer 3, OP_DROP, and the owner
+  await core.makeTransaction([{ ...input, ballot }], outputs); // a ballot can be spent, by its owner
+  for (const bad of [{ vote: -1, answer: "keep" }, { vote: 2 ** 31, answer: "keep" }, { vote: 1.5, answer: "keep" }, { vote: 1, answer: "x" }, { vote: 1, answer: "toString" }]) await assert.rejects(core.makeTransaction([input], [{ address, value: 5n, ballot: bad }]), /bad vote/);
+  const both = core.minimumFee(1, [{ ballot }, {}]);
+  for (const [rest, change] of [[0n, 0n], [core.DUST - 1n, 0n], [core.DUST, core.DUST]]) assert.equal(core.chooseVote([], [{ value: core.COIN + both + rest }], 1, "keep", core.COIN)[0].change, change);
 });
 test("locks: the script is that of OP_CHECKLOCKTIMEVERIFY, and the size and fee are right", async () => {
   const seed = await core.deriveSeed(zero, false, 0), until = 1_800_000_000, address = await core.lockedAddress(seed, until);

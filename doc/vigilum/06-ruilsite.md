@@ -145,7 +145,7 @@ Niet getest: Brave, het toestemmingsvenster van Chrome zelf, het echte internet 
 - Een ruil kost samen 0,50%. Wie dat te veel vindt, gaat naar een site die minder vraagt.
 - Niemand is verplicht de sitekost te betalen: wie zelf een opdracht maakt met de node, betaalt ze niet.
 - Ook de 5,4 VGLM is te vermijden, door het token rechtstreeks in de extensie te starten.
-- De 10 VGLM voor de keten is een vast aantal. Wordt VGLM veel duurder of goedkoper, dan wordt een tokenstart dat ook. Dit moet vóór mainnet nog beslist worden.
+- De 10 VGLM voor de keten is het begin. Later kunnen houders daarover stemmen, tussen 0,01 en 10 VGLM; de 5,4 VGLM van de site beweegt dan mee: zie [08-stemmen.md](08-stemmen.md).
 - De inkomsten zijn onzeker en kunnen nul zijn. Hierop hoort geen belofte aan anderen te steunen.
 - Wordt de ruilsite gehackt, dan kan de aanvaller het adres van de sitekost vervangen. De gebruiker verliest daardoor hooguit 1%, maar het project loopt inkomsten mis.
 - Wie een kost vraagt voor ruilen, kan sneller als dienstverlener gelden onder MiCA dan wie alleen software aanbiedt. Er kan ook belasting op komen. **Vraag dit aan een jurist voor de ruilsite publiek gaat.** Dit is geen juridisch advies.

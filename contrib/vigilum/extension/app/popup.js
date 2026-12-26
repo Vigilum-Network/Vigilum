@@ -6,6 +6,7 @@
 import * as core from "./core.js";
 import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, t, wallet } from "./ui.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
+import { voteLine, voteScreen } from "./vote.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
 
 // --- First use ---
@@ -56,9 +57,9 @@ function restore() {
 
 // --- Daily use ---
 function home() {
-  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
-  show(el("div", { className: "soft" }, t("Saldo", "Balance")), balance, waiting,
-    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Instellingen", "Settings"), settings)),
+  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
+  show(el("div", { className: "soft" }, t("Saldo", "Balance")), balance, waiting, votes,
+    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Stemmen", "Vote"), () => voteScreen()), button(t("Instellingen", "Settings"), settings)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
   const update = async () => {
@@ -67,6 +68,7 @@ function home() {
       if (mine !== current()) return;
       balance.textContent = coins(data.balance);
       waiting.textContent = data.waiting ? t("Nog niet in een blok: ", "Not in a block yet: ") + coins(data.waiting) : "";
+      votes.textContent = voteLine(data);
       error.textContent = "";
       list.replaceChildren(...data.payments.slice(0, 20).map(p => el("li", {},
         el("a", { href: `${wallet.server}/explorer#/tx/${p.txid}`, target: "_blank", rel: "noreferrer" }, p.height === null ? t("wacht op een blok", "waiting for a block") : t("blok ", "block ") + p.height),
@@ -186,4 +188,7 @@ language.onclick = async () => {
 };
 await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
 go.home = home;
-if (!await wallet.load()) welcome(); else if (!openRequest(new URLSearchParams(location.hash.slice(1)))) home();
+if (!await wallet.load()) welcome(); else {
+  const request = new URLSearchParams(location.hash.slice(1));
+  if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();
+}

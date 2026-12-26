@@ -114,7 +114,7 @@
         el("p", {}, t(`Lukt je ruil niet, dan krijg je je inleg terug en betaal je alleen de netwerkkost. Ruil je rechtstreeks in de extensie, dan is er geen kost van ${site.name}. Andere ruilsites kunnen minder vragen: `, `If your swap fails, you get back what you put in and only pay the network fee. If you swap directly in the extension, there is no fee of ${site.name}. Other swap sites can ask less: `), el("a", { href: site.explorer + "/#swap" }, t("bekijk de lijst", "see the list")), "."),
         site.address ? el("p", {}, t(`De kost van ${site.name} komt altijd aan bij `, `The fee of ${site.name} always goes to `), el("a", { href: explorer("address/" + site.address) }, site.name + " Treasury"), t(". Iedereen kan daar volgen wat erin en eruit gaat, en waarvoor. De ", ". Anyone can follow there what comes in and goes out, and what for. The "), el("a", { href: explorer("pot") }, t("kostenpot van de keten", "fee pot of the chain")), t(" is iets anders: daar kan niemand aan.", " is something else: nobody can touch that.")) : null), { id: "costs" }),
       Object.assign(band(el("h2", {}, t("Zelf een token starten", "Launch your own token")), el("p", {}, t("Alle stuks worden meteen gemaakt; bijmaken kan nooit. Daarna start je een pool en kies je de eerste prijs. Zet je de pool niet vast, dan krijgt je token een waarschuwing.", "All units are made at once; more can never be made. After that you start a pool and choose the first price. If you do not lock the pool, your token gets a warning.")),
-        table([[t("Kost van een start", "Cost of a launch")], [t("Hoeveel", "How much"), "num"], [t("Voor wie", "For whom")]], [cost(t("Keten", "Chain"), coins(1e9), t("de kostenpot", "the fee pot")), ...site.launch ? [cost(site.name, coins(site.launch), t("de maker van Vigilum, voor het project", "the maker of Vigilum, for the project")), cost(el("b", {}, t("Samen", "Together")), el("b", {}, coins(1e9 + site.launch)), t("plus een kleine netwerkkost", "plus a small network fee"))] : []]),
+        table([[t("Kost van een start", "Cost of a launch")], [t("Hoeveel", "How much"), "num"], [t("Voor wie", "For whom")]], [cost(t("Keten", "Chain"), coins(site.chain), t("de kostenpot", "the fee pot")), ...site.launch ? [cost(site.name, coins(site.launch), t("de maker van Vigilum, voor het project", "the maker of Vigilum, for the project")), cost(el("b", {}, t("Samen", "Together")), el("b", {}, coins(site.chain + site.launch)), t("plus een kleine netwerkkost", "plus a small network fee"))] : []]),
         el("p", {}, t("Start je een token rechtstreeks in de extensie, dan betaal je alleen de keten.", "If you launch a token directly in the extension, you only pay the chain.")), ASK(t("Token starten", "Launch a token"), "ask=launch" + (site.launch ? `&site=${site.address}&fee=${site.launch}` : ""), true)), { id: "launch" }),
     ] };
   }
@@ -152,6 +152,7 @@
     const [, kind, id] = location.hash.split("/");
     let parts, fill;
     try {
+      Object.assign(site, await (await fetch("/site.json")).json()); // the cost of a launch can change after a vote
       if (kind === "token") {
         const made = await token(encodeURIComponent(id));
         if (!made) return;

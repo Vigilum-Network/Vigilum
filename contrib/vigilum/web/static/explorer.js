@@ -25,14 +25,14 @@
   const state = n => n === 0 ? t("Gezien, wacht op een blok (gemiddeld 20 seconden)", "Seen, waiting for a block (20 seconds on average)")
     : number(n) + (n === 1 ? t(" bevestiging", " confirmation") : t(" bevestigingen", " confirmations")) + (n > 180 ? t(": ook veilig voor grote bedragen", ": also safe for large amounts") : n >= 9 ? t(": genoeg voor kleine bedragen", ": enough for small amounts") : t(": wacht nog even", ": wait a little longer"));
 
-  const KIND = { payment: () => t("Betaling", "Payment"), token: () => t("Tokens verstuurd", "Tokens sent"), order: () => t("Opdracht voor een pool", "Order for a pool"), settlement: () => t("Afrekening van pools", "Settlement of pools"), launch: () => t("Nieuw token", "New token") };
+  const KIND = { payment: () => t("Betaling", "Payment"), token: () => t("Tokens verstuurd", "Tokens sent"), order: () => t("Opdracht voor een pool", "Order for a pool"), vote: () => t("Stem", "Vote"), settlement: () => t("Afrekening van pools", "Settlement of pools"), launch: () => t("Nieuw token", "New token") };
   const kind = x => el("span", { className: "tag " + x.kind }, KIND[x.kind]());
   const tabs = (now, list) => el("nav", { className: "tabs" }, ...list.map(([key, text, href]) => { const a = el("a", { href }, text); if (key === now) a.setAttribute("aria-current", "page"); return a; }));
   const pages = (page, count, href) => count > 25 ? el("p", { className: "row" }, page ? el("a", { className: "go", href: href(page - 1) }, t("Vorige", "Previous")) : null, el("span", { className: "place" }, t(`Pagina ${number(page + 1)} van ${number(Math.ceil(count / 25))}`, `Page ${number(page + 1)} of ${number(Math.ceil(count / 25))}`)), (page + 1) * 25 < count ? el("a", { className: "go", href: href(page + 1) }, t("Volgende", "Next")) : null) : null;
   const tokenCell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
 
   /** The lists of the explorer, above the pages that are a list. */
-  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
+  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ["vote", t("Stemmen", "Votes"), "#/vote"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
   async function home(before) {
     const [s, list, last10] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : "")), before ? null : api("latest")]);
     const numbers = facts([
@@ -76,7 +76,7 @@
       : i.order?.token ? el("span", {}, ORDER[i.order.kind], tokenLink(known.get(i.order.token)),
           i.order.site ? el("div", {}, t("Kost van de site: ", "Fee of the site: "), number(i.order.site_rate / 100, 2) + t("% voor ", "% for "), link("address", i.order.site)) : "")
       : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
-    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? link("address", i.address) : el("span", {}, i.lock ? t("Dit hoort bij een slot tot ", "This belongs to a lock until ") + when(i.lock) : i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? el("span", {}, link("address", i.address), i.ballot ? el("div", {}, el("a", { href: "#/vote" }, t(`Stem in stemming ${i.ballot.vote + 1}`, `Vote in vote ${i.ballot.vote + 1}`)), ": " + ANSWER[i.ballot.answer]()) : "") : el("span", {}, i.lock ? t("Dit hoort bij een slot tot ", "This belongs to a lock until ") + when(i.lock) : i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],
@@ -117,6 +117,51 @@
       p.blocks.length ? table([[t("Blok", "Block")], [t("Tijd", "Time")], [t("Erbij", "Added"), "num"], [t("Daarna in de pot", "In the pot after that"), "num wide"]], p.blocks.map(b => [link("block", b.height, number(b.height)), ago(b.time), change(b.change), coins(b.pot)])) : el("p", {}, t("Nog niets.", "Nothing yet.")),
       named ? el("p", {}, t("Niet hetzelfde als ", "Not the same as "), el("a", { href: "#/address/" + named.address }, named.name), t(": dat is een echte wallet, van de maker van de ruilsite.", ": that is a real wallet, of the maker of the swap site.")) : null];
   }
+  const ANSWER = { halve: () => t("de helft", "half"), keep: () => t("hetzelfde", "the same"), double: () => t("het dubbele", "double") };
+  const least = (a, b) => a < b ? a : b;
+  /** What an answer makes of the cost, with the same limits as in src/consensus/vote.cpp. */
+  const after = (answer, v) => answer === "halve" ? Math.max(Math.floor(v.token_fee / 2), v.lowest) : answer === "double" ? least(v.token_fee * 2, v.highest) : v.token_fee;
+  const bar = (part, whole) => { const i = el("i"); i.style.width = whole ? least(100, 100 * part / whole) + "%" : "0"; return el("div", { className: "track" }, i); };
+  /** The result of a vote that was counted. The node says what the cost became, this only says why. */
+  const outcome = v => {
+    const { halve, keep, double: twice, needed } = v.vote, sum = halve + keep + twice;
+    return sum < needed || !sum ? t("Te weinig stemmen: niets verandert", "Too few votes: nothing changes") : ![halve, keep, twice].some(part => part * 3 >= sum * 2) ? t("Geen twee derde: niets verandert", "No two thirds: nothing changes")
+      : v.next_token_fee === v.token_fee ? t(`Blijft ${coins(v.token_fee)}`, `Stays ${coins(v.token_fee)}`) : t(`Van ${coins(v.token_fee)} naar ${coins(v.next_token_fee)}`, `From ${coins(v.token_fee)} to ${coins(v.next_token_fee)}`);
+  };
+  /** The votes about the cost of a token. The node counts them; this page shows what it says. */
+  async function vote() {
+    const v = await api("vote"), { vote: now, phase } = v;
+    const at = block => { const left = block - v.height, date = new Date(Date.now() + left * 20000); return el("span", {}, t("blok ", "block ") + number(block), t(", ongeveer ", ", about ") + date.toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", left > 4320 ? { dateStyle: "long" } : { dateStyle: "medium", timeStyle: "short" })); };
+    const PHASE = { before: t("nog niet begonnen", "not started yet"), voting: t("bezig: je kunt stemmen", "open: you can vote"), holding: t("stemmen is voorbij, straks wordt er geteld", "voting is over, counting comes next"), counted: t("geteld", "counted"), waiting: t("geen, wacht op de volgende", "none, waiting for the next one") };
+    const head = [el("h1", {}, t("Stemmen over de tokenkost", "Voting about the token cost")), lists("vote"), facts([[t("Een token starten kost nu", "Launching a token costs now"), coins(v.token_fee)], [t("Stemming", "Vote"), now ? now.number + 1 + ": " + PHASE[phase] : t("niet op deze keten", "not on this chain")]])];
+    const fixed = [el("h2", { className: "gap" }, t("Hier kan niemand over stemmen", "Nobody can vote about this")), el("ul", {}, ...[
+      t("Het maximum van 54 000 000 VGLM, en de uitgifte in 54 jaar.", "The maximum of 54 000 000 VGLM, and the issuance in 54 years."), t("De fee pot en hoe die verdeeld wordt.", "The fee pot and how it is divided."),
+      t("Munten van iemand afnemen, bevriezen of terugdraaien.", "Taking, freezing or reversing the coins of somebody."), t("De handtekeningen en de bloktijd van 20 seconden.", "The signatures and the block time of 20 seconds.")].map(text => el("li", {}, text))),
+      el("p", {}, t("De kost van een token blijft altijd tussen 0,01 en 10 VGLM, wat de uitslag ook is.", "The cost of a token always stays between 0.01 and 10 VGLM, whatever the result."))];
+    if (!now) return [...head, ...fixed];
+    const open = phase === "voting", busy = open || phase === "holding", sum = now.halve + now.keep + now.double, parts = [...head];
+    if (v.next_token_fee !== v.token_fee) parts.push(el("p", { className: "box" }, t("De uitslag staat vast. De kost wordt ", "The result is final. The cost becomes "), el("strong", {}, coins(v.next_token_fee)), t(" vanaf ", " from "), at(now.change), "."));
+    if (busy) {
+      parts.push(el("h2", {}, t("De stand", "The count so far")), el("div", { className: "answers" }, ...Object.keys(ANSWER).map(key => el("div", { id: "answer-" + key }, el("div", { className: "line" }, el("strong", {}, `${ANSWER[key]()[0].toUpperCase()}${ANSWER[key]().slice(1)}: ${coins(after(key, v))}${key !== "keep" && after(key, v) === v.token_fee ? t(" (dat is de grens)", " (that is the limit)") : ""}`), el("span", {}, `${coins(now[key], true)} (${percent(now[key], sum)})`)), bar(now[key], sum))),
+        el("div", { className: "quorum" }, el("div", { className: "line" }, el("strong", {}, t("Genoeg stemmers?", "Enough voters?"), " ", sum && sum >= now.needed ? t("Ja", "Yes") : t("Nog niet", "Not yet")), el("span", {}, t(`${coins(sum, true)} van de nodige ${coins(now.needed, true)}`, `${coins(sum, true)} of the needed ${coins(now.needed, true)}`))), bar(sum, now.needed))),
+        el("p", {}, t("Er verandert alleen iets als minstens 10% van alle VGLM in omloop meedoet en minstens twee derde van de stemmen hetzelfde wil.", "Something changes only if at least 10% of all VGLM in circulation takes part and at least two thirds of the votes want the same.")),
+        info([[t("Stemmen kan tot en met", "You can vote until"), at(now.voting_ends)], [t("Er wordt geteld na", "Votes are counted after"), at(now.count)], [t("Een nieuwe kost geldt vanaf", "A new cost starts at"), at(now.change)]]));
+    } else parts.push(info([[phase === "before" ? t("De eerste stemming begint in", "The first vote starts in") : t("De volgende stemming begint in", "The next vote starts in"), at(phase === "before" ? now.start : now.next)]]));
+    if (open) {
+      const ask = el("button", { type: "button", className: "main" }, t("Stem met je wallet", "Vote with your wallet"));
+      ask.dataset.vigilum = "ask=vote";
+      parts.push(el("h2", { className: "gap" }, t("Zelf stemmen", "Vote yourself")), root.dataset.vigilumWallet ? el("p", {}, ask) : el("p", {}, t("Open de Vigilum-extensie in je browser en kies Stemmen. Deze site hoeft daar niets voor te weten.", "Open the Vigilum extension in your browser and choose Vote. This site does not have to know anything for that.")),
+        el("p", {}, t("Je munten blijven van jou: je wallet stuurt ze naar jezelf, met je antwoord erbij. Geef ze niet uit tot er geteld is, anders telt je stem niet. Een stem kost alleen de gewone netwerkkost.", "Your coins stay yours: your wallet sends them to yourself, with your answer. Do not spend them until the votes are counted, or your vote does not count. A vote costs only the ordinary network fee.")));
+    }
+    parts.push(el("h2", { className: "gap" }, t("Eerdere uitslagen", "Earlier results")), v.past.length ? table([[t("Stemming", "Vote")], [t("Uitslag", "Result")], [t("Helft", "Half"), "num wide"], [t("Hetzelfde", "Same"), "num wide"], [t("Dubbel", "Double"), "num wide"], [t("Meegedaan / nodig", "Took part / needed"), "num wide"]],
+      v.past.map(p => [link("block", p.vote.count, number(p.vote.number + 1)), outcome(p), ...["halve", "keep", "double"].map(key => coins(p.vote[key], true)), `${number((p.vote.halve + p.vote.keep + p.vote.double) / 1e8)} / ${number(p.vote.needed / 1e8)}`])) : el("p", {}, t("Er is nog niet geteld.", "Nothing has been counted yet.")));
+    parts.push(...fixed, el("h2", { className: "gap" }, t("Goed om te weten", "Good to know")), el("ul", {}, ...[
+      t("Wie veel VGLM heeft, beslist meer. Dat geldt ook voor de maker van Vigilum.", "Whoever has much VGLM decides more. That is also true for the maker of Vigilum."),
+      t("Iedereen kan zien welke munten stemmen. De munten in één stem hebben dezelfde eigenaar.", "Everybody can see which coins vote. The coins in one vote have the same owner."),
+      t("Munten in een pool of op een exchange stemmen niet voor jou.", "Coins in a pool or at an exchange do not vote for you."),
+      t("Elke node telt zelf, uit de keten. Met een eigen node kijk je alles na: vigilum-cli getvoteinfo.", "Every node counts for itself, from the chain. With your own node you can check everything: vigilum-cli getvoteinfo.")].map(text => el("li", {}, text))));
+    return parts;
+  }
   async function address(id, page) {
     const a = await api(`address/${id}?page=${page}`);
     if (a.named) return treasury(a, id, page);
@@ -124,14 +169,14 @@
     const changes = p => el("div", {}, ...p.tokens.map(i => tokenAmount(i, known, true)), p.change || !p.tokens.length ? change(p.change) : null);
     const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), changes(p)])),
       ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), changes(x)])];
-    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
+    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.ballots.length ? [[t("Hiervan met een stem", "Of this, with a vote"), el("div", {}, ...a.ballots.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "#/vote" }, t(`stemming ${b.vote + 1}`, `vote ${b.vote + 1}`)), ", ", ANSWER[b.answer]())))]] : []), ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
       ...a.locks.length ? [[t("Vastgezet", "Locked"), el("div", {}, ...a.locks.map(l => el("div", {}, tokenAmount(l, known), t("tot ", "until ") + when(l.until) + " ", link("address", l.address, shortId(l.address)))))]] : []]),
       el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
       rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
       a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
   }
   async function tokens(page, text) {
-    const word = text && await api("search?q=" + encodeURIComponent(text)).catch(() => null), other = word && (word.type === "pot" ? ["#/pot", "Fee pot"] : word.name ? ["#/address/" + word.id, word.name] : null);
+    const word = text && await api("search?q=" + encodeURIComponent(text)).catch(() => null), other = word && (word.type === "pot" ? ["#/pot", "Fee pot"] : word.type === "vote" ? ["#/vote", t("de stemmingen", "the votes")] : word.name ? ["#/address/" + word.id, word.name] : null);
     const list = await api(`tokens?page=${page}&q=${encodeURIComponent(text)}`);
     if (other && !list.tokens.length) { location.replace(other[0]); return null; }
     const next = list.tokens.length === 25 ? `#/tokens/${page + 1}` + (text && "/" + text) : null;
@@ -179,7 +224,7 @@
         const made = await token(encodeURIComponent(id), ["transactions", "pool"].includes(page) ? page : "holders", Number(rest) || 0);
         if (!made) return;
         ({ parts, after } = made);
-      } else parts = kind === "pot" ? await pot() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : kind === "blocks" ? 999999999 : 0);
+      } else parts = kind === "pot" ? await pot() : kind === "vote" ? await vote() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : kind === "blocks" ? 999999999 : 0);
     } catch (e) {
       parts = [el("h1", {}, t("Niet gevonden", "Not found")), el("p", {}, e.message === "not found" || e.message === "bad request" ? t("Dit blok, deze betaling, dit adres of dit token bestaat niet op deze keten.", "This block, payment, address or token does not exist on this chain.") : t("De node antwoordt nu niet. Probeer het zo opnieuw.", "The node does not answer right now. Try again soon.")), more(t("Naar de laatste blokken", "To the latest blocks"), "#/")];
     }
@@ -194,7 +239,7 @@
     if (/^[A-Za-z0-9]{1,10}$/.test(text) && !/^[0-9]+$/.test(text)) { location.hash = "#/tokens/0/" + text.toUpperCase(); return; } // the symbol of a token
     try {
       const found = await api("search?q=" + encodeURIComponent(text));
-      if (found.type === "pot") location.hash = "#/pot"; else if (found.type === "token") location.hash = "#/token/" + found.id; else location.hash = `#/${found.type}/${found.id}`;
+      if (["pot", "vote"].includes(found.type)) location.hash = "#/" + found.type; else if (found.type === "token") location.hash = "#/token/" + found.id; else location.hash = `#/${found.type}/${found.id}`;
     } catch {
       location.hash = "#/block/x";
     }
@@ -207,6 +252,6 @@
     await show();
   });
   document.addEventListener("language", show);
-  setInterval(() => { if (!location.hash.split("/")[1]) show(); }, 10000);
+  setInterval(() => { if (["", "vote"].includes(location.hash.split("/")[1] || "")) show(); }, 10000);
   api("names").then(answer => { known = answer.names; }).catch(() => {}).then(show);
 }

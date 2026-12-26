@@ -359,7 +359,7 @@ class ExplorerTest(BitcoinTestFramework):
 
         self.log.info("The swap site: its own page and fee, the same data")
         site = self.ask("/site.json", port=self.swap_port)
-        assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "address": self.site, "explorer": None})
+        assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "chain": 1_000_000_000, "address": self.site, "explorer": None})
         assert b"swap.js" in self.ask("/", port=self.swap_port)
         assert_equal(self.ask("/api/tokens", port=self.swap_port), self.ask("/api/tokens"))
         for path in ("/explorer", "/explorer.html", "/index.html", "/server.py"):

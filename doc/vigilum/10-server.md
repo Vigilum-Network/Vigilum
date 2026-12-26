@@ -60,6 +60,13 @@ Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen a
 ## Downloads, contact en privacy
 
 - Zet wat `downloads.sh` maakt in `/opt/vigilum/downloads`. De pagina "Meedoen" toont ze dan vanzelf. Alleen wat in `SHA256SUMS` staat, is te downloaden. Caddy verstuurt de bestanden.
+- De eigenaar ondertekent `SHA256SUMS` met `ssh-keygen`, dat in Windows en Linux zit. Zijn sleutel staat alleen bij hem, achter een wachtwoordzin, en nooit op een server:
+  - sleutel maken: `ssh-keygen -t ed25519 -a 200 -f vigilum_downloads`
+  - ondertekenen: `ssh-keygen -Y sign -f vigilum_downloads -n vigilum-downloads SHA256SUMS`
+  - de publieke sleutel, in `vigilum-signers`: `vigilum namespaces="vigilum-downloads" ssh-ed25519 AAAA...`
+  - Staan `SHA256SUMS.sig` en `vigilum-signers` in de map, dan toont de pagina "Meedoen" hoe je de handtekening controleert.
+- Zet het controlegetal van die sleutel ook op andere plaatsen, zoals GitHub en X. Wie de site overneemt, kan daar anders zijn eigen sleutel tonen.
+- Deze handtekening (Ed25519) is niet bestand tegen een grote kwantumcomputer. Dat raakt alleen de downloads, niet de munten: transacties gebruiken ML-DSA-44.
 - Het contactadres op de pagina "Privacy" komt uit `/etc/vigilum/site.conf`, met de regel `CONTACT=--contact naam@voorbeeld.org`.
 - De site onthoudt een internetadres alleen in het werkgeheugen, tot de limiet van die bezoeker weer vol is. Het logboek van Caddy laat adressen weg. Verander je dat, pas dan ook de privacytekst aan.
 

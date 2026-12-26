@@ -98,14 +98,26 @@ class LimitsTest(BitcoinTestFramework):
             head, _, body = self.raw(f"{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode(), port).partition(b"\r\n\r\n")
             return head, body
         about = json.loads(get("/about.json")[1])
-        assert_equal(about, {"contact": "leak@example.org", "downloads": [{"name": n, "size": len(files[n]), "sha256": hashlib.sha256(files[n]).hexdigest()} for n in ("vigilum-extension.zip", "small.txt")]})
+        assert_equal(about, {"contact": "leak@example.org", "signed": False, "downloads": [{"name": n, "size": len(files[n]), "sha256": hashlib.sha256(files[n]).hexdigest()} for n in ("vigilum-extension.zip", "small.txt")]})
         head, body = get("/download/vigilum-extension.zip")
         assert body == files["vigilum-extension.zip"]
         assert b"Content-Disposition: attachment" in head and b"nosniff" in head
         head, body = get("/download/vigilum-extension.zip", "HEAD")
         assert b"Content-Length: 3000000" in head and not body
-        for name in ("not-in-list.txt", ".hidden", "gone.zip", "../outside", "%2e%2e/outside", "/etc/passwd", "SHA256SUMS", "", "..", "vigilum-extension.zip/"):
+        for name in ("not-in-list.txt", ".hidden", "gone.zip", "../outside", "%2e%2e/outside", "/etc/passwd", "SHA256SUMS", "SHA256SUMS.sig", "", "..", "vigilum-extension.zip/"):
             assert_equal(self.ask(f"/download/{name}", port), 404)
+
+        self.log.info("The signature is there only when all its files are")
+        for name in ("SHA256SUMS.sig", "vigilum-signers"):
+            assert_equal(json.loads(get("/about.json")[1])["signed"], False)
+            assert_equal(self.ask("/download/SHA256SUMS", port), 404)
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(name.encode())
+        assert_equal(json.loads(get("/about.json")[1])["signed"], True)
+        assert_equal(get("/download/SHA256SUMS")[1].decode(), "\n".join(lines) + "\n")
+        for name in ("SHA256SUMS.sig", "vigilum-signers"):
+            assert_equal(get(f"/download/{name}")[1], name.encode())
+        assert_equal(self.ask("/download/not-in-list.txt", port), 404)
 
         self.log.info("Slow downloads take only their own places")
         slow = []
@@ -123,7 +135,7 @@ class LimitsTest(BitcoinTestFramework):
 
         self.log.info("Without a folder there are no downloads, and that is no error")
         self.start_server(p2p_port(9))
-        assert b'{"downloads": [], "contact": null}' in self.raw(b"GET /about.json HTTP/1.1\r\nConnection: close\r\n\r\n", p2p_port(9))
+        assert b'{"downloads": [], "signed": false, "contact": null}' in self.raw(b"GET /about.json HTTP/1.1\r\nConnection: close\r\n\r\n", p2p_port(9))
         assert_equal(self.ask("/download/small.txt", p2p_port(9)), 404)
 
         self.log.info("Visitors are forgotten as soon as there is no reason to remember them")

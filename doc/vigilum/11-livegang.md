@@ -54,7 +54,7 @@ Gratis kan ook: iemand met een computer die altijd aan staat en poort 15454 open
 **Nog niet goed genoeg voor de livegang:**
 
 - Een los Windows-programma is er niet. Windows 11 blokkeert programma's zonder digitale handtekening, en die kost geld. Zet die beveiliging nooit uit.
-- De bestanden zijn niet ondertekend. Een controlegetal helpt tegen een kapotte download, niet tegen iemand die de site overneemt. Daarvoor is een sleutel nodig die de eigenaar zelf bewaart.
+- De definitieve bestanden moeten nog ondertekend worden. De eigenaar maakt daarvoor zelf een sleutel (`knoppen/sleutel-maken.cmd`) en ondertekent met `knoppen/ondertekenen.cmd`. Zie `10-server.md`.
 - De extensie staat niet in de Chrome Web Store. Mensen moeten haar uitgepakt laden, in de ontwikkelaarsmodus. Een winkelaccount maakt de eigenaar zelf.
 - De downloadpagina is klaar, maar op de server staan nog geen bestanden.
 
@@ -66,7 +66,7 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 
 1. De keuzes uit deel 1.
 2. Tweede server huren (eigenaar) en afgesloten inrichten.
-3. Meldingen instellen in de app ntfy (gekozen op 26 december 2026). De eigenaar zet de geheime naam van het kanaal zelf op de server, met een knop die nog gemaakt wordt.
+3. Meldingen instellen in de app ntfy (gekozen op 26 december 2026). De eigenaar zet de geheime naam van het kanaal zelf op de server, met `knoppen/meldingen.cmd`.
 4. Alles nog eens samen testen, met beide servers.
 
 **De dag zelf, na "zet het testnet live"**
@@ -76,7 +76,7 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 3. DNS instellen bij Porkbun: `vigilum.network`, `www`, `seed` en `x9.seed`.
 4. Poorten 80, 443 en 15454 openen, en Caddy aanzetten voor HTTPS.
 5. Van buiten testen: site, extensie, en een node van iemand anders.
-6. Broncode en downloads online zetten. Pas daarna aankondigen.
+6. Downloads laten ondertekenen door de eigenaar. Broncode en downloads online zetten, en het controlegetal van de sleutel ook op GitHub en X. Pas daarna aankondigen.
 
 **Terugdraaien kan:** de poorten dicht en Caddy uit, dan is de site weg. Wat mensen al hebben gedownload, haal je niet terug.
 

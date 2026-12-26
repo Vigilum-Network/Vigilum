@@ -56,6 +56,7 @@ WORK_WAIT = 5 # seconds to wait for one of these
 QUERY_TIME = 5 # seconds for the questions of one request to the index
 MAX_MEMPOOL = 5000
 MAX_DOWNLOADS = 32 # at the same time. On the internet Caddy sends these files, not this server
+SIGNATURE = ("SHA256SUMS", "SHA256SUMS.sig", "vigilum-signers")
 DOWNLOAD = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]{0,79})")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (height INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, txs INTEGER NOT NULL, size INTEGER NOT NULL);
@@ -1075,6 +1076,11 @@ def downloads(folder):
         return []
 
 
+def signed(folder):
+    """Whether the owner put a signature next to the list. It is for visitors to check: this server could say anything."""
+    return bool(folder) and all((folder / name).is_file() for name in SIGNATURE)
+
+
 def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=None):
     limits = limits or Limits()
 
@@ -1137,7 +1143,7 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
                 limits.work.release()
 
         def download(self, name):
-            if name not in {file["name"] for file in downloads(folder)}:
+            if name not in {file["name"] for file in downloads(folder)} and not (name in SIGNATURE and signed(folder)):
                 return self.reply(404, b"Not found", "text/plain")
             if not limits.downloads.acquire(blocking=False):
                 return self.reply(503, b"The server is busy", "text/plain")
@@ -1173,7 +1179,7 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
             if url.path == "/site.json" and site:
                 return self.reply_json(200, {**site, "launch": explorer.site_launch(site["launch"]), "chain": units(explorer.votes["token_fee"]) if explorer.votes else 1_000_000_000})
             if url.path == "/about.json" and not site:
-                return self.reply_json(200, {"downloads": downloads(folder), "contact": contact})
+                return self.reply_json(200, {"downloads": downloads(folder), "signed": signed(folder), "contact": contact})
             if url.path.startswith("/download/") and not site:
                 return self.download(url.path[len("/download/"):])
             name = pages.get(url.path, url.path[1:])

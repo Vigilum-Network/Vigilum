@@ -21,6 +21,13 @@ ip -n "$NET" addr add 60.1.1.20/24 dev line; ip -n "$NET" link set line up
 ip -n "$NET-seed" addr add "$SEED/24" dev line; ip -n "$NET-seed" link set line up
 
 (cd "$OUT" && sha256sum --quiet -c SHA256SUMS); ok $? "the checksums are right"
+if [ -e "$OUT/SHA256SUMS.sig" ]; then
+  verify() { ssh-keygen -Y verify -f "$OUT/vigilum-signers" -I vigilum -n vigilum-downloads -s "$OUT/SHA256SUMS.sig"; }
+  verify < "$OUT/SHA256SUMS"; ok $? "the signature is right"
+  ! { cat "$OUT/SHA256SUMS"; echo x; } | verify >/dev/null 2>&1; ok $? "the signature is not right for another list"
+else
+  echo "     these downloads are not signed"
+fi
 [ "$bad" = 0 ] || exit 1 # without the files the other checks say nothing
 tar -xzf "$OUT/vigilum-testnet-linux-x86_64.tar.gz" -C "$T/linux"
 python3 - "$OUT" "$T" <<'P'

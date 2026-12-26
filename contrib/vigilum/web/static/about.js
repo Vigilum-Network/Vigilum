@@ -18,6 +18,8 @@
       box.querySelector(".size").textContent = file.size < 1e6 ? Math.ceil(file.size / 1e3) + " kB" : (file.size / 1e6).toFixed(1).replace(".", t(",", ".")) + " MB";
     }
     document.getElementById("sums").replaceChildren(...about.downloads.flatMap(f => [el("dt", {}, f.name), el("dd", { className: "id" }, f.sha256)]));
+    document.getElementById("signed").hidden = !about.signed;
+    document.getElementById("unsigned").hidden = about.signed;
     gets.hidden = false;
     document.getElementById("none").hidden = true;
   };

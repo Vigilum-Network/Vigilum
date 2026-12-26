@@ -5,6 +5,7 @@
 #
 # Mine on a second computer: run a node that connects to the first computer only, and the miner.
 # Without a connection the miner waits. Otherwise this computer would make a chain of its own.
+# VIGILUM_PUBLIC=1: take part in the public testnet instead. The node finds others by itself, and opens no port at home.
 # Settings: VIGILUM_SECOND_DIR, VIGILUM_THREADS, VIGILUM_LIGHT=1 (256 MB), VIGILUM_SECOND_RPC.
 export LC_ALL=C
 set -uo pipefail
@@ -17,7 +18,8 @@ mkdir -p "$DIR/node" "$BIN"
 exec 9>"$DIR/lock"
 if ! flock -n 9; then echo "Vigilum draait al op deze computer."; exit 1; fi
 
-echo "Vigilum testnet, tweede computer. Niet geauditeerd. Testmunten hebben geen waarde."
+public="${VIGILUM_PUBLIC:-}"
+echo "Vigilum testnet${public:+, meedoen via internet}. Niet geauditeerd. Testmunten hebben geen waarde."
 if ! command -v sha256sum >/dev/null || ! (cd "$HERE" && sha256sum --quiet -c programma.sha256); then echo "Het pakket is beschadigd of niet volledig. Kopieer de map opnieuw."; exit 1; fi
 if ! cmp -s "$HERE/programma.sha256" "$BIN/programma.sha256"; then
   echo "Programma's klaarzetten..."
@@ -38,10 +40,15 @@ ask() { # file, question, pattern, what is wrong
     echo "$4"
   done
 }
-ask first "Adres van de eerste pc, bijvoorbeeld 192.168.0.10" '^[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]{1,5})?$' "Dit is geen netwerkadres. Het bestaat uit vier getallen met punten."
+if [ "$public" != 1 ]; then ask first "Adres van de eerste pc, bijvoorbeeld 192.168.0.10" '^[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]{1,5})?$' "Dit is geen netwerkadres. Het bestaat uit vier getallen met punten."; fi
 ask reward "Naar welk adres gaan de beloningen (tvglm1...)" '^tvglm1[0-9a-z]{59}$' "Dit is geen Vigilum-testnetadres. Kopieer een ontvangstadres uit je extensie."
-first="$(cat "$DIR/first")" reward="$(cat "$DIR/reward")"
-if [[ "$first" != *:* ]]; then first="$first:15465"; fi
+reward="$(cat "$DIR/reward")"
+if [ "$public" = 1 ]; then first="het netwerk" gone="Er is geen verbinding meer" help="Werkt je internet?" network=()
+else
+  first="$(cat "$DIR/first")" gone="De eerste pc is weg" help="Draait Vigilum op de eerste pc, en is ze daar opengezet voor de tweede pc?"
+  if [[ "$first" != *:* ]]; then first="$first:15465"; fi
+  network=(-connect="$first" -dnsseed=0)
+fi
 
 cli() { "$BIN/vigilum-cli" -testnet4 -datadir="$DIR/node" -rpcport="$RPC" "$@" 9>&- 2>/dev/null; }
 miner=''
@@ -56,7 +63,7 @@ finish() {
 }
 trap finish INT TERM HUP
 
-if ! "$BIN/vigilumd" -testnet4 -daemonwait -datadir="$DIR/node" -connect="$first" -listen=0 -rpcport="$RPC" -dnsseed=0 -natpmp=0 9>&- >"$DIR/start.log" 2>&1; then
+if ! "$BIN/vigilumd" -testnet4 -daemonwait -datadir="$DIR/node" "${network[@]}" -listen=0 -rpcport="$RPC" -natpmp=0 9>&- >"$DIR/start.log" 2>&1; then
   echo "De node start niet. Laatste melding:"; tail -n 5 "$DIR/start.log"; finish 1
 fi
 
@@ -71,7 +78,7 @@ while true; do
     missing=0
     if [ -n "$miner" ] && ! kill -0 "$miner" 2>/dev/null; then echo "De miner stopte en begint opnieuw."; miner=''; fi
     if [ -z "$miner" ]; then
-      # Mine only on the chain of the first computer: wait until this node has all its blocks.
+      # Mine only on the chain of the others: wait until this node has all its blocks.
       read -r blocks headers top < <(echo "$(cli getblockcount) $(cli getblockchaininfo | awk -F'[:,]' '/"headers"/{print $2+0}') $(cli getpeerinfo | awk -F'[:,]' '/"synced_headers"/{if ($2+0>m) m=$2+0} END{print m+0}')")
       if [ "${top:-0}" -gt 0 ] && [ "${blocks:-0}" = "${headers:-x}" ] && [ "$blocks" -ge "$top" ]; then
         echo "Verbonden. Blok $blocks. Minen begint; stoppen doe je met Ctrl+C."
@@ -81,9 +88,11 @@ while true; do
     fi
   else
     missing=$((missing + 1))
+    # The node looks for others when it starts. If the internet did not work then, it needs a push.
+    if [ "$public" = 1 ] && (( missing % 15 == 0 )); then cli addnode seed.vigilum.network onetry; fi
     if [ "$missing" = 5 ]; then
-      if [ -n "$miner" ]; then echo "De eerste pc is weg. De miner wacht tot die terug is."; pause_miner
-      else echo "Nog geen verbinding met $first. Draait Vigilum op de eerste pc, en is ze daar opengezet voor de tweede pc?"; fi
+      if [ -n "$miner" ]; then echo "$gone. De miner wacht tot die terug is."; pause_miner
+      else echo "Nog geen verbinding met $first. $help"; fi
     fi
   fi
   sleep 2 9>&- & wait $!

@@ -6,9 +6,12 @@ Wants=network-online.target
 [Service]
 User=vigilum
 Group=vigilum
-ExecStart=/opt/vigilum/bin/vigilumd -conf=/etc/vigilum/vigilum.conf -datadir=/var/lib/vigilum -rpccookieperms=group
+# The website can read the cookie, and nothing else of the node. The log goes to the journal.
+ExecStart=/opt/vigilum/bin/vigilumd -conf=/etc/vigilum/vigilum.conf -datadir=/var/lib/vigilum -rpccookiefile=/run/vigilum/cookie -rpccookieperms=group -nodebuglogfile -printtoconsole
+RuntimeDirectory=vigilum
+RuntimeDirectoryMode=0750
 StateDirectory=vigilum
-StateDirectoryMode=0750
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=300

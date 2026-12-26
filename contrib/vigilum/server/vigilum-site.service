@@ -7,7 +7,7 @@ Wants=vigilum-node.service
 # Another user than the node, that can only read the cookie of the node.
 User=vigilum-site
 Group=vigilum
-ExecStart=/usr/bin/python3 -I /opt/vigilum/web/server.py --behind-proxy --rpc-port 15453 --cookie /var/lib/vigilum/testnet4/.cookie --database /var/lib/vigilum-site/explorer.sqlite --questions /etc/vigilum/questions.json
+ExecStart=/usr/bin/python3 -I /opt/vigilum/web/server.py --behind-proxy --rpc-port 15453 --cookie /run/vigilum/cookie --database /var/lib/vigilum-site/explorer.sqlite --questions /etc/vigilum/questions.json
 StateDirectory=vigilum-site
 StateDirectoryMode=0700
 Restart=on-failure

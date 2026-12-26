@@ -1,6 +1,6 @@
 # De site op internet zetten
 
-Stand: 26 december 2026. Nog niets staat openbaar. Vigilum is niet geauditeerd.
+Stand: 26 december 2026. Er staat nog niets openbaar. Vigilum is niet geauditeerd.
 
 ## Hoe het in elkaar zit
 
@@ -45,7 +45,23 @@ Met Caddy 2.11.9 (die in Ubuntu 24.04 is te oud), de echte instellingen en een l
 - Wie de server zelf overneemt, kan de site veranderen. De extensie controleert daarom zelf wat ze tekent.
 - De site is niet door anderen nagekeken.
 
+## Op de server
+
+`contrib/vigilum/server/install.sh` zet node, website en (uitgeschakeld) Caddy neer, elk onder een eigen gebruiker. Sinds 26 december 2026 draait dit op de server, **afgesloten**: van buiten is alleen de beheerpoort 22 open, de node heeft geen verbindingen (`listen=0` en `connect=0` in `/etc/vigilum/vigilum.conf`) en Caddy staat uit. De aanvalstest slaagt daar ook, en na een herstart komt alles vanzelf terug. Er staan 30 proefblokken in die voor de livegang weg moeten.
+
+## Andere mensen verbinden
+
+Een nieuwe node zoekt `seed.vigilum.network` op (eerst `x9.seed.vigilum.network`). Achter die naam moeten **minstens twee nodes** staan die altijd aan zijn. Een node geeft namelijk een dag lang dezelfde adreslijst, dus in een klein netwerk kent een nieuwe deelnemer soms alleen wat achter de naam staat. Valt de enige startnode dan uit, dan staat die deelnemer alleen; het script stopt de miner dan tot er weer verbinding is.
+
+Wie meedoet met `VIGILUM_PUBLIC=1 second-computer.sh` hoeft thuis geen poort open te zetten.
+
+Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen achter een eigen router, met 200 ms vertraging en 1% verlies. Een nieuw huis had alle blokken na ongeveer 4 seconden, nieuwe blokken waren binnen een seconde overal, en alles ging door toen een startpunt uitviel. Dit is nagebootst; over het echte internet is nog niet getest.
+
 ## Nog te doen voor de livegang
 
-- Alles op de server zetten, met alleen de poorten 22, 80, 443 en die van het netwerk open.
+- Een tweede startpunt kiezen: een tweede server, of iemand met een node die altijd aan staat.
+- De namen `seed` en `x9.seed` in de DNS zetten.
+
+- Schone keten, daarna de poorten 80, 443 en 15454 openen en Caddy aanzetten.
+- Downloads voor andere mensen maken.
 - Het domein laten verwijzen naar de server.

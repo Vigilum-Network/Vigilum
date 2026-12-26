@@ -373,7 +373,8 @@ public:
         bech32_hrp = "tvglm";
 
         vFixedSeeds.clear();
-        vSeeds.clear(); // Vigilum has no DNS seeds yet: use -addnode/-connect
+        vSeeds.clear();
+        vSeeds.emplace_back("seed.vigilum.network."); // a node that knows other nodes
 
         fDefaultConsistencyChecks = false;
         m_is_mockable_chain = false;

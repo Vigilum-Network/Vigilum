@@ -35,6 +35,10 @@ Verder: hooguit 256 verbindingen en 12 zoekvragen tegelijk, en elke zoekvraag st
 
 `test/functional/tool_vigilum_limits.py` valt de site op deze punten aan.
 
+## HTTPS geprobeerd
+
+Met Caddy 2.11.9 (die in Ubuntu 24.04 is te oud), de echte instellingen en een losse testketen: HTTPS met TLS 1.2 en 1.3, http en www sturen door, verborgen verzoeken geweigerd, limieten per bezoeker ook met een vals adres, en 600 trage bezoekers die na 10 seconden verbroken worden terwijl de site bleef werken. Zelf draaien: `sudo unshare -n contrib/vigilum/server/test-caddy.py <caddy> <lege map>`. Het echte certificaat voor vigilum.network kan pas als het domein naar de server wijst.
+
 ## Wat dit niet oplost
 
 - Een grote aanval vanaf duizenden computers (DDoS). Daar is een dienst voor de server nodig.
@@ -43,6 +47,5 @@ Verder: hooguit 256 verbindingen en 12 zoekvragen tegelijk, en elke zoekvraag st
 
 ## Nog te doen voor de livegang
 
-- De Caddy-instellingen met de echte Caddy proberen (2.11.9 of nieuwer; die in Ubuntu 24.04 is te oud).
 - Alles op de server zetten, met alleen de poorten 22, 80, 443 en die van het netwerk open.
 - Het domein laten verwijzen naar de server.

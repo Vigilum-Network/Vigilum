@@ -30,10 +30,15 @@ cp -r --no-preserve=mode,ownership "$HERE/../web" /opt/vigilum/web.new
 rm -rf /opt/vigilum/web.new/__pycache__ /opt/vigilum/web
 mv /opt/vigilum/web.new /opt/vigilum/web
 
+install -m 644 "$HERE/../monitor.py" /opt/vigilum/monitor.py
+install -d -m 755 /opt/vigilum/downloads # put here what downloads.sh makes
+
 # Settings that are there already are yours, so they stay.
+[ -e /etc/vigilum/monitor.conf ] || install -m 644 "$HERE/monitor.conf" /etc/vigilum/monitor.conf
+[ -e /etc/vigilum/notify ] || install -m 600 /dev/null /etc/vigilum/notify
 [ -e /etc/vigilum/vigilum.conf ] || install -m 644 "$HERE/vigilum.conf" /etc/vigilum/vigilum.conf
 [ -e /etc/vigilum/questions.json ] || echo "[]" > /etc/vigilum/questions.json
-install -m 644 "$HERE/vigilum-node.service" "$HERE/vigilum-site.service" /etc/systemd/system/
+install -m 644 "$HERE/vigilum-node.service" "$HERE/vigilum-site.service" "$HERE/vigilum-monitor.service" "$HERE/vigilum-monitor.timer" /etc/systemd/system/
 
 if [ -n "$CADDY" ]; then
   id caddy >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/caddy --shell /usr/sbin/nologin caddy

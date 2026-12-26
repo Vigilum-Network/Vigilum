@@ -3,6 +3,9 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Attack the website: hidden requests, too many requests, visitors that pretend to be others, and slow ones."""
+import hashlib
+import importlib.util
+import json
 import os
 import re
 import socket
@@ -69,10 +72,71 @@ class LimitsTest(BitcoinTestFramework):
         self.servers = []
         try:
             self.attack()
+            self.downloads()
         finally:
             for server in self.servers:
                 server.kill()
                 server.wait()
+
+    def downloads(self):
+        self.log.info("Downloads: only what is in the list, and the page tells what there is")
+        folder = os.path.join(self.options.tmpdir, "downloads")
+        os.mkdir(folder)
+        files = {"vigilum-extension.zip": os.urandom(3_000_000), "small.txt": b"x", "not-in-list.txt": b"secret", ".hidden": b"secret"}
+        for name, data in files.items():
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(data)
+        os.symlink("/etc/passwd", os.path.join(self.options.tmpdir, "outside"))
+        port = p2p_port(8)
+        lines = [f"{hashlib.sha256(files[n]).hexdigest()}  {n}" for n in ("vigilum-extension.zip", "small.txt", ".hidden")]
+        lines += [f"{'0' * 64}  gone.zip", f"{'0' * 64}  ../outside", f"{'0' * 64}  /etc/passwd", "nonsense"]
+        with open(os.path.join(folder, "SHA256SUMS"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        self.start_server(port, "--downloads", folder, "--contact", "leak@example.org")
+
+        def get(path, method="GET"):
+            head, _, body = self.raw(f"{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode(), port).partition(b"\r\n\r\n")
+            return head, body
+        about = json.loads(get("/about.json")[1])
+        assert_equal(about, {"contact": "leak@example.org", "downloads": [{"name": n, "size": len(files[n]), "sha256": hashlib.sha256(files[n]).hexdigest()} for n in ("vigilum-extension.zip", "small.txt")]})
+        head, body = get("/download/vigilum-extension.zip")
+        assert body == files["vigilum-extension.zip"]
+        assert b"Content-Disposition: attachment" in head and b"nosniff" in head
+        head, body = get("/download/vigilum-extension.zip", "HEAD")
+        assert b"Content-Length: 3000000" in head and not body
+        for name in ("not-in-list.txt", ".hidden", "gone.zip", "../outside", "%2e%2e/outside", "/etc/passwd", "SHA256SUMS", "", "..", "vigilum-extension.zip/"):
+            assert_equal(self.ask(f"/download/{name}", port), 404)
+
+        self.log.info("Slow downloads take only their own places")
+        slow = []
+        for _ in range(40):
+            s = socket.create_connection(("127.0.0.1", port), timeout=10)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.sendall(b"GET /download/vigilum-extension.zip HTTP/1.1\r\nHost: x\r\n\r\n")
+            slow.append(s)
+        self.wait_until(lambda: self.ask("/download/small.txt", port) == 503)
+        assert_equal(self.ask("/api/names", port), 200)
+        assert_equal(self.ask("/join", port), 200)
+        for s in slow:
+            s.close()
+        self.wait_until(lambda: self.ask("/download/small.txt", port) == 200)
+
+        self.log.info("Without a folder there are no downloads, and that is no error")
+        self.start_server(p2p_port(9))
+        assert b'{"downloads": [], "contact": null}' in self.raw(b"GET /about.json HTTP/1.1\r\nConnection: close\r\n\r\n", p2p_port(9))
+        assert_equal(self.ask("/download/small.txt", p2p_port(9)), 404)
+
+        self.log.info("Visitors are forgotten as soon as there is no reason to remember them")
+        spec = importlib.util.spec_from_file_location("server", os.path.join(self.contrib, "web", "server.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(module)
+        limiter = module.Limiter(100, 10)
+        for i in range(50):
+            limiter.allow(f"visitor {i}")
+        time.sleep(0.2)
+        limiter.allow("last")
+        assert_equal(list(limiter.left), ["last"])
 
     def attack(self):
         self.contrib = os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum")

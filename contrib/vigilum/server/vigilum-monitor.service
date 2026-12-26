@@ -1,0 +1,34 @@
+[Unit]
+Description=Look whether Vigilum works
+After=vigilum-site.service
+
+[Service]
+Type=oneshot
+# Its own user, that can read nothing of the node or the website. The address for messages is a secret of root.
+DynamicUser=yes
+LoadCredential=notify:/etc/vigilum/notify
+EnvironmentFile=/etc/vigilum/monitor.conf
+ExecStart=/usr/bin/python3 -I /opt/vigilum/monitor.py --state ${STATE_DIRECTORY}/state.json --notify-file ${CREDENTIALS_DIRECTORY}/notify $WATCH
+StateDirectory=vigilum-monitor
+TimeoutStartSec=120
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

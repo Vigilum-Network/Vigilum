@@ -137,3 +137,6 @@ main>.band:first-child h1{font-size:clamp(38px,5vw,62px)}.two h3{margin-bottom:.
 .plot[hidden]{display:none}#how .gap{margin:64px 0 .5em}.facts+.mute{margin:16px 0 30px}#mine .facts{margin:22px 0}#mine+form{margin-bottom:34px}
 @media(max-width:560px){nav{gap:4px 15px;font-size:15px}}
 .who{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 12px}.mini{min-height:36px;padding:4px 14px;font-size:14px}
+.gets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:30px 0}.gets[hidden],.box[hidden]{display:none}.gets .box{margin:0}.gets h2,.about h2{font-size:27px}.about .two{margin-block:44px;gap:44px 60px}.about .two p+p{margin-top:.8em}.gets ol{padding-left:1.3em}.gets li{margin-bottom:.6em}.gets code{overflow-wrap:anywhere;color:var(--aurora);font:15px/1.5 Consolas,ui-monospace,monospace}#sums dt{font-weight:600}#sums dd{margin:0 0 12px;overflow-wrap:anywhere;font:14px/1.5 Consolas,ui-monospace,monospace;color:var(--mist)}
+@media(max-width:980px){.gets{grid-template-columns:minmax(0,1fr)}}
+footer a{color:inherit}

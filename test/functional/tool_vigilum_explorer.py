@@ -418,7 +418,7 @@ class ExplorerTest(BitcoinTestFramework):
                 self.ask("/api/tx", body=body, code=400)
             except (BrokenPipeError, ConnectionResetError):
                 assert len(body) > 1_000_000 # refused before it was sent
-        for path in ("/", "/explorer", "/dao", "/network", "/coins", "/trade", "/how", "/join"):
+        for path in ("/", "/explorer", "/dao", "/network", "/coins", "/trade", "/how", "/join", "/privacy"):
             page = self.ask(path)
             assert_equal([page.count(part) for part in (b"<html", b"<nav>", b"<footer>", b"</html>", b"<!-- ")], [1, 1, 1, 1, 0])
         for path in ("/header.html", "/footer.html", "/network.html"):

@@ -15,7 +15,9 @@ import http.client
 import ipaddress
 import json
 import math
+import os
 import re
+import shutil
 import sqlite3
 import sys
 import threading
@@ -30,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json"}
-PAGES = {"/": "index.html", "/explorer": "explorer.html", **{f"/{name}": f"{name}.html" for name in ("dao", "network", "coins", "trade", "how", "join")}}
+PAGES = {"/": "index.html", "/explorer": "explorer.html", **{f"/{name}": f"{name}.html" for name in ("dao", "network", "coins", "trade", "how", "join", "privacy")}}
 PARTS = {b"<!-- header -->": "header.html", b"<!-- footer -->": "footer.html"} # the same on all pages
 SWAP_PAGES = {"/": "swap.html"} # of a swap site, that can run beside this one or alone
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -53,6 +55,8 @@ MAX_WORK = 12 # requests for data at the same time, fewer than the node has thre
 WORK_WAIT = 5 # seconds to wait for one of these
 QUERY_TIME = 5 # seconds for the questions of one request to the index
 MAX_MEMPOOL = 5000
+MAX_DOWNLOADS = 32 # at the same time. On the internet Caddy sends these files, not this server
+DOWNLOAD = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]{0,79})")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (height INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, txs INTEGER NOT NULL, size INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS txs (txid TEXT PRIMARY KEY, height INTEGER NOT NULL, pos INTEGER NOT NULL);
@@ -1004,6 +1008,8 @@ class Limiter:
             now = time.monotonic()
             left, when = self.left.pop(visitor, (self.burst, now))
             left = min(self.burst, left + (now - when) * self.rate)
+            while self.left and next(iter(self.left.values()))[1] + self.burst / self.rate < now:
+                self.left.popitem(last=False) # it has everything back, so there is no reason to remember who it was
             allowed = left >= 1
             self.left[visitor] = (left - allowed, now)
             if len(self.left) > MAX_VISITORS:
@@ -1028,6 +1034,7 @@ class Limits:
         self.proxy = proxy
         self.asks, self.pages, self.sends = Limiter(RATE, BURST), Limiter(PAGE_RATE, PAGE_BURST), Limiter(SEND_RATE, SEND_BURST)
         self.work = threading.BoundedSemaphore(MAX_WORK)
+        self.downloads = threading.BoundedSemaphore(MAX_DOWNLOADS)
 
 
 class Server(ThreadingHTTPServer):
@@ -1058,7 +1065,17 @@ class Server(ThreadingHTTPServer):
             traceback.print_exc()
 
 
-def make_handler(explorer, pages, site=None, limits=None):
+def downloads(folder):
+    """The files that contrib/vigilum/downloads.sh made: only what is in its list."""
+    try:
+        lines = (folder / "SHA256SUMS").read_text(encoding="ascii").splitlines() if folder else []
+        found = [m for m in map(DOWNLOAD.fullmatch, lines) if m]
+        return [{"name": m[2], "size": (folder / m[2]).stat().st_size, "sha256": m[1]} for m in found if (folder / m[2]).is_file()]
+    except (OSError, ValueError):
+        return []
+
+
+def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=None):
     limits = limits or Limits()
 
     class Handler(BaseHTTPRequestHandler):
@@ -1068,9 +1085,16 @@ def make_handler(explorer, pages, site=None, limits=None):
         sys_version = ""
 
         def reply(self, code, body, kind, cache="no-store"):
+            self.start(code, len(body), kind, cache)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def start(self, code, size, kind, cache="no-store", *more):
             self.send_response(code)
             self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(size))
+            for name, value in more:
+                self.send_header(name, value)
             self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -1084,8 +1108,6 @@ def make_handler(explorer, pages, site=None, limits=None):
             if getattr(self, "path", "").startswith("/api/"):
                 self.send_header("Access-Control-Allow-Origin", "*") # public data, for wallets
             self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
 
         def reply_json(self, code, value):
             self.reply(code, json.dumps(value).encode(), "application/json")
@@ -1114,6 +1136,19 @@ def make_handler(explorer, pages, site=None, limits=None):
             finally:
                 limits.work.release()
 
+        def download(self, name):
+            if name not in {file["name"] for file in downloads(folder)}:
+                return self.reply(404, b"Not found", "text/plain")
+            if not limits.downloads.acquire(blocking=False):
+                return self.reply(503, b"The server is busy", "text/plain")
+            try:
+                with open(folder / name, "rb") as file:
+                    self.start(200, os.fstat(file.fileno()).st_size, "application/octet-stream", "no-store", ("Content-Disposition", "attachment"))
+                    if self.command != "HEAD":
+                        shutil.copyfileobj(file, self.wfile)
+            finally:
+                limits.downloads.release()
+
         def answer_api(self, work):
             try:
                 self.reply_json(200, work())
@@ -1137,6 +1172,10 @@ def make_handler(explorer, pages, site=None, limits=None):
                 return self.reply(429, b"Too many requests", "text/plain")
             if url.path == "/site.json" and site:
                 return self.reply_json(200, {**site, "launch": explorer.site_launch(site["launch"]), "chain": units(explorer.votes["token_fee"]) if explorer.votes else 1_000_000_000})
+            if url.path == "/about.json" and not site:
+                return self.reply_json(200, {"downloads": downloads(folder), "contact": contact})
+            if url.path.startswith("/download/") and not site:
+                return self.download(url.path[len("/download/"):])
             name = pages.get(url.path, url.path[1:])
             file = STATIC / name
             # Only files directly in the folder, by exact name.
@@ -1203,10 +1242,14 @@ def main():
     parser.add_argument("--miner-names", type=Path, help="a file with names of other miners: an address and a name on each line")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--questions", type=Path, help="a file with questions for advice: see doc/vigilum/08-stemmen.md")
+    parser.add_argument("--downloads", type=Path, help="a folder made by contrib/vigilum/downloads.sh, to offer on the page to join")
+    parser.add_argument("--contact", help="the e-mail address on the page about privacy")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     parser.add_argument("--behind-proxy", action="store_true", help="a web server on this computer is in front of this one, and gives the address of the visitor in X-Forwarded-For. Without such a server, never use this: then anybody can pretend to be somebody else")
     args = parser.parse_args()
+    if args.contact and not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", args.contact):
+        parser.error("--contact must be an e-mail address")
     limits = Limits(args.behind_proxy)
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
@@ -1219,7 +1262,7 @@ def main():
         threading.Thread(target=swap.serve_forever, daemon=True).start()
         print(f"{site['name']}: http://{args.listen}:{args.swap_port}", flush=True)
     print(f"http://{args.listen}:{args.port}", flush=True)
-    Server((args.listen, args.port), make_handler(explorer, PAGES, limits=limits)).serve_forever()
+    Server((args.listen, args.port), make_handler(explorer, PAGES, limits=limits, folder=args.downloads, contact=args.contact)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -57,6 +57,23 @@ Wie meedoet met `VIGILUM_PUBLIC=1 second-computer.sh` hoeft thuis geen poort ope
 
 Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen achter een eigen router, met 200 ms vertraging en 1% verlies. Een nieuw huis had alle blokken na ongeveer 4 seconden, nieuwe blokken waren binnen een seconde overal, en alles ging door toen een startpunt uitviel. Dit is nagebootst; over het echte internet is nog niet getest.
 
+## Downloads, contact en privacy
+
+- Zet wat `downloads.sh` maakt in `/opt/vigilum/downloads`. De pagina "Meedoen" toont ze dan vanzelf. Alleen wat in `SHA256SUMS` staat, is te downloaden. Caddy verstuurt de bestanden.
+- Het contactadres op de pagina "Privacy" komt uit `/etc/vigilum/site.conf`, met de regel `CONTACT=--contact naam@voorbeeld.org`.
+- De site onthoudt een internetadres alleen in het werkgeheugen, tot de limiet van die bezoeker weer vol is. Het logboek van Caddy laat adressen weg. Verander je dat, pas dan ook de privacytekst aan.
+
+## Bewaking
+
+`monitor.py` kijkt elke minuut of de site antwoordt, of er nieuwe blokken komen, of de node verbindingen heeft, of het certificaat geldig blijft en of de schijf niet vol raakt. Pas als iets twee keer na elkaar fout is, gaat er een bericht weg. Daarna volgt om de 6 uur een herinnering, en een bericht als het opgelost is.
+
+- Wat hij bekijkt, staat in `/etc/vigilum/monitor.conf`.
+- Het adres voor berichten staat in `/etc/vigilum/notify`, bijvoorbeeld een onderwerp bij de gratis app ntfy. Dat adres is geheim. Zonder adres staan de meldingen alleen in het logboek: `journalctl -u vigilum-monitor`.
+- Aanzetten: `systemctl enable --now vigilum-monitor.timer`. Hij staat nu uit, want op een afgesloten server komen er geen nieuwe blokken.
+- Een server die uitvalt, kan zelf niets melden. Laat daarom een tweede server naar de eerste kijken: `WATCH=--site https://vigilum.network --node seed.vigilum.network:15454`.
+
+Test: `python3 contrib/vigilum/test-monitor.py`.
+
 ## Nog te doen voor de livegang
 
 Het volledige overzicht, met de keuzes, de kosten en de volgorde, staat in `11-livegang.md`.

@@ -49,11 +49,13 @@ try:
     subprocess.run([B+"/vigilum-cli",*N,"generatetodescriptor","5","raw(0020"+"11"*32+")#"+run(B+"/vigilum-cli",*N,"getdescriptorinfo","raw(0020"+"11"*32+")").stdout.split('"checksum": "')[1][:8]],check=True,stdout=subprocess.DEVNULL)
     ps.append(subprocess.Popen([sys.executable,"-I",S+"/web/server.py","--behind-proxy","--rpc-port","19999","--cookie",T+"/node/regtest/.cookie","--database",T+"/x.sqlite","--interval","1"],stdout=subprocess.DEVNULL,stderr=open(T+"/site.log","w")))
     conf=open(S+"/server/Caddyfile").read().replace("admin off","admin off\n\tskip_install_trust"); open(T+"/Caddyfile","w").write(conf)
-    env={**os.environ,"XDG_DATA_HOME":T+"/d","XDG_CONFIG_HOME":T+"/c","VIGILUM_SITE":H,"VIGILUM_WWW":"www."+H}
+    env={**os.environ,"XDG_DATA_HOME":T+"/d","XDG_CONFIG_HOME":T+"/c","VIGILUM_SITE":H,"VIGILUM_WWW":"www."+H,"VIGILUM_DOWNLOADS":T+"/downloads"}
+    os.mkdir(T+"/downloads"); open(T+"/downloads/a.zip","wb").write(os.urandom(20_000_000)); open(T+"/outside","w").write("secret")
     ps.append(subprocess.Popen([CADDY,"run","--config",T+"/Caddyfile","--adapter","caddyfile"],env=env,stdout=subprocess.DEVNULL,stderr=open(T+"/caddy.log","w")))
     for _ in range(40):
         if code(url="/api/status")=="200": break
         time.sleep(.5)
+    long=subprocess.Popen(["curl","-sk","-m","150","--limit-rate","200k","--interface","127.0.0.7","--resolve",f"{H}:443:127.0.0.1","-o",T+"/slow.zip","-w","%{http_code} %{time_total}",f"https://{H}/download/a.zip"],stdout=subprocess.PIPE,text=True)
     head=curl("-D","-","-o","/dev/null").lower()
     ok("page over HTTPS"," 200" in head.split("\n")[0]); ok("HTTP/2","http/2" in head.split("\n")[0])
     ok("rules for browsers",all(x in head for x in("strict-transport-security: max-age=31536000","content-security-policy: default-src 'self'","x-content-type-options: nosniff")) and "\nserver:" not in head)
@@ -61,6 +63,8 @@ try:
     h=curl("-D","-","-o","/dev/null",host="www."+H,url="/dao"); ok("www goes to the ordinary name"," 301" in h and "https://vigilum.network/dao" in h)
     for v,good in(("-tls1_1",False),("-tls1_2",True),("-tls1_3",True)):
         r=subprocess.run(["openssl","s_client","-connect","127.0.0.1:443","-servername",H,v],input="",capture_output=True,text=True); ok(f"{v[1:]} {'allowed' if good else 'refused'}",("Cipher is TLS" in r.stdout or "Cipher is ECDHE" in r.stdout)==good)
+    h=curl("-D","-","-o",T+"/a.zip",url="/download/a.zip").lower(); ok("a download","content-disposition: attachment" in h and "nosniff" in h and open(T+"/a.zip","rb").read()==open(T+"/downloads/a.zip","rb").read())
+    for p in("/download/","/download/../outside","/download/%2e%2e/outside","/download/x"): ok(f"not {p}",(c:=code("--path-as-is",url=p))!="200" and "secret" not in curl("--path-as-is",url=p),c)
     ok("compressed","zstd" in curl("-H","Accept-Encoding: zstd","-D","-","-o","/dev/null").lower())
     for p in("/","/explorer","/dao","/network","/api/blocks","/api/stats","/icon.png"): code(url=p)=="200" or bad.append(p)
     ok("all pages",not[b for b in bad if b[0]=="/"])
@@ -104,6 +108,9 @@ try:
             except TimeoutError: pass
     except OSError: end=time.time()-start
     ok("a slow payment is cut off",end and end<25,f"after {end and round(end)} s")
+    said=long.communicate(timeout=150)[0].split(); ok("a download over a slow line",said[0]=="200" and float(said[1])>60 and open(T+"/slow.zip","rb").read()==open(T+"/downloads/a.zip","rb").read(),said)
+    ps[0].terminate(); ps[0].wait(); ok("without the website there is an error",(c:=code(url="/api/names?word=private",src="127.0.0.9")) in("502","503"),c); time.sleep(1)
+    log=open(T+"/caddy.log").read(); ok("nobody is in the log",'"status":502' in log and not re.search(r"127\.0\.0\.(9|7|5|4|2)\b|remote_ip|client_ip|User-Agent|word=private",log))
     for f in("site.log",): ok("no errors in the website",not open(f"{T}/{f}").read())
 finally:
     for p in ps: p.terminate(); p.wait()

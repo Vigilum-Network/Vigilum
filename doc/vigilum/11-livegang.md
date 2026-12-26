@@ -56,7 +56,9 @@ Gratis kan ook: iemand met een computer die altijd aan staat en poort 15454 open
 - Een los Windows-programma is er niet. Windows 11 blokkeert programma's zonder digitale handtekening, en die kost geld. Zet die beveiliging nooit uit.
 - De bestanden zijn niet ondertekend. Een controlegetal helpt tegen een kapotte download, niet tegen iemand die de site overneemt. Daarvoor is een sleutel nodig die de eigenaar zelf bewaart.
 - De extensie staat niet in de Chrome Web Store. Mensen moeten haar uitgepakt laden, in de ontwikkelaarsmodus. Een winkelaccount maakt de eigenaar zelf.
-- Er is nog geen downloadpagina op de site.
+- De downloadpagina is klaar, maar op de server staan nog geen bestanden.
+
+Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking. Zie `10-server.md`.
 
 ## 5. De volgorde
 
@@ -64,10 +66,8 @@ Gratis kan ook: iemand met een computer die altijd aan staat en poort 15454 open
 
 1. De keuzes uit deel 1.
 2. Tweede server huren (eigenaar) en afgesloten inrichten.
-3. Downloadpagina maken, met de waarschuwing "niet geauditeerd".
-4. Bewaking maken: een melding als een node of de site stilvalt.
-5. Een korte tekst over privacy: welke gegevens van bezoekers de server ziet.
-6. Alles nog eens samen testen, met beide servers.
+3. Kiezen waar de meldingen van de bewaking binnenkomen, bijvoorbeeld in de gratis app ntfy op je telefoon.
+4. Alles nog eens samen testen, met beide servers.
 
 **De dag zelf, na "zet het testnet live"**
 

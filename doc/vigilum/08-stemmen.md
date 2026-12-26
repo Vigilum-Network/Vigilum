@@ -107,7 +107,7 @@ Ter vergelijking: [Decred](https://docs.decred.org/governance/consensus-rule-vot
 
 ## 8. De pagina
 
-De pagina komt op de site van de chain, dus bij de explorer en niet op ArcticOwl. Ze toont:
+De pagina komt op de site van de chain, met een eigen tab DAO, en niet op ArcticOwl. Ze toont:
 
 1. **Nu:** de tokenkost, de lopende stemming en hoeveel tijd er nog is.
 2. **De stand:** hoeveel VGLM voor elk antwoord, en of de 10% gehaald is.
@@ -145,7 +145,7 @@ Dit is geen juridisch advies.
 2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Ook stemmen met de wallet van de node. **Gebouwd: zie deel 12.**
 3. Stemmen in de extensie, en de pagina bij de explorer. **Gebouwd: zie deel 12.** Nog niet op je eigen testnet: die nodes kennen de regel nog niet.
 4. Adviesvragen. **Gebouwd: zie deel 12.**
-5. Proberen op je eigen testnet, met een stemming van een uur.
+5. Proberen op je eigen testnet, met een stemming van een uur. **Loopt sinds 26 december 2026.** Op dat testnet geldt eenmalig een korte planning: start in blok 10300, stemmen tot en met blok 10859, tellen in blok 11139, de kost verandert in blok 11420. Dat staat alleen op de tak `proefstemming`. In de gewone code blijft de eerste stemming na een jaar beginnen.
 
 ## 12. Wat gebouwd is
 
@@ -195,9 +195,9 @@ Knop **Stemmen** op het eerste scherm. Je ziet de kost, de datums en wat je nu s
 - Je stem kan een klein beetje hoger zijn dan je bedrag: een rest onder 0,00012 VGLM is te klein om terug te geven en stemt mee.
 - De extensie rekent een tokenstart met de kost van dat moment, en weigert een kost buiten 0,01 tot 10 VGLM.
 
-### De pagina bij de explorer
+### De tab DAO
 
-`/explorer#/vote`: de kost nu, de stand per antwoord, of er genoeg stemmers zijn, de datums, en de laatste twaalf uitslagen. De server vraagt alles aan de node en telt zelf niets. Stemmen doe je in de extensie; de knop op de pagina werkt alleen op een site die je zelf hebt toegelaten.
+`/dao` (de oude link `/explorer#/vote` stuurt door): de kost nu, de stand per antwoord, of er genoeg stemmers zijn, de datums, en de laatste twaalf uitslagen. De server vraagt alles aan de node en telt zelf niets. Stemmen doe je in de extensie; de knop op de pagina werkt alleen op een site die je zelf hebt toegelaten.
 
 Een ruilsite vraagt voor een start telkens hetzelfde deel van de ketenkost. Bij ArcticOwl is dat 54%: 5,4 VGLM bij een kost van 10, en 2,7 bij een kost van 5.
 

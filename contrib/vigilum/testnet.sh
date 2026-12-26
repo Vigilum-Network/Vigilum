@@ -83,7 +83,7 @@ if [ -z "$miner_address" ]; then
 fi
 { cat "$DIR/miner-addresses" 2>/dev/null; echo "$miner_address"; "$HERE/local-testnet.sh" cli 0 listreceivedbyaddress 0 false false "" true 9>&- | grep -oE 'tvglm1[0-9a-z]{59}'; } | sort -u > "$DIR/miner-addresses.new"
 mv "$DIR/miner-addresses.new" "$DIR/miner-addresses"
-python3 "$HERE/web/server.py" --swap-port 8055 --miner-addresses "$DIR/miner-addresses" --miner-names "$DIR/miner-names" --swap-address "$treasury" --treasury-notes "$DIR/treasury-notes.json" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
+python3 "$HERE/web/server.py" --swap-port 8055 --miner-addresses "$DIR/miner-addresses" --miner-names "$DIR/miner-names" --swap-address "$treasury" --treasury-notes "$DIR/treasury-notes.json" --questions "$DIR/questions.json" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
 web=$!
 for _ in $(seq 60); do if (exec 3<>/dev/tcp/127.0.0.1/8054) 2>/dev/null; then break; fi; sleep 0.5; done
 if ! kill -0 "$web" 2>/dev/null; then echo "De website start niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi

@@ -104,7 +104,8 @@ def step(state, found, now):
             after[name]["told"] = now
     for name, old in state.items():
         if name not in found and old["told"]:
-            messages.append(f"Opgelost na {max(1, round((now - old['since']) / 60))} minuten: {old['text']}")
+            minutes = max(1, round((now - old["since"]) / 60))
+            messages.append(f"Opgelost na {minutes} {'minuut' if minutes == 1 else 'minuten'}: {old['text']}")
     return messages, after
 
 
@@ -141,6 +142,10 @@ def main():
         state = json.loads(args.state.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
+    for name, old in state.items():
+        kind, _, place = name.partition(" ")
+        if kind in ("blocks", "peers") and f"site {place}" in found:
+            found[name] = old["text"] # a site that is down does not tell, so this is not solved
     messages, after = step(state, found, int(time.time()))
     for text in messages:
         print(text, flush=True)

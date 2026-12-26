@@ -70,6 +70,15 @@ with tempfile.TemporaryDirectory() as folder:
         expect(f"{name}: works again", look(), "Opgelost na ", text)
         expect(f"{name}: quiet again", look())
     status = {"age": 3000}
+    look() + look()
+    status = {"code": 503}
+    look()
+    got = look()
+    expect("a site that goes down does not solve the older problem", got, "antwoordt niet goed")
+    assert "Opgelost" not in got[0], got
+    status = {}
+    expect("both work again", look(), "geen nieuw blok", "antwoordt niet goed")
+    status = {"age": 3000}
     expect("blocks can be left out", look("--max-age", "0") + look("--max-age", "0"))
     status = {}
 

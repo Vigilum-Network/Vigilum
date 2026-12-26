@@ -12,7 +12,7 @@ Niets hiervan gaat online tot de eigenaar uitdrukkelijk zegt: "zet het testnet l
 | Wie is het tweede startpunt? | Een tweede server bij netcup, klaar en afgesloten |
 | Waar kunnen mensen een lek melden? | contact@vigilum.network |
 | Mag de naam? | Geen merk met precies de naam "Vigilum" gevonden bij EUIPO en BOIP (27 december 2026). Namen die erop lijken zijn niet onderzocht, en een jurist heeft er niet naar gekeken |
-| Waar komt de broncode? | Nog te doen: een GitHub-organisatie met de naam van het project |
+| Waar komt de broncode? | De GitHub-organisatie `Vigilum-Network`. Er staat nog niets in |
 
 ## 2. Waarom een nieuw eerste blok
 

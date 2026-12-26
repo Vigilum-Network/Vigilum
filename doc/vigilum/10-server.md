@@ -59,9 +59,10 @@ Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen a
 
 ## Nog te doen voor de livegang
 
+Het volledige overzicht, met de keuzes, de kosten en de volgorde, staat in `11-livegang.md`.
+
 - Een tweede startpunt kiezen: een tweede server, of iemand met een node die altijd aan staat.
 - De namen `seed` en `x9.seed` in de DNS zetten.
-
 - Schone keten, daarna de poorten 80, 443 en 15454 openen en Caddy aanzetten.
-- Downloads voor andere mensen maken.
+- Downloads online zetten. Er zijn proefversies.
 - Het domein laten verwijzen naar de server.

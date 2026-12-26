@@ -27,6 +27,7 @@ if ! cmp -s "$HERE/programma.sha256" "$BIN/programma.sha256"; then
   if ldd "$BIN/vigilumd" "$BIN/vigilum-miner" | grep -E "not found"; then
     echo "Er ontbreekt een bibliotheek. Voer dit uit in Ubuntu 24.04, en daarna opnieuw dit programma:"; echo "  sudo apt install libsqlite3-0"; exit 1
   fi
+  if ! "$BIN/vigilumd" -version >/dev/null 2>&1; then echo "De programma's werken niet op deze computer. Nodig: x86_64 met Ubuntu 24.04, Debian 13 of nieuwer."; exit 1; fi
   cp "$HERE/programma.sha256" "$BIN/programma.sha256"
 fi
 

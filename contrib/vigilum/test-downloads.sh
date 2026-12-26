@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026-present The Vigilum Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+#
+# Use the downloads as somebody new would, in a network of its own without internet: test-downloads.sh <folder made by downloads.sh>
+# Run it as root. It needs iproute2 and python3.
+export LC_ALL=C
+set -uo pipefail
+OUT="$(cd "${1:?a folder made by downloads.sh}" && pwd)" NET=vigilum-downloads SEED=60.1.1.10 bad=0
+T="$(mktemp -d)"
+run() { ip netns exec "$NET" "$@"; }
+ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "BAD  $2"; bad=1; fi; }
+clean() { [ -d "$T/seed" ] && seed stop >/dev/null 2>&1; pkill -TERM -f "$T/" ; sleep 2; ip netns del "$NET" 2>/dev/null; ip netns del "$NET-seed" 2>/dev/null; rm -rf "/etc/netns/$NET" "$T"; }
+trap clean EXIT
+mkdir -p "/etc/netns/$NET" "$T/seed" "$T/linux" "$T/windows" "$T/bin"
+printf '127.0.0.1 localhost\n%s seed.vigilum.network x9.seed.vigilum.network seed.vigilum.network. x9.seed.vigilum.network.\n' "$SEED" > "/etc/netns/$NET/hosts"
+for n in "$NET" "$NET-seed"; do ip netns add "$n" && ip -n "$n" link set lo up; done
+ip link add line netns "$NET" type veth peer name line netns "$NET-seed"
+ip -n "$NET" addr add 60.1.1.20/24 dev line; ip -n "$NET" link set line up
+ip -n "$NET-seed" addr add "$SEED/24" dev line; ip -n "$NET-seed" link set line up
+
+(cd "$OUT" && sha256sum --quiet -c SHA256SUMS); ok $? "the checksums are right"
+[ "$bad" = 0 ] || exit 1 # without the files the other checks say nothing
+tar -xzf "$OUT/vigilum-testnet-linux-x86_64.tar.gz" -C "$T/linux"
+python3 - "$OUT" "$T" <<'P'
+import sys, zipfile
+for n in ("vigilum-testnet-windows", "vigilum-extension"):
+    zipfile.ZipFile(f"{sys.argv[1]}/{n}.zip").extractall(f"{sys.argv[2]}/windows")
+P
+W="$T/windows/vigilum-testnet" L="$T/linux/vigilum-testnet"
+for f in "$W/start.cmd" "$W/README.txt" "$L/README.txt" "$T/windows/vigilum-extension/wallet.js"; do [ -s "$f" ] || { ok 1 "$f is there"; exit 1; }; done
+for f in programma.tar.gz programma.sha256 join.sh start.sh COPYING; do cmp -s "$W/$f" "$L/$f" || ok 1 "$f is the same for Windows and Linux"; done
+! grep -LU $'\r$' "$W/start.cmd" "$W/README.txt" | grep -q .; ok $? "the files for Windows have the line ends of Windows"
+! grep -lU $'\r' "$W"/*.sh | grep -q .; ok $? "the scripts do not"
+! grep -rlaE "localhost:8054|/home/|/Users/|/opt/" "$T/windows" "$T/linux" | grep -q .; ok $? "nothing of the computer that made them is in there"
+tar -xzf "$L/programma.tar.gz" -C "$T/bin"
+! grep -laE "/home/|/Users/|/opt/|/mnt/" "$T"/bin/* | grep -q .; ok $? "also not in the programs"
+grep -q 'DEFAULT_SERVER = "https://' "$T/windows/vigilum-extension/wallet.js"; ok $? "the extension asks a website with HTTPS"
+
+seed() { ip netns exec "$NET-seed" "$T/bin/vigilum-cli" -testnet4 -datadir="$T/seed" "$@"; }
+ip netns exec "$NET-seed" "$T/bin/vigilumd" -testnet4 -datadir="$T/seed" -daemonwait -dnsseed=0 -natpmp=0 -listenonion=0 >/dev/null; ok $? "the node starts"
+D="raw(0020$(printf '11%.0s' {1..32}))"; D="$D#$(seed getdescriptorinfo "$D" | grep '"checksum"' | cut -d'"' -f4)"
+seed generatetodescriptor 40 "$D" 1000000 >/dev/null
+address="$(seed decodescript "0020$(printf '11%.0s' {1..32})" | grep -m1 '"address"' | cut -d'"' -f4)"
+for kind in windows linux; do # the second one gets the chain with the blocks of the first
+  P="$T/$kind/vigilum-testnet" start="$(seed getblockcount)"
+  mkdir "$T/home-$kind"
+  (cd / && printf 'verkeerd\n%s\n' "$address"; sleep 100) | HOME="$T/home-$kind" VIGILUM_THREADS=1 VIGILUM_LIGHT=1 run bash "$P/start.sh" > "$T/$kind.log" 2>&1 &
+  for _ in $(seq 60); do [ "$(seed getblockcount)" -gt "$start" ] && break; sleep 0.5; done
+  [ "$(seed getblockcount)" -gt "$start" ]; ok $? "$kind: joins with only the name, and mines a block"
+  grep -q "Dit is geen Vigilum-testnetadres" "$T/$kind.log"; ok $? "$kind: refuses a wrong address"
+  grep -q "Verbonden. Blok $start\." "$T/$kind.log"; ok $? "$kind: has all $start blocks before it mines"
+  pkill -TERM -f "bash ./join.sh"
+  for _ in $(seq 40); do pgrep -f "$T/home-$kind" >/dev/null || break; sleep 0.5; done
+  ! pgrep -f "$T/home-$kind" >/dev/null; ok $? "$kind: stops the node and the miner"
+  [ "$bad" = 0 ] || tail -n 6 "$T/$kind.log"
+done
+
+mkdir "$T/broken" && cp "$L"/* "$T/broken" && printf x >> "$T/broken/programma.tar.gz"
+HOME="$T/broken" run bash "$T/broken/start.sh" </dev/null > "$T/broken.log" 2>&1; grep -q "beschadigd" "$T/broken.log"; ok $? "a damaged download does not start"
+[ "$bad" = 0 ] && echo "ALL OK" || { echo FAILED; exit 1; }

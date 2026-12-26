@@ -49,6 +49,8 @@ Met Caddy 2.11.9 (die in Ubuntu 24.04 is te oud), de echte instellingen en een l
 
 `contrib/vigilum/server/install.sh` zet node, website en (uitgeschakeld) Caddy neer, elk onder een eigen gebruiker. Sinds 26 december 2026 draait dit op de server, **afgesloten**: van buiten is alleen de beheerpoort 22 open, de node heeft geen verbindingen (`listen=0` en `connect=0` in `/etc/vigilum/vigilum.conf`) en Caddy staat uit. De aanvalstest slaagt daar ook, en na een herstart komt alles vanzelf terug. Er staan 30 proefblokken in die voor de livegang weg moeten.
 
+Sinds 27 december 2026 is er ook een back-upserver, bij een ander bedrijf en met een ander soort processor (x86). Hij is op dezelfde manier ingericht en ook afgesloten: inloggen kan alleen met een sleutel, de firewall staat aan en updates komen vanzelf. Beide servers staan in dezelfde stad. Een storing bij een van de bedrijven raakt dus maar een server, een ramp in die stad mogelijk allebei. Nog niet getest: of de twee nodes elkaar over het internet vinden en blokken doorgeven.
+
 ## Andere mensen verbinden
 
 Een nieuwe node zoekt `seed.vigilum.network` op (eerst `x9.seed.vigilum.network`). Achter die naam moeten **minstens twee nodes** staan die altijd aan zijn. Een node geeft namelijk een dag lang dezelfde adreslijst, dus in een klein netwerk kent een nieuwe deelnemer soms alleen wat achter de naam staat. Valt de enige startnode dan uit, dan staat die deelnemer alleen; het script stopt de miner dan tot er weer verbinding is.
@@ -85,7 +87,8 @@ Test: `python3 contrib/vigilum/test-monitor.py`.
 
 Het volledige overzicht, met de keuzes, de kosten en de volgorde, staat in `11-livegang.md`.
 
-- Een tweede startpunt kiezen: een tweede server, of iemand met een node die altijd aan staat.
+- De twee servers met elkaar verbinden en samen testen.
+- De bewaking op elke server ook naar de andere laten kijken.
 - De namen `seed` en `x9.seed` in de DNS zetten.
 - Schone keten, daarna de poorten 80, 443 en 15454 openen en Caddy aanzetten.
 - Downloads online zetten. Er zijn proefversies.

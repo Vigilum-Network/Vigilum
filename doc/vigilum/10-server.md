@@ -47,9 +47,9 @@ Met Caddy 2.11.9 (die in Ubuntu 24.04 is te oud), de echte instellingen en een l
 
 ## Op de server
 
-`contrib/vigilum/server/install.sh` zet node, website en (uitgeschakeld) Caddy neer, elk onder een eigen gebruiker. Sinds 26 december 2026 draait dit op de server, **afgesloten**: van buiten is alleen de beheerpoort 22 open, de node heeft geen verbindingen (`listen=0` en `connect=0` in `/etc/vigilum/vigilum.conf`) en Caddy staat uit. De aanvalstest slaagt daar ook, en na een herstart komt alles vanzelf terug. Er staan 30 proefblokken in die voor de livegang weg moeten.
+`contrib/vigilum/server/install.sh` zet node, website en (uitgeschakeld) Caddy neer, elk onder een eigen gebruiker. Sinds 26 december 2026 draait dit op de server, **afgesloten**: van buiten is alleen de beheerpoort 22 open, de node had toen geen verbindingen (`listen=0` en `connect=0` in `/etc/vigilum/vigilum.conf`) en Caddy staat uit. De aanvalstest slaagt daar ook, en na een herstart komt alles vanzelf terug. Er staan 30 proefblokken in die voor de livegang weg moeten.
 
-Sinds 27 december 2026 is er ook een back-upserver, bij een ander bedrijf en met een ander soort processor (x86). Hij is op dezelfde manier ingericht en ook afgesloten: inloggen kan alleen met een sleutel, de firewall staat aan en updates komen vanzelf. Beide servers staan in dezelfde stad. Een storing bij een van de bedrijven raakt dus maar een server, een ramp in die stad mogelijk allebei. Nog niet getest: of de twee nodes elkaar over het internet vinden en blokken doorgeven.
+Sinds 27 december 2026 is er ook een back-upserver, bij een ander bedrijf en met een ander soort processor (x86). Hij is op dezelfde manier ingericht en ook afgesloten: inloggen kan alleen met een sleutel, de firewall staat aan en updates komen vanzelf. Beide servers staan in dezelfde stad. Een storing bij een van de bedrijven raakt dus maar een server, een ramp in die stad mogelijk allebei. De twee nodes zijn over het echte internet met elkaar verbonden (`listen=1` en `connect=` met het adres van de andere). De firewall laat op poort 15454 alleen de andere server toe. De back-upserver haalde zo de 30 proefblokken op. Nog niet getest over het internet: nieuwe blokken en deelnemers van buiten.
 
 ## Andere mensen verbinden
 
@@ -87,7 +87,7 @@ Test: `python3 contrib/vigilum/test-monitor.py`.
 
 Het volledige overzicht, met de keuzes, de kosten en de volgorde, staat in `11-livegang.md`.
 
-- De twee servers met elkaar verbinden en samen testen.
+- Op beide servers de regel `connect=` weghalen en poort 15454 voor iedereen openen.
 - De bewaking op elke server ook naar de andere laten kijken.
 - De namen `seed` en `x9.seed` in de DNS zetten.
 - Schone keten, daarna de poorten 80, 443 en 15454 openen en Caddy aanzetten.

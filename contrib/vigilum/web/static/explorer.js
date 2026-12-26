@@ -1,6 +1,6 @@
 "use strict";
 {
-  const view = document.getElementById("view");
+  const view = document.getElementById("view"), dao = location.pathname === "/dao"; // the page about votes has only one view
   let known = []; // names of addresses, from the settings of this server
   const link = (kind, id, text) => {
     const name = kind === "address" && known.find(n => n.address === id)?.name, a = el("a", { href: `#/${kind}/${id}`, className: "id" }, text || id);
@@ -32,7 +32,7 @@
   const tokenCell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
 
   /** The lists of the explorer, above the pages that are a list. */
-  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ["vote", t("Stemmen", "Votes"), "#/vote"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
+  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
   async function home(before) {
     const [s, list, last10] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : "")), before ? null : api("latest")]);
     const numbers = facts([
@@ -76,7 +76,7 @@
       : i.order?.token ? el("span", {}, ORDER[i.order.kind], tokenLink(known.get(i.order.token)),
           i.order.site ? el("div", {}, t("Kost van de site: ", "Fee of the site: "), number(i.order.site_rate / 100, 2) + t("% voor ", "% for "), link("address", i.order.site)) : "")
       : el("span", {}, i.pool ? t("Pool, zoals hij was", "Pool, as it was") : t("Opdracht voor een pool", "Order for a pool"));
-    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? el("span", {}, link("address", i.address), i.ballot ? el("div", {}, el("a", { href: "#/vote" }, t(`Stem in stemming ${i.ballot.vote + 1}`, `Vote in vote ${i.ballot.vote + 1}`)), ": " + ANSWER[i.ballot.answer]()) : "", i.advice ? el("div", {}, el("a", { href: "#/vote" }, t("Stem in een adviesvraag", "Vote in a question for advice")), t(`: antwoord ${i.advice.answer + 1}`, `: answer ${i.advice.answer + 1}`)) : "") : el("span", {}, i.lock ? t("Dit hoort bij een slot tot ", "This belongs to a lock until ") + when(i.lock) : i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
+    const place = i => i.pool || i.order ? pool(i) : i.token || i.launch ? token(i) : i.address ? el("span", {}, link("address", i.address), i.ballot ? el("div", {}, el("a", { href: "/dao" }, t(`Stem in stemming ${i.ballot.vote + 1}`, `Vote in vote ${i.ballot.vote + 1}`)), ": " + ANSWER[i.ballot.answer]()) : "", i.advice ? el("div", {}, el("a", { href: "/dao" }, t("Stem in een adviesvraag", "Vote in a question for advice")), t(`: antwoord ${i.advice.answer + 1}`, `: answer ${i.advice.answer + 1}`)) : "") : el("span", {}, i.lock ? t("Dit hoort bij een slot tot ", "This belongs to a lock until ") + when(i.lock) : i.data ? t("gegevens, geen munten", "data, no coins") : t("onbekend", "unknown"));
     return [el("h1", {}, x.claim ? t("Airdrop-claim", "Airdrop claim") : x.settlement ? t("Afrekening van pools", "Settlement of pools") : t("Betaling", "Payment")), info([
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],
@@ -155,7 +155,7 @@
     const [v, { questions }] = await Promise.all([api("vote"), api("questions")]), { vote: now, phase } = v;
     const at = block => { const left = block - v.height, date = new Date(Date.now() + left * 20000); return el("span", {}, t("blok ", "block ") + number(block), t(", ongeveer ", ", about ") + date.toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", left > 4320 ? { dateStyle: "long" } : { dateStyle: "medium", timeStyle: "short" })); };
     const PHASE = { before: t("nog niet begonnen", "not started yet"), voting: t("bezig: je kunt stemmen", "open: you can vote"), holding: t("stemmen is voorbij, straks wordt er geteld", "voting is over, counting comes next"), counted: t("geteld", "counted"), waiting: t("geen, wacht op de volgende", "none, waiting for the next one") };
-    const head = [el("h1", {}, t("Stemmen", "Votes")), lists("vote"), facts([[t("Een token starten kost nu", "Launching a token costs now"), coins(v.token_fee)], [t("Stemming", "Vote"), now ? now.number + 1 + ": " + PHASE[phase] : t("niet op deze keten", "not on this chain")]])];
+    const head = [el("h1", {}, t("DAO: stemmen op Vigilum", "DAO: votes on Vigilum")), el("p", { className: "lead" }, t("Je stemt met je eigen VGLM. Je geeft je munten nooit af.", "You vote with your own VGLM. You never give your coins away.")), facts([[t("Een token starten kost nu", "Launching a token costs now"), coins(v.token_fee)], [t("Stemming", "Vote"), now ? now.number + 1 + ": " + PHASE[phase] : t("niet op deze keten", "not on this chain")]])];
     const fixed = [el("h2", { className: "gap" }, t("Hier kan niemand over stemmen", "Nobody can vote about this")), el("ul", {}, ...[
       t("Het maximum van 54 000 000 VGLM, en de uitgifte in 54 jaar.", "The maximum of 54 000 000 VGLM, and the issuance in 54 years."), t("De fee pot en hoe die verdeeld wordt.", "The fee pot and how it is divided."),
       t("Munten van iemand afnemen, bevriezen of terugdraaien.", "Taking, freezing or reversing the coins of somebody."), t("De handtekeningen en de bloktijd van 20 seconden.", "The signatures and the block time of 20 seconds.")].map(text => el("li", {}, text))),
@@ -194,14 +194,14 @@
     const changes = p => el("div", {}, ...p.tokens.map(i => tokenAmount(i, known, true)), p.change || !p.tokens.length ? change(p.change) : null);
     const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), changes(p)])),
       ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), changes(x)])];
-    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.ballots.length ? [[t("Hiervan met een stem", "Of this, with a vote"), el("div", {}, ...a.ballots.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "#/vote" }, t(`stemming ${b.vote + 1}`, `vote ${b.vote + 1}`)), ", ", ANSWER[b.answer]())))]] : []), ...(a.advice.length ? [[t("Hiervan met een advies", "Of this, with advice"), el("div", {}, ...a.advice.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "#/vote" }, t(`antwoord ${b.answer + 1}`, `answer ${b.answer + 1}`)))))]] : []), ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
+    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.ballots.length ? [[t("Hiervan met een stem", "Of this, with a vote"), el("div", {}, ...a.ballots.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`stemming ${b.vote + 1}`, `vote ${b.vote + 1}`)), ", ", ANSWER[b.answer]())))]] : []), ...(a.advice.length ? [[t("Hiervan met een advies", "Of this, with advice"), el("div", {}, ...a.advice.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`antwoord ${b.answer + 1}`, `answer ${b.answer + 1}`)))))]] : []), ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
       ...a.locks.length ? [[t("Vastgezet", "Locked"), el("div", {}, ...a.locks.map(l => el("div", {}, tokenAmount(l, known), t("tot ", "until ") + when(l.until) + " ", link("address", l.address, shortId(l.address)))))]] : []]),
       el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
       rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
       a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
   }
   async function tokens(page, text) {
-    const word = text && await api("search?q=" + encodeURIComponent(text)).catch(() => null), other = word && (word.type === "pot" ? ["#/pot", "Fee pot"] : word.type === "vote" ? ["#/vote", t("de stemmingen", "the votes")] : word.name ? ["#/address/" + word.id, word.name] : null);
+    const word = text && await api("search?q=" + encodeURIComponent(text)).catch(() => null), other = word && (word.type === "pot" ? ["#/pot", "Fee pot"] : word.type === "vote" ? ["/dao", t("de stemmingen", "the votes")] : word.name ? ["#/address/" + word.id, word.name] : null);
     const list = await api(`tokens?page=${page}&q=${encodeURIComponent(text)}`);
     if (other && !list.tokens.length) { location.replace(other[0]); return null; }
     const next = list.tokens.length === 25 ? `#/tokens/${page + 1}` + (text && "/" + text) : null;
@@ -241,8 +241,10 @@
   let turn = 0;
   async function show() {
     const mine = ++turn;
-    const [, kind, id, page, rest] = location.hash.split("/");
-    document.getElementById("query").placeholder = t("Blok, betaling, adres, token of naam", "Block, payment, address, token or name");
+    const [, kind = dao ? "vote" : undefined, id, page, rest] = location.hash.split("/");
+    if (dao && kind !== "vote") return location.assign("/explorer" + location.hash); // blocks, payments and addresses are there
+    if (!dao && kind === "vote") return location.replace("/dao");
+    if (!dao) document.getElementById("query").placeholder = t("Blok, betaling, adres, token of naam", "Block, payment, address, token or name");
     let parts, after;
     try {
       if (kind === "token") {
@@ -257,14 +259,14 @@
     view.replaceChildren(...parts.filter(Boolean));
     after?.();
   }
-  document.getElementById("search").addEventListener("submit", async event => {
+  document.getElementById("search")?.addEventListener("submit", async event => {
     event.preventDefault();
     const text = document.getElementById("query").value.trim();
     if (!text) return;
     if (/^[A-Za-z0-9]{1,10}$/.test(text) && !/^[0-9]+$/.test(text)) { location.hash = "#/tokens/0/" + text.toUpperCase(); return; } // the symbol of a token
     try {
       const found = await api("search?q=" + encodeURIComponent(text));
-      if (["pot", "vote"].includes(found.type)) location.hash = "#/" + found.type; else if (found.type === "token") location.hash = "#/token/" + found.id; else location.hash = `#/${found.type}/${found.id}`;
+      if (found.type === "vote") location.assign("/dao"); else if (found.type === "pot") location.hash = "#/pot"; else if (found.type === "token") location.hash = "#/token/" + found.id; else location.hash = `#/${found.type}/${found.id}`;
     } catch {
       location.hash = "#/block/x";
     }
@@ -277,6 +279,6 @@
     await show();
   });
   document.addEventListener("language", show);
-  setInterval(() => { if (["", "vote"].includes(location.hash.split("/")[1] || "")) show(); }, 10000);
+  setInterval(() => { if (!location.hash.split("/")[1] || dao) show(); }, 10000);
   api("names").then(answer => { known = answer.names; }).catch(() => {}).then(show);
 }

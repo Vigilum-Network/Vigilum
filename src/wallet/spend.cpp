@@ -7,7 +7,9 @@
 #include <common/messages.h>
 #include <common/system.h>
 #include <consensus/mldsa_rules.h>
+#include <chainparams.h>
 #include <consensus/token.h>
+#include <consensus/vote.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
@@ -452,6 +454,11 @@ CoinsResult AvailableCoins(const CWallet& wallet,
 
         // Outputs with tokens are not ordinary coins.
         if (Consensus::g_mldsa_rules && Consensus::IsTokenScript(output.scriptPubKey)) continue;
+
+        if (params.skip_votes && Consensus::g_mldsa_rules) {
+            const auto ballot{Consensus::GetBallot(output.scriptPubKey)};
+            if (ballot && Params().GetConsensus().votes.Holds(ballot->vote, wallet.GetLastBlockHeight() + 1)) continue;
+        }
 
         // Skip manually selected coins (the caller can fetch them directly)
         if (coinControl && coinControl->HasSelected() && coinControl->IsSelected(outpoint))
@@ -1249,7 +1256,7 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     // allowed (coins automatically selected by the wallet)
     CoinsResult available_coins;
     if (coin_control.m_allow_other_inputs) {
-        available_coins = AvailableCoins(wallet, &coin_control, coin_selection_params.m_effective_feerate, {.skip_unclaimed_airdrop = true});
+        available_coins = AvailableCoins(wallet, &coin_control, coin_selection_params.m_effective_feerate, {.skip_unclaimed_airdrop = true, .skip_votes = true});
     }
 
     // Choose coins to use

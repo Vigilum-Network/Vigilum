@@ -2055,6 +2055,93 @@ static RPCMethod getsupplyinfo()
     };
 }
 
+static RPCMethod getvoteinfo()
+{
+    return RPCMethod{
+        "getvoteinfo",
+        "Returns what launching a token costs, and the vote about it, after a block.\n"
+        "Everyone with coins can vote. The chain carries out the result by itself.\n",
+        {
+            {"hash_or_height", RPCArg::Type::NUM, RPCArg::DefaultHint{"the current best block"}, "The block hash or height of a block in the active chain",
+             RPCArgOptions{
+                 .skip_type_check = true,
+                 .type_str = {"", "string or numeric"},
+             }},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "height", "The block height"},
+                {RPCResult::Type::STR_AMOUNT, "token_fee", "What launching a token costs in the next block, on top of the fee for its size"},
+                {RPCResult::Type::STR_AMOUNT, "next_token_fee", "The cost after the last vote that was counted. It is different only until it starts"},
+                {RPCResult::Type::STR_AMOUNT, "lowest", "Votes can never make it less than this"},
+                {RPCResult::Type::STR_AMOUNT, "highest", "Votes can never make it more than this"},
+                {RPCResult::Type::STR, "phase", "What the next block is part of: \"before\" the first vote, \"voting\", \"holding\" (the coins must stay where they are), \"counted\" (the new cost has not started yet) or \"waiting\" for the next vote"},
+                {RPCResult::Type::OBJ, "vote", /*optional=*/true, "The vote that the next block belongs to, or before that the first one", {
+                    {RPCResult::Type::NUM, "number", "The number of the vote. The first one is 0"},
+                    {RPCResult::Type::NUM, "start", "The first block in which votes count"},
+                    {RPCResult::Type::NUM, "voting_ends", "The last block in which votes count"},
+                    {RPCResult::Type::NUM, "count", "After this block, the votes are counted. Coins that move until then do not count"},
+                    {RPCResult::Type::NUM, "change", "The first block with the new cost"},
+                    {RPCResult::Type::NUM, "next", "The first block of the next vote"},
+                    {RPCResult::Type::STR_AMOUNT, "halve", "Coins that want half the cost"},
+                    {RPCResult::Type::STR_AMOUNT, "keep", "Coins that want the same cost"},
+                    {RPCResult::Type::STR_AMOUNT, "double", "Coins that want twice the cost"},
+                    {RPCResult::Type::STR_AMOUNT, "needed", "How many coins have to vote. During the vote, for the coins that exist now"},
+                }},
+            }},
+        RPCExamples{
+            HelpExampleCli("getvoteinfo", "") +
+            HelpExampleRpc("getvoteinfo", "1000")
+        },
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    const Consensus::Params& consensus{chainman.GetConsensus()};
+    if (!consensus.issuance.Enabled()) throw JSONRPCError(RPC_MISC_ERROR, "Vigilum's money rules are off on this chain. Use -testblocksperyear on regtest.");
+
+    LOCK(::cs_main);
+    const CBlockIndex* index{!request.params[0].isNull() ? ParseHashOrHeight(request.params[0], chainman) : CHECK_NONFATAL(chainman.ActiveChain().Tip())};
+    if (!chainman.ActiveChain().Contains(*index)) throw JSONRPCError(RPC_INVALID_PARAMETER, "Block is not in the active chain");
+
+    const Consensus::VoteSchedule& schedule{consensus.votes};
+    const Consensus::VoteState& state{index->m_votes};
+    const int next{index->nHeight + 1};
+    const int vote{schedule.Vote(next)};
+    const int position{vote < 0 ? 0 : schedule.Position(next)};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("height", index->nHeight);
+    result.pushKV("token_fee", ValueFromAmount(state.fee));
+    result.pushKV("next_token_fee", ValueFromAmount(state.next_fee));
+    result.pushKV("lowest", ValueFromAmount(Consensus::MIN_TOKEN_LAUNCH_FEE));
+    result.pushKV("highest", ValueFromAmount(Consensus::TOKEN_LAUNCH_FEE));
+    result.pushKV("phase", vote < 0 ? "before" : position < schedule.voting ? "voting" : position < schedule.count ? "holding" : position < schedule.change ? "counted" : "waiting");
+    if (schedule.first > 0) {
+        const int number{std::max(vote, 0)};
+        const int start{schedule.Start(number)};
+        // Before the first block of a vote, the state still holds the votes of the one before it.
+        const Consensus::VoteState shown{position == 0 ? Consensus::VoteState{} : state};
+        // After the count, the number of coins no longer matters.
+        const CBlockIndex* counted{position >= schedule.count ? index->GetAncestor(start + schedule.count - 1) : index};
+        const CAmount circulating{consensus.issuance.IssuedUntil(counted->nHeight) - counted->m_fee_pot.Total()};
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("number", number);
+        obj.pushKV("start", start);
+        obj.pushKV("voting_ends", start + schedule.voting - 1);
+        obj.pushKV("count", start + schedule.count - 1);
+        obj.pushKV("change", start + schedule.change);
+        obj.pushKV("next", start + schedule.interval);
+        obj.pushKV("halve", ValueFromAmount(shown.votes[0]));
+        obj.pushKV("keep", ValueFromAmount(shown.votes[1]));
+        obj.pushKV("double", ValueFromAmount(shown.votes[2]));
+        obj.pushKV("needed", ValueFromAmount((circulating * Consensus::VOTE_QUORUM_PERCENT + 99) / 100));
+        result.pushKV("vote", std::move(obj));
+    }
+    return result;
+},
+    };
+}
+
 static RPCMethod getpool()
 {
     return RPCMethod{
@@ -2205,7 +2292,7 @@ static RPCMethod getblockstats()
 
     CAmount maxfee = 0;
     CAmount maxfeerate = 0;
-    const auto fee_rules{Consensus::GetFeeRules(chainman.GetConsensus().issuance, pindex.nHeight, pindex.pprev ? pindex.pprev->m_fee_pot : Consensus::FeePot{})};
+    const auto fee_rules{Consensus::GetFeeRules(chainman.GetConsensus(), pindex.nHeight, pindex.pprev ? pindex.pprev->m_fee_pot : Consensus::FeePot{}, pindex.pprev ? pindex.pprev->m_votes : Consensus::VoteState{})};
     CAmount minfee = MAX_MONEY;
     CAmount minfeerate = MAX_MONEY;
     CAmount total_out = 0;
@@ -3793,6 +3880,7 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &getchaintxstats},
         {"blockchain", &getblockstats},
         {"blockchain", &getsupplyinfo},
+        {"blockchain", &getvoteinfo},
         {"blockchain", &getpool},
         {"blockchain", &getbestblockhash},
         {"blockchain", &getblockcount},

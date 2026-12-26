@@ -1120,6 +1120,7 @@ RPCMethod encryptwallet();
 // vigilum
 RPCMethod claimairdrop();
 RPCMethod createtoken();
+RPCMethod vote();
 RPCMethod sendtoken();
 RPCMethod listtokens();
 RPCMethod buytoken();
@@ -1167,6 +1168,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &createwallet},
         {"wallet", &claimairdrop},
         {"wallet", &createtoken},
+        {"wallet", &vote},
         {"wallet", &sendtoken},
         {"wallet", &listtokens},
         {"wallet", &buytoken},

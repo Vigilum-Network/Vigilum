@@ -310,7 +310,7 @@ Consensus::FeeRules Chainstate::NextBlockFeeRules() const
 {
     AssertLockHeld(::cs_main);
     const CBlockIndex* tip{m_chain.Tip()};
-    return Consensus::GetFeeRules(m_chainman.GetConsensus(), m_chain.Height() + 1, tip ? tip->m_fee_pot : Consensus::FeePot{});
+    return Consensus::GetFeeRules(m_chainman.GetConsensus(), m_chain.Height() + 1, tip ? tip->m_fee_pot : Consensus::FeePot{}, tip ? tip->m_votes : Consensus::VoteState{});
 }
 
 void Chainstate::MaybeUpdateMempoolForReorg(
@@ -408,6 +408,8 @@ void Chainstate::MaybeUpdateMempoolForReorg(
             CAmount fee{0};
             if (!Consensus::CheckTxInputs(tx, dummy, view, m_chain.Height() + 1, fee, NextBlockFeeRules()) || fee != it->GetFee()) return true;
         }
+        // The cost of a token can be higher before or after a vote.
+        if (Consensus::GetTokenLaunch(tx) && it->GetFee() < Consensus::GetMinimumFee(tx, NextBlockFeeRules())) return true;
         // Transaction is still valid and cached LockPoints are updated.
         return false;
     };
@@ -2545,7 +2547,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
 
     std::vector<int> prevheights;
     const Consensus::FeePot& previous_pot{pindex->pprev->m_fee_pot};
-    const Consensus::FeeRules fee_rules{Consensus::GetFeeRules(params.GetConsensus(), pindex->nHeight, previous_pot)};
+    const Consensus::FeeRules fee_rules{Consensus::GetFeeRules(params.GetConsensus(), pindex->nHeight, previous_pot, pindex->pprev->m_votes)};
+    Consensus::VoteCounter votes{params.GetConsensus().votes, pindex->nHeight, pindex->pprev->m_votes};
     CAmount nFees = 0;       // all fees
     CAmount locked_fees = 0; // the part of nFees that goes to the fee pot
     CAmount claimed = 0;     // airdrop bonuses
@@ -2645,6 +2648,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             blockundo.vtxundo.emplace_back();
         }
         UpdateCoins(tx, view, i == 0 ? undoDummy : blockundo.vtxundo.back(), pindex->nHeight);
+        if (i > 0) {
+            for (const Coin& spent : blockundo.vtxundo.back().vprevout) votes.Spend(spent);
+        }
+        votes.Add(tx);
     }
     const auto time_3{SteadyClock::now()};
     m_chainman.time_connect += time_3 - time_2;
@@ -2702,8 +2709,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_undo),
              Ticks<MillisecondsDouble>(m_chainman.time_undo) / m_chainman.num_blocks_total);
 
-    if (pindex->m_fee_pot != pot_update->pot) {
+    const auto vote_state{votes.Finish(/*circulating=*/params.GetConsensus().issuance.IssuedUntil(pindex->nHeight) - pot_update->pot.Total())};
+    if (pindex->m_fee_pot != pot_update->pot || pindex->m_votes != vote_state) {
         pindex->m_fee_pot = pot_update->pot;
+        pindex->m_votes = vote_state;
         m_blockman.m_dirty_blockindex.insert(pindex);
     }
     if (!pindex->IsValid(BLOCK_VALID_SCRIPTS)) {
@@ -3154,6 +3163,15 @@ bool Chainstate::ConnectTip(
             if (entry.GetTx().version == Consensus::CLAIM_TX_VERSION) claims.push_back(entry.GetSharedTx());
         }
         for (const auto& tx : claims) m_mempool->removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
+    }
+    if (m_mempool && pindexNew->pprev && pindexNew->m_votes.fee > pindexNew->pprev->m_votes.fee) {
+        // Launching a token became more expensive: what pays the old cost can no longer be mined.
+        std::vector<CTransactionRef> launches;
+        const auto rules{NextBlockFeeRules()};
+        for (const CTxMemPoolEntry& entry : m_mempool->entryAll()) {
+            if (Consensus::GetTokenLaunch(entry.GetTx()) && entry.GetFee() < Consensus::GetMinimumFee(entry.GetTx(), rules)) launches.push_back(entry.GetSharedTx());
+        }
+        for (const auto& tx : launches) m_mempool->removeRecursive(*tx, MemPoolRemovalReason::EXPIRY);
     }
     m_chainman.UpdateIBDStatus();
     // Not fired while IBD is active. removeForBlock() above still runs.

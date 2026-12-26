@@ -65,10 +65,11 @@ CAmount Issuance::IssuedUntil(int height) const
     return total;
 }
 
-FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous)
+FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous, const VoteState& votes)
 {
     FeeRules rules{GetFeeRules(params.issuance, height, previous)};
     rules.coinbase_maturity = params.coinbase_maturity;
+    rules.token_launch_fee = votes.fee;
     return rules;
 }
 
@@ -93,7 +94,7 @@ CAmount GetMinimumFee(const CTransaction& tx, const FeeRules& rules)
     if (rules.minimum_per_vbyte == 0 || IsSettlement(tx)) return 0;
     const int64_t settlement_vbytes{GetOrder(tx) ? ORDER_SETTLEMENT_VBYTES : 0};
     const CAmount fee{rules.minimum_per_vbyte * ((GetTransactionWeight(tx) + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR + settlement_vbytes)};
-    return GetTokenLaunch(tx) ? fee + TOKEN_LAUNCH_FEE : fee;
+    return GetTokenLaunch(tx) ? fee + rules.token_launch_fee : fee;
 }
 
 CAmount GetAirdropBonus(CAmount value, int coin_height, const FeeRules::Claim& claim)

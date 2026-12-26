@@ -154,6 +154,8 @@ public:
 
     //! The fee pot after this block. Only valid once this block has been connected.
     Consensus::FeePot m_fee_pot{};
+    //! The cost of a token and the votes about it after this block. Only valid once this block has been connected.
+    Consensus::VoteState m_votes{};
 
     explicit CBlockIndex(const CBlockHeader& block)
         : nVersion{block.nVersion},
@@ -323,10 +325,10 @@ class CDiskBlockIndex : public CBlockIndex
     /** Historically CBlockLocator's version field has been written to disk
      * streams as the client version, but the value has never been used.
      *
-     * Hard-code to the highest client version ever written.
-     * SerParams can be used if the field requires any meaning in the future.
+     * Vigilum uses it to read files from before there were votes. They have the version 259900, the highest one that
+     * Bitcoin Core ever wrote.
      **/
-    static constexpr int DUMMY_VERSION = 259900;
+    static constexpr int VERSION_WITH_VOTES = 259901;
 
 public:
     uint256 hashPrev;
@@ -344,7 +346,7 @@ public:
     SERIALIZE_METHODS(CDiskBlockIndex, obj)
     {
         LOCK(::cs_main);
-        int _nVersion = DUMMY_VERSION;
+        int _nVersion = VERSION_WITH_VOTES;
         READWRITE(VARINT_MODE(_nVersion, VarIntMode::NONNEGATIVE_SIGNED));
 
         READWRITE(VARINT_MODE(obj.nHeight, VarIntMode::NONNEGATIVE_SIGNED));
@@ -362,6 +364,7 @@ public:
         READWRITE(obj.nBits);
         READWRITE(obj.nNonce);
         READWRITE(obj.m_fee_pot);
+        if (_nVersion >= VERSION_WITH_VOTES) READWRITE(obj.m_votes);
     }
 
     uint256 ConstructBlockHash() const

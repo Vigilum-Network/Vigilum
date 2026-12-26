@@ -89,6 +89,8 @@ struct CoinFilterParams {
     bool check_version_trucness{true};
     // Leave out coins that would give up an unclaimed airdrop when they are spent.
     bool skip_unclaimed_airdrop{false};
+    // Do not take coins that vote now: spending them takes the vote back.
+    bool skip_votes{false};
 };
 
 /**

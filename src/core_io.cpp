@@ -12,6 +12,7 @@
 #include <consensus/mldsa_rules.h>
 #include <consensus/pool.h>
 #include <consensus/token.h>
+#include <consensus/vote.h>
 #include <consensus/validation.h>
 #include <crypto/hex_base.h>
 #include <key_io.h>
@@ -446,6 +447,15 @@ static void TokenToUniv(const CTransaction& tx, const CTxOut& txout, UniValue& o
         obj.pushKV("units", util::ToString(token->amount));
         obj.pushKV("address", EncodeDestination(owner));
         out.pushKV("token", std::move(obj));
+    } else if (const auto ballot{Consensus::GetBallot(script)}) {
+        static constexpr const char* ANSWERS[]{"halve", "keep", "double"};
+        CTxDestination owner;
+        ExtractDestination(Consensus::WithoutBallot(script), owner);
+        UniValue obj{UniValue::VOBJ};
+        obj.pushKV("vote", ballot->vote);
+        obj.pushKV("answer", ANSWERS[int(ballot->answer) - 1]);
+        obj.pushKV("address", EncodeDestination(owner));
+        out.pushKV("ballot", std::move(obj));
     } else if (const auto order{Consensus::GetOrder(txout)}) {
         static constexpr const char* KINDS[]{"buy", "sell", "add", "remove"};
         CTxDestination owner;

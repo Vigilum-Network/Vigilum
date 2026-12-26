@@ -146,6 +146,7 @@ add_executable(test_bitcoin
   vigilum_tests.cpp
   vigilum_pool_tests.cpp
   vigilum_token_tests.cpp
+  vigilum_vote_tests.cpp
 )
 
 include(TargetDataSources)

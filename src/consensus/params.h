@@ -139,6 +139,9 @@ struct Params {
     /** A synced node never reverts more blocks than this by itself. 0 = no limit. */
     int max_reorg_depth{0};
 
+    /** When people can vote about the cost of a token. */
+    VoteSchedule votes{};
+
     /** Vigilum's rules for proof of work, and the protection of a small chain. */
     void SetVigilumPow(uint32_t start_bits)
     {

@@ -1,6 +1,6 @@
 # Stemmen op Vigilum (DAO-pagina)
 
-Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd of getest.**
+Stand: 26 december 2026. De bindende stemming zit in de keten en in de wallet van de node (deel 12). De extensie, de pagina en de adviesvragen zijn nog een ontwerp. **Niet geauditeerd.**
 
 ## 1. In het kort
 
@@ -13,7 +13,7 @@ Stand: 25 december 2026. **Dit is een ontwerp. Er is nog niets van gebouwd of ge
 | **Advies** | Wat doen we met geld uit de ArcticOwl Treasury? | Iedereen ziet de uitslag. De eigenaar van de wallet moet het zelf uitvoeren |
 
 - De belangrijkste regels van Vigilum staan vast. Daar kan niemand over stemmen.
-- De eerste stemming komt pas een jaar na de start.
+- De eerste stemming begint precies een jaar na de start: in blok 1 577 881.
 
 ## 2. Waarom stemmen over de tokenkost?
 
@@ -51,8 +51,8 @@ De antwoorden zijn: **de helft**, **hetzelfde** of **het dubbele**.
 |---|---|
 | 1 tot 14 | Stemmen |
 | 15 tot 21 | De munten moeten blijven staan. Wie ze verplaatst, trekt zijn stem in |
-| 21 | Alle nodes tellen zelf en komen op dezelfde uitslag uit |
-| 28 | Is de uitslag geldig, dan geldt de nieuwe kost |
+| Einde van dag 21 | Alle nodes tellen zelf en komen op dezelfde uitslag uit |
+| Na dag 28 | Is de uitslag geldig, dan geldt de nieuwe kost |
 
 De dagen worden geteld in blokken: 4 320 per dag.
 
@@ -141,8 +141,56 @@ Dit is geen juridisch advies.
 
 ## 11. Stappen, telkens met akkoord
 
-1. Dit ontwerp. **Wacht op akkoord.**
-2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Voor de tests duurt een stemming enkele blokken.
+1. Dit ontwerp. **Akkoord: keuze A.**
+2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Ook stemmen met de wallet van de node. **Gebouwd: zie deel 12.**
 3. Stemmen in de extensie, en de pagina bij de explorer.
 4. Adviesvragen.
 5. Proberen op je eigen testnet, met een stemming van een uur.
+
+## 12. Wat gebouwd is
+
+### Het stembriefje
+
+Een stembriefje is een gewone uitgang met 7 bytes ervoor:
+
+```
+05 <nummer van de stemming: 4 bytes> <antwoord: 1 byte> OP_DROP OP_0 <32 bytes: eigenaar>
+```
+
+Antwoord: 1 = de helft, 2 = hetzelfde, 3 = het dubbele. Elke andere waarde is ongeldig, en zo'n transactie komt niet in een blok. Stemming 0 is de eerste.
+
+Alleen de eigenaar kan de munten uitgeven, net als bij een gewone uitgang.
+
+### Tellen
+
+- Elk blok onthoudt de stand: de kost, de kost die eraan komt, en de munten per antwoord. Dat werkt zoals bij de fee pot.
+- Een stembriefje telt vanaf het blok waarin het staat, als dat in de 14 stemdagen valt. Wordt het uitgegeven voor de telling, dan gaat het er weer af.
+- Wordt een blok teruggedraaid, dan geldt vanzelf weer de stand van het blok ervoor.
+- "In omloop" zijn alle munten die tot de telling gemaakt zijn, zonder de fee pot.
+- Daalt of stijgt de kost, dan geldt dat vanaf één bepaald blok. Een tokenstart die te weinig betaalt en nog wacht, valt dan uit de wachtrij.
+
+Code: `src/consensus/vote.cpp` (de regel), `src/validation.cpp` (blokken), `src/wallet/rpc/vigilum.cpp` (de wallet).
+
+### Stemmen met de node
+
+| Opdracht | Wat |
+|---|---|
+| `vigilum-cli getvoteinfo` | De kost nu, de stand, en wanneer de volgende stap komt |
+| `vigilum-cli vote "halve" 25` | Stem met 25 VGLM voor de helft. Ook: `"keep"` en `"double"` |
+| `vigilum-cli vote "withdraw"` | Trek je stemmen in |
+
+- Stem je opnieuw, dan vervangt dat je vorige stem.
+- De wallet gebruikt munten die stemmen niet voor andere betalingen, tot er geteld is. Kies je ze zelf uit, of verstuur je alles met `sendall`, dan trek je je stem wel in.
+- Een handtekening is groot. Met veel kleine munten maakt de wallet daarom meer transacties, van hoogstens 20 munten elk.
+- De kost van een stem verhoog je niet achteraf met `bumpfee`. Stem dan gewoon opnieuw.
+
+### Proberen
+
+Op regtest duurt een dag één blok: `-testmldsa -testblocksperyear=<n> -testfirstvote=<blok>`.
+
+De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`.
+
+### Goed om te weten
+
+- Oude versies van de node kennen deze regel niet. Alle nodes van een keten moeten dus deze versie hebben, uiterlijk voor de eerste stemming.
+- Een pruned node kan de stand niet narekenen zonder alles opnieuw te downloaden.

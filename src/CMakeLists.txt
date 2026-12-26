@@ -74,6 +74,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   consensus/pool.cpp
   consensus/token.cpp
   consensus/tx_check.cpp
+  consensus/vote.cpp
   hash.cpp
   mldsa.cpp
   primitives/block.cpp

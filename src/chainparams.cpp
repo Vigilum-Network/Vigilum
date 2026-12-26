@@ -127,6 +127,12 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
         }
         options.blocks_per_year = static_cast<int>(*value);
     }
+    if (const auto value{args.GetIntArg("-testfirstvote")}) {
+        if (*value < 1 || *value > 1'000'000 || !options.blocks_per_year || !options.mldsa) {
+            throw std::runtime_error("-testfirstvote must be between 1 and 1000000, and needs -testblocksperyear and -testmldsa.");
+        }
+        options.first_vote = static_cast<int>(*value);
+    }
     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
 
     HandleDeploymentArgs(args, options.dep_opts);

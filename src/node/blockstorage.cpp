@@ -145,6 +145,7 @@ bool BlockTreeDB::LoadBlockIndexGuts(const Consensus::Params& consensusParams, s
                 pindexNew->nStatus        = diskindex.nStatus;
                 pindexNew->nTx            = diskindex.nTx;
                 pindexNew->m_fee_pot      = diskindex.m_fee_pot;
+                pindexNew->m_votes        = diskindex.m_votes;
 
                 // RandomX was checked before the header was stored; repeating it here would take hours.
                 if (!consensusParams.pow_randomx && !CheckProofOfWork(pindexNew->GetBlockHash(), pindexNew->nBits, consensusParams)) {

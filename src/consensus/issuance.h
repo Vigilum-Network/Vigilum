@@ -7,6 +7,7 @@
 
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/vote.h>
 #include <serialize.h>
 
 #include <cstdint>
@@ -103,11 +104,13 @@ struct FeeRules {
     };
     std::optional<Claim> claim;
     int coinbase_maturity{COINBASE_MATURITY};
+    //! Mandatory fee for the launch of a token, on top of the one for its size.
+    CAmount token_launch_fee{TOKEN_LAUNCH_FEE};
 };
 
-/** Rules for a block at `height`, given the pot after the block before it. */
+/** Rules for a block at `height`, given the pot and the votes after the block before it. */
 FeeRules GetFeeRules(const Issuance& issuance, int height, const FeePot& previous);
-FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous);
+FeeRules GetFeeRules(const Params& params, int height, const FeePot& previous, const VoteState& votes);
 
 CAmount GetMinimumFee(const CTransaction& tx, const FeeRules& rules);
 

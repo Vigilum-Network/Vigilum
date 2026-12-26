@@ -2230,8 +2230,7 @@ size_t CountWitnessSigOps(const CScript& scriptSig, const CScript& scriptPubKey,
 
     int witnessversion;
     std::vector<unsigned char> witnessprogram;
-    const bool is_token{(flags & SCRIPT_VERIFY_MLDSA) && Consensus::IsTokenScript(scriptPubKey)};
-    if ((is_token ? Consensus::WithoutToken(scriptPubKey) : scriptPubKey).IsWitnessProgram(witnessversion, witnessprogram)) {
+    if (((flags & SCRIPT_VERIFY_MLDSA) ? Consensus::WithoutToken(scriptPubKey) : scriptPubKey).IsWitnessProgram(witnessversion, witnessprogram)) {
         return WitnessSigOps(witnessversion, witnessprogram, witness);
     }
 

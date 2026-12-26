@@ -113,6 +113,8 @@ public:
         consensus.signet_challenge.clear();
         consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
         assert(consensus.issuance.initial_reward == 153'866'842 && consensus.issuance.final_extra == 15'644'880);
+        // The first vote starts after one year. Then there is one every quarter of a year.
+        consensus.votes = Consensus::VoteSchedule::Create(/*first=*/Consensus::BLOCKS_PER_YEAR + 1, /*blocks_per_day=*/4320, /*interval=*/Consensus::BLOCKS_PER_YEAR / 4);
         consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
@@ -315,6 +317,8 @@ public:
         consensus.signet_challenge.clear();
         consensus.issuance = Consensus::Issuance::Create(Consensus::BLOCKS_PER_YEAR);
         assert(consensus.issuance.initial_reward == 153'866'842 && consensus.issuance.final_extra == 15'644'880);
+        // The first vote starts after one year. Then there is one every quarter of a year.
+        consensus.votes = Consensus::VoteSchedule::Create(/*first=*/Consensus::BLOCKS_PER_YEAR + 1, /*blocks_per_day=*/4320, /*interval=*/Consensus::BLOCKS_PER_YEAR / 4);
         consensus.nSubsidyHalvingInterval = 0; // not used
         consensus.BIP34Height = 1;
         consensus.BIP34Hash = uint256{};
@@ -530,6 +534,8 @@ public:
         consensus.signet_challenge.clear();
         // Vigilum's money rules are off by default, so that the inherited tests stay usable.
         if (opts.blocks_per_year) consensus.issuance = Consensus::Issuance::Create(*opts.blocks_per_year);
+        // In tests, one block is a day.
+        if (opts.first_vote) consensus.votes = Consensus::VoteSchedule::Create(*opts.first_vote, /*blocks_per_day=*/1, /*interval=*/40);
         consensus.nSubsidyHalvingInterval = 150;
         consensus.BIP34Height = 1; // Always active unless overridden
         consensus.BIP34Hash = uint256();

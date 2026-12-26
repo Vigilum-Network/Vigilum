@@ -28,6 +28,7 @@ add_library(bitcoinkernel
   ../consensus/token.cpp
   ../consensus/tx_check.cpp
   ../consensus/tx_verify.cpp
+  ../consensus/vote.cpp
   ../dbwrapper.cpp
   ../deploymentinfo.cpp
   ../deploymentstatus.cpp

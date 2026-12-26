@@ -23,6 +23,7 @@ Bouw niets terwijl deze tests lopen: de nodes reageren dan te traag en tests val
 | `feature_vigilum_many_nodes.py` | 16 nodes met splitsingen, netwerkbreuken, crashes en betalingen tegelijk. Daarna moet elke munt kloppen |
 | `feature_vigilum_tokens.py` | Tokens starten, versturen en ruilen. Tokens bijmaken, verliezen of stelen lukt niet, ook niet voor een miner |
 | `feature_vigilum_pools.py` | Pools starten, ruilen, liquiditeit geven en terugnemen, ook met reorgs en herstarts. Een miner die de afrekening vervalst, een pool wil leeghalen of de kost van een ruilsite wil afpakken, wordt geweigerd |
+| `feature_vigilum_votes.py` | Stemmen over de tokenkost: op het juiste blok beginnen en stoppen, van gedacht veranderen, dubbel stemmen, valse stembriefjes, teruggedraaide blokken, crashes, en stemmen met de wallet |
 | `feature_vigilum_stress.py` | Volle blokken van 1,33 MB, het zwaarst mogelijke rekenwerk en een volle wachtrij |
 
 De laatste drie duren langer en draaien niet standaard mee. Start ze zo:

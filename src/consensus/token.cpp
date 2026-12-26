@@ -5,6 +5,7 @@
 #include <consensus/token.h>
 
 #include <consensus/pool.h>
+#include <consensus/vote.h>
 #include <crypto/common.h>
 #include <hash.h>
 #include <primitives/transaction.h>
@@ -43,7 +44,7 @@ std::optional<TokenAmount> GetToken(const CScript& script)
 
 CScript WithoutToken(const CScript& script)
 {
-    return IsTokenScript(script) ? CScript(script.begin() + PREFIX_SIZE, script.end()) : script;
+    return IsTokenScript(script) ? CScript(script.begin() + PREFIX_SIZE, script.end()) : WithoutBallot(script);
 }
 
 CScript MakeTokenScript(const TokenAmount& token, const CScript& owner)

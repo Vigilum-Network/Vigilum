@@ -158,6 +158,8 @@ public:
         bool fastprune{false};
         bool enforce_bip94{false};
         std::optional<int> blocks_per_year{};
+        //! Height of the first block of the first vote. Only together with blocks_per_year.
+        std::optional<int> first_vote{};
         bool randomx{false};
         bool mldsa{false};
     };

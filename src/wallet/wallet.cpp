@@ -2100,7 +2100,7 @@ bool CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& wtx,
     // If broadcast fails for any reason, trying to set wtx.m_state here would be incorrect.
     // If transaction was previously in the mempool, it should be updated when
     // TransactionRemovedFromMempool fires.
-    // The fixed cost of a new token is not a mistake with the fee rate.
+    // The cost of a new token is not a mistake with the fee rate. This is the most that it can be.
     const CAmount max_fee{m_default_max_tx_fee + (Consensus::GetTokenLaunch(*wtx.GetTx()) ? Consensus::TOKEN_LAUNCH_FEE : 0)};
     bool ret = chain().broadcastTransaction(wtx.GetTx(), max_fee, broadcast_method, err_string);
     if (ret) wtx.m_state = TxStateInMempool{};

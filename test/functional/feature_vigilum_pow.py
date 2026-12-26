@@ -217,7 +217,7 @@ class VigilumPowTest(BitcoinTestFramework):
         self.start_node(2, extra_args=self.rules + [f"-mocktime={self.now}"])
         assert_equal(self.nodes[2].getblockcount(), 0)
         self.connect_nodes(0, 2)
-        self.sync_blocks()
+        self.sync_blocks(timeout=300)  # it calculates every block, which is slow on a small server
         assert_equal(len({n.gettxoutsetinfo()["hash_serialized_3"] for n in self.nodes}), 1)
         assert_raises_rpc_error(-8, "Block height out of range", n0.getblockhash, n0.getblockcount() + 1)
 

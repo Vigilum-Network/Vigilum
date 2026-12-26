@@ -12,6 +12,7 @@
 #include <consensus/pool.h>
 #include <consensus/token.h>
 #include <consensus/validation.h>
+#include <consensus/vote.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
 #include <script/script.h>
@@ -254,6 +255,7 @@ bool Consensus::CheckOutputTypes(const CTransaction& tx)
         if (IsPoolScript(out.scriptPubKey)) return !tx.IsCoinBase() && IsSettlement(tx);
         // A coinbase has no inputs that tokens can come from.
         if (IsTokenScript(out.scriptPubKey)) return !tx.IsCoinBase() && GetToken(out.scriptPubKey).has_value();
+        if (IsBallotScript(out.scriptPubKey)) return GetBallot(out.scriptPubKey).has_value();
         if (out.scriptPubKey.IsPayToWitnessScriptHash()) return true;
         return out.nValue == 0 && !out.scriptPubKey.empty() && out.scriptPubKey[0] == OP_RETURN;
     });

@@ -451,6 +451,11 @@ std::vector<RPCResult> TxDoc(const TxDocOptions& opts)
                         {RPCResult::Type::STR, "site", /*optional=*/true, "The address of the site that asks a fee for this swap"},
                         {RPCResult::Type::NUM, "site_rate", /*optional=*/true, "That fee, in units of 0.01% of the coins in the swap. It is not in the minimum"},
                     }},
+                    {RPCResult::Type::OBJ, "ballot", /*optional=*/true, "A vote with the coins in this output", {
+                        {RPCResult::Type::NUM, "vote", "The number of the vote"},
+                        {RPCResult::Type::STR, "answer", "What to do with the cost of a token: \"halve\", \"keep\" or \"double\""},
+                        {RPCResult::Type::STR, "address", "The owner of the coins"},
+                    }},
                     {RPCResult::Type::OBJ, "pool", /*optional=*/true, "The pool of a token after this block. The value of the output is what it holds in coins", {
                         {RPCResult::Type::STR_HEX, "token", "The id of the token"},
                         {RPCResult::Type::STR, "units", "The tokens in the pool, in the smallest units"},

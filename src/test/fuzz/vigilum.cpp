@@ -342,7 +342,7 @@ FUZZ_TARGET(vigilum_tokens)
         single.vin.emplace_back(mtx.vin[0].prevout);
         single.vout.push_back(txout);
         assert(Consensus::CheckOutputTypes(CTransaction{single}) ==
-               (script.IsPayToWitnessScriptHash() || Consensus::GetToken(script).has_value() || (!script.empty() && script[0] == OP_RETURN)));
+               (script.IsPayToWitnessScriptHash() || Consensus::GetToken(script).has_value() || Consensus::GetBallot(script).has_value() || (!script.empty() && script[0] == OP_RETURN)));
     }
     const bool accepted{tally.Check(tx)};
     if (ok) assert(accepted == (forms_ok && launches <= 1 && in == out));

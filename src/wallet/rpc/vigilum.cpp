@@ -3,10 +3,12 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <consensus/mldsa_rules.h>
+#include <chainparams.h>
 #include <coins.h>
 #include <consensus/issuance.h>
 #include <consensus/pool.h>
 #include <consensus/token.h>
+#include <consensus/vote.h>
 #include <interfaces/chain.h>
 #include <core_io.h>
 #include <key_io.h>
@@ -245,7 +247,7 @@ RPCMethod createtoken()
     return RPCMethod{
         "createtoken",
         "Launch a new token. This makes the whole supply at once and gives it to this wallet. More can never be made.\n"
-        "It costs " + FormatMoney(Consensus::TOKEN_LAUNCH_FEE) + " " + CURRENCY_UNIT + " on top of the normal fee, and cannot be undone.\n"
+        "It costs at most " + FormatMoney(Consensus::TOKEN_LAUNCH_FEE) + " " + CURRENCY_UNIT + " on top of the normal fee, and cannot be undone. See getvoteinfo for the cost now.\n"
         "Others can launch a token with the same symbol and name: only the id is unique." + HELP_REQUIRING_PASSPHRASE,
         {
             {"symbol", RPCArg::Type::STR, RPCArg::Optional::NO, strprintf("At most %d capital letters and digits", Consensus::MAX_TOKEN_SYMBOL)},
@@ -285,7 +287,7 @@ RPCMethod createtoken()
     // with the cost as an output and an empty id, and then fill in both. That does not change its size.
     const CScript description{Consensus::MakeTokenLaunchScript(launch)};
     const std::vector<CRecipient> recipients{
-        {CNoDestination{description}, Consensus::TOKEN_LAUNCH_FEE, /*fSubtractFeeFromAmount=*/false},
+        {CNoDestination{description}, pwallet->chain().nextBlockFeeRules().token_launch_fee, /*fSubtractFeeFromAmount=*/false},
         TokenRecipient(*pwallet, {uint256{}, launch.supply}, *dest),
     };
     const auto created{CreateTransaction(*pwallet, recipients, /*change_pos=*/std::nullopt, CCoinControl{}, /*sign=*/false)};
@@ -302,6 +304,100 @@ RPCMethod createtoken()
     UniValue obj{UniValue::VOBJ};
     obj.pushKV("token", id.GetHex());
     obj.pushKV("txid", result->GetHash().GetHex());
+    return obj;
+},
+    };
+}
+
+RPCMethod vote()
+{
+    return RPCMethod{
+        "vote",
+        "Vote about the cost of launching a token. See getvoteinfo for the vote that is open now.\n"
+        "Your coins stay in this wallet: it pays them to itself, with your answer. They count if they stay there until the votes are counted.\n"
+        "This wallet does not use them for payments until then. This replaces what the wallet voted before in the same vote.\n"
+        "Everyone can see which coins vote, and that the coins in one ballot have the same owner." + HELP_REQUIRING_PASSPHRASE,
+        {
+            {"answer", RPCArg::Type::STR, RPCArg::Optional::NO, "\"halve\", \"keep\" or \"double\" the cost, or \"withdraw\" to take your votes back"},
+            {"amount", RPCArg::Type::AMOUNT, RPCArg::DefaultHint{"only allowed to be left out for \"withdraw\""}, "How many coins vote in " + CURRENCY_UNIT},
+        },
+        RPCResult{RPCResult::Type::OBJ, "", "", {
+            {RPCResult::Type::NUM, "vote", "The number of the vote"},
+            {RPCResult::Type::STR_AMOUNT, "amount", "How many coins of this wallet vote now"},
+            {RPCResult::Type::ARR, "txids", "The transactions. There are several if the wallet has many small coins", {{RPCResult::Type::STR_HEX, "txid", ""}}},
+        }},
+        RPCExamples{HelpExampleCli("vote", "\"halve\" 25") + HelpExampleCli("vote", "\"withdraw\"")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet{GetWalletForJSONRPCRequest(request)};
+    if (!pwallet) return UniValue::VNULL;
+    EnsureVigilumRules();
+    pwallet->BlockUntilSyncedToCurrentChain();
+    static const std::map<std::string_view, std::optional<Consensus::VoteAnswer>> ANSWERS{
+        {"halve", Consensus::VoteAnswer::HALVE}, {"keep", Consensus::VoteAnswer::KEEP}, {"double", Consensus::VoteAnswer::DOUBLE}, {"withdraw", std::nullopt}};
+    const auto found{ANSWERS.find(self.Arg<std::string_view>("answer"))};
+    if (found == ANSWERS.end()) throw JSONRPCError(RPC_INVALID_PARAMETER, "The answer must be halve, keep, double or withdraw");
+    const auto answer{found->second};
+    if (answer.has_value() == request.params[1].isNull()) throw JSONRPCError(RPC_INVALID_PARAMETER, answer ? "Say how many coins vote" : "Without an amount: this takes all your votes back");
+    const CAmount amount{answer ? AmountFromValue(request.params[1]) : 0};
+
+    LOCK(pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(*pwallet);
+    const Consensus::VoteSchedule& schedule{Params().GetConsensus().votes};
+    const int next{pwallet->GetLastBlockHeight() + 1};
+    const int number{schedule.Vote(next)};
+    if (number < 0 || schedule.Position(next) >= (answer ? schedule.voting : schedule.count)) {
+        throw JSONRPCError(RPC_MISC_ERROR, schedule.first == 0 ? "There are no votes on this network" : strprintf("There is no vote open now. The next one starts at block %d", schedule.Start(number + 1)));
+    }
+
+    // Take all coins that vote already, and then the largest others.
+    const CCoinControl any_coin; // needed for coins that are not in a block yet
+    std::vector<COutput> coins{AvailableCoins(*pwallet, &any_coin, /*feerate=*/std::nullopt, {.skip_unclaimed_airdrop = true}).All()};
+    const auto votes{[&](const COutput& coin) {
+        const auto ballot{Consensus::GetBallot(coin.txout.scriptPubKey)};
+        return ballot && ballot->vote == number;
+    }};
+    std::ranges::sort(coins, [&](const COutput& a, const COutput& b) { return std::pair{votes(a), a.txout.nValue} > std::pair{votes(b), b.txout.nValue}; });
+
+    // A signature is large, so one transaction can spend only about 25 coins.
+    constexpr size_t MAX_COINS{20};
+    constexpr CAmount ROOM_FOR_FEE{COIN / 50}, TOO_SMALL{COIN / 1000};
+    if (answer && amount < TOO_SMALL) throw JSONRPCError(RPC_INVALID_PARAMETER, "Vote with at least " + FormatMoney(TOO_SMALL) + " " + CURRENCY_UNIT);
+    std::vector<CTransactionRef> txs;
+    CAmount left{amount};
+    size_t used{0};
+    while (used < coins.size() && (left >= TOO_SMALL || votes(coins[used]))) {
+        CCoinControl control;
+        control.m_allow_other_inputs = false;
+        CAmount sum{0};
+        for (size_t n{0}; n < MAX_COINS && used < coins.size() && (votes(coins[used]) || sum < left + ROOM_FOR_FEE); ++n, ++used) {
+            control.Select(coins[used].outpoint);
+            sum += coins[used].txout.nValue;
+        }
+        const auto dest{pwallet->GetNewChangeDestination(OutputType::BECH32)};
+        if (!dest) throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, util::ErrorString(dest).original);
+        const CScript owner{GetScriptForDestination(*dest)};
+        const bool ballot{left >= TOO_SMALL};
+        const bool with_change{ballot && sum >= left + ROOM_FOR_FEE};
+        const CScript script{ballot ? Consensus::MakeBallotScript({number, *answer}, owner) : owner};
+        const auto created{CreateTransaction(*pwallet, {{CNoDestination{script}, with_change ? left : sum, /*fSubtractFeeFromAmount=*/!with_change}}, /*change_pos=*/std::nullopt, control)};
+        if (!created) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(created).original);
+        txs.push_back(created->tx);
+        for (const CTxOut& out : created->tx->vout) {
+            if (Consensus::IsBallotScript(out.scriptPubKey)) left -= out.nValue;
+        }
+    }
+    if (left >= TOO_SMALL) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "This wallet does not have so many coins that it can spend now, with the fee");
+    if (!answer && txs.empty()) throw JSONRPCError(RPC_WALLET_ERROR, "This wallet has no votes to take back");
+    UniValue txids{UniValue::VARR};
+    for (const CTransactionRef& tx : txs) {
+        pwallet->CommitTransaction(tx);
+        txids.push_back(tx->GetHash().GetHex());
+    }
+    UniValue obj{UniValue::VOBJ};
+    obj.pushKV("vote", number);
+    obj.pushKV("amount", ValueFromAmount(amount - left));
+    obj.pushKV("txids", std::move(txids));
     return obj;
 },
     };

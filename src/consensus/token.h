@@ -32,7 +32,8 @@ class CTransaction;
  */
 namespace Consensus {
 
-//! What launching a token costs, on top of the normal mandatory fee. PROVISIONAL. Goes to the fee pot.
+//! What launching a token costs at the start, on top of the normal mandatory fee. Goes to the fee pot. Votes can lower
+//! it and raise it again, but never above this: see vote.h.
 inline constexpr CAmount TOKEN_LAUNCH_FEE{10 * COIN};
 //! Units of a token, so with all its decimals.
 inline constexpr int64_t MAX_TOKEN_SUPPLY{1'000'000'000'000'000'000};
@@ -59,7 +60,7 @@ struct TokenLaunch {
 bool IsTokenScript(const CScript& script);
 /** The tokens in an output, or nullopt if there are none. */
 std::optional<TokenAmount> GetToken(const CScript& script);
-/** The script that decides who can spend an output: without the part about tokens, if there is one. */
+/** The script that decides who can spend an output: without the part about tokens or a vote, if there is one. */
 CScript WithoutToken(const CScript& script);
 CScript MakeTokenScript(const TokenAmount& token, const CScript& owner);
 

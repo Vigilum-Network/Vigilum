@@ -124,6 +124,7 @@ BASE_SCRIPTS = [
     'feature_vigilum_economy.py',
     'feature_vigilum_pools.py',
     'feature_vigilum_tokens.py',
+    'feature_vigilum_votes.py',
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',
     'feature_vigilum_randomx_dos.py',

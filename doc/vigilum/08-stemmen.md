@@ -145,7 +145,7 @@ Dit is geen juridisch advies.
 2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Ook stemmen met de wallet van de node. **Gebouwd: zie deel 12.**
 3. Stemmen in de extensie, en de pagina bij de explorer. **Gebouwd: zie deel 12.** Nog niet op je eigen testnet: die nodes kennen de regel nog niet.
 4. Adviesvragen. **Gebouwd: zie deel 12.**
-5. Proberen op je eigen testnet, met een stemming van een uur. **Loopt sinds 26 december 2026.** Op dat testnet geldt eenmalig een korte planning: start in blok 9874, stemmen tot en met blok 10433, tellen in blok 10713, de kost verandert in blok 10994. Dat staat alleen op de tak `proefstemming`. In de gewone code blijft de eerste stemming na een jaar beginnen.
+5. Proberen op je eigen testnet, met een stemming van een uur. **Gedaan op 26 december 2026.** Uitslag in blok 10713: houden 2.791,82 VGLM, halveren 1.000 VGLM, nodig 1.645,24 VGLM. Geldig, dus de kost blijft 10 VGLM. Drie nodes en de site gaven hetzelfde. Een echte verandering van de kost is alleen in de automatische tests gezien, nog niet op dit testnet. Op dat testnet geldt eenmalig een korte planning: start in blok 9874, stemmen tot en met blok 10433, tellen in blok 10713, de kost verandert in blok 10994. Dat staat alleen op de tak `proefstemming`. In de gewone code blijft de eerste stemming na een jaar beginnen.
 
 ## 12. Wat gebouwd is
 

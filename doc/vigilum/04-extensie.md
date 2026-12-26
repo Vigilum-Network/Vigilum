@@ -80,16 +80,20 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 - De server ziet welke adressen bij elkaar horen, en je IP-adres. Draai voor de meeste privacy je eigen node en server.
 - Wie je computer beheerst of een virus erop zet, kan je wachtwoord afluisteren. Geen enkele browserwallet beschermt daartegen.
 - Een browser kan geheugen niet gegarandeerd wissen.
-- Eén betaling gebruikt maximaal 25 ontvangsten. Voor meer moet je in delen versturen.
+- Eén betaling gebruikt maximaal 25 ontvangsten, omdat handtekeningen groot zijn. Heb je er meer, bijvoorbeeld van het minen? Open Versturen en kies **Kleine bedragen samenvoegen**. De wallet stuurt ze dan naar jezelf, als enkele grote bedragen.
+  - Kosten: ongeveer 0,0095 VGLM per 25 ontvangsten. Je ziet ze voor je ondertekent.
+  - Privacy: daarna kan iedereen zien dat die ontvangsten van dezelfde persoon zijn.
+  - Hoogstens 500 ontvangsten per keer, met één keer je wachtwoord. Wacht daarna op een blok. Heb je er meer, doe het dan nog eens.
+  - Munten die stemmen of tokens dragen, blijven staan. Ontvangsten die minder waard zijn dan hun kosten ook.
 - Gebruik dezelfde 24 woorden liever niet tegelijk in twee wallets: ze kunnen dan hetzelfde adres uitdelen.
 
 ## Testen
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer) test de berekeningen.
 
-`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Dertien tests:
+`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Vijftien tests:
 token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
-gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, en herstellen met 24 woorden.
+gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, kleine bedragen samenvoegen (ook als dat halverwege stopt), en herstellen met 24 woorden.
 
 `contrib/vigilum/extension/test-votes.mjs` doet dat voor stemmen, op een nieuwe keten. Zeven tests: voor de eerste stemming, stemmen, andere betalingen, vervangen, alles in meer transacties en weer intrekken, een server die liegt, en een uitslag met de nieuwe kost.
 

@@ -104,3 +104,17 @@ blender -b --factory-startup -P scenes.py -- coin coin.png 1100 64
 Op de site staan ze als WebP. De website laadt nog altijd niets van andere websites. `tall` is voor telefoons.
 
 De ruilpagina en de extensie worden samen getest in een echte browser, tegen een eigen testketen: token starten, pool starten, ruilen, liquiditeit opnemen, vreemde verzoeken en een nepopdracht in de wachtrij.
+
+## Drukte op het testnet
+
+Uitgevoerd op 26 december 2026: drie nodes op één pc, een tweede computer die meemint, en echte RandomX-mining.
+
+| Wat | Uitkomst |
+|---|---|
+| 25.000 betalingen in 1 uur | 0 geweigerd, alles bevestigd op alle drie de nodes, elk bedrag en alle saldi kloppen |
+| Wachttijd tot een blok | mediaan 18 s, 95% binnen 62 s, langst 170 s |
+| Blokken | 209, gemiddeld 48% vol, 134 MB samen |
+| Geheugen per node | hooguit 880 MB |
+| 1000 betalingen zo snel mogelijk (drie keer) | 28 tot 33 per seconde verstuurd, 0 geweigerd |
+
+Een vol blok heeft ongeveer 340 gewone betalingen: 17 per seconde. In een van de korte rondes viel de verbinding met de tweede computer 85 seconden stil. Die maakte toen lege blokken; daarna herstelde alles vanzelf. De oorzaak is niet bewezen. Dit zegt niets over veel nodes op het echte internet.

@@ -69,6 +69,26 @@ test("choosing coins: nothing is lost and the fee is at least the minimum", () =
   assert.throws(() => core.choose([], 0n, true), /not-enough/);
   assert.throws(() => core.choose([coin(1e9)], 11999n), /too-small/);
 });
+test("combining small receipts: nothing is lost, and only when it helps", () => {
+  const coin = value => ({ value: BigInt(value) }), sum = list => list.reduce((total, c) => total + c.value, 0n), many = (n, value) => Array.from({ length: n }, () => coin(value));
+  assert.deepEqual([26, 50, 51, 100, 500, 501, 9000].map(n => { const { parts, before, after } = core.chooseCombine(many(n, 150000000)); return [parts.length, before, after]; }), [[1, 26, 2], [2, 50, 2], [2, 51, 3], [4, 100, 4], [20, 500, 20], [20, 501, 21], [20, 9000, 8520]]);
+  for (const few of [[], many(25, 1e8), [...many(25, 1e8), ...many(100, 37840)]]) assert.throws(() => core.chooseCombine(few), /nothing-to-combine/);
+  for (let round = 0; round < 500; ++round) {
+    const coins = Array.from({ length: 26 + Math.floor(Math.random() * 600) }, () => coin(12000 + Math.floor(Math.random() * 10 ** (4 + Math.random() * 6))));
+    let plan;
+    try { plan = core.chooseCombine(coins); } catch (e) { assert.match(e.message, /nothing-to-combine/); continue; }
+    const used = plan.parts.flatMap(part => part.chosen);
+    assert.equal(new Set(used).size, used.length); // no receipt twice
+    assert.equal(sum(used), plan.amount + plan.fee);
+    assert.ok(plan.parts.length <= core.MAX_COMBINE && plan.after < plan.before);
+    for (const { chosen, fee, outputs } of plan.parts) assert.ok(chosen.length > 1 && chosen.length <= core.MAX_INPUTS && fee === core.minimumFee(chosen.length, [{}]) && outputs.length === 1 && outputs[0].value >= core.DUST && core.txSize(chosen.length, [{}]) <= 100000);
+  }
+  // Afterwards much more fits in one payment.
+  const small = many(100, 150000000), { parts } = core.chooseCombine(small);
+  assert.throws(() => core.choose(small, 90n * core.COIN), /too-many-coins/);
+  assert.equal(core.choose(parts.map(part => part.outputs[0]), 90n * core.COIN).chosen.length, 3);
+  assert.deepEqual([core.choose(small, 0n, true).left, core.choose(many(25, 1e8), 0n, true).left], [75, 0]);
+});
 test("choosing coins that vote: nothing is lost, old votes are always replaced", () => {
   const coin = (value, ballot) => ({ value: BigInt(value), ...ballot ? { ballot: { vote: 1, answer: "keep" } } : {} }), sum = (list, key = "value") => list.reduce((total, x) => total + x[key], 0n);
   const many = (most, ballot) => Array.from({ length: Math.floor(Math.random() * most) }, () => coin(200000 + Math.floor(Math.random() * 10 ** (4 + Math.random() * 7)), ballot));

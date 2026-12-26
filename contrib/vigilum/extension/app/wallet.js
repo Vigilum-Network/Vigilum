@@ -136,7 +136,7 @@ export class Wallet {
       for (const coin of [...answer.coins, ...answer.tokens || [], ...answer.ballots || []]) {
         const ready = coin.height === null ? change === 1 : !coin.coinbase || this.height + 1 - coin.height >= core.MATURITY;
         if (!ready) continue;
-        const known = { txid: coin.txid, n: coin.n, value: BigInt(coin.value), address, change, index };
+        const known = { txid: coin.txid, n: coin.n, value: BigInt(coin.value), address, change, index, waiting: coin.height === null };
         if (coin.answer !== undefined) {
           running ??= (await this.votes()).running ?? -1;
           (coin.vote === running ? ballots : plain).push({ ...known, ballot: { vote: coin.vote, answer: coin.answer } }); // an old ballot is an ordinary coin
@@ -154,6 +154,10 @@ export class Wallet {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
     const plan = core.choose((await this.coins()).plain, amount, all);
     return { ...plan, address: address.toLowerCase(), outputs: [{ address: address.toLowerCase(), value: plan.amount }] };
+  }
+  /** Combine small receipts. Only those in a block: nodes refuse a long row of large transactions that wait for each other. */
+  async prepareCombine() {
+    return { ...core.chooseCombine((await this.coins()).plain.filter(coin => !coin.waiting)), combine: true };
   }
   async prepareWithTokens(id, units, output) {
     const { plain, tokens } = await this.coins();
@@ -234,16 +238,20 @@ export class Wallet {
       largest: BigInt((facts.holders || []).find(h => !(h.until >= Date.now() / 1000 + core.SOON))?.units || 0), time: Number.isInteger(facts.time) ? facts.time : null,
       waiting: (facts.waiting || []).map(o => ({ kind: o.kind, amount: BigInt(o.amount) })) };
   }
-  /** Sign and send what prepare() made. A vote can have several parts, that do not depend on each other. */
-  async pay(plan, password) {
+  /** Sign and send what prepare() made. Some plans have several parts, that do not depend on each other. progress: called with the number of each part and how many there are. */
+  async pay(plan, password, progress = () => {}) {
     const seed = await core.unlock(this.state.vault, password);
     if (!seed) throw new Error("wrong-password");
     let sent;
     try {
-      for (const part of plan.parts || [plan]) sent = await this.send(part, seed);
+      const parts = plan.parts || [plan];
+      for (const [i, part] of parts.entries()) {
+        progress(i + 1, parts.length);
+        sent = await this.send(part, seed);
+      }
       return sent;
     } catch (e) {
-      throw sent ? new Error("part-sent") : e;
+      throw sent ? new Error(plan.combine ? "part-combined" : "part-sent") : e;
     } finally {
       seed.fill(0);
     }
@@ -261,7 +269,7 @@ export class Wallet {
     for (const coin of plan.chosen) inputs.push({ ...coin, seed: await core.deriveSeed(seed, coin.change === 1, coin.index) });
     const { hex, txid } = await core.makeTransaction(inputs, outputs);
     await this.save();
-    try { await this.ask("tx", hex); } catch (e) { throw /non-final/.test(e.message) ? new Error("not-yet") : e; }
+    try { await this.ask("tx", hex); } catch (e) { throw /non-final/.test(e.message) ? new Error("not-yet") : /too-large-cluster|too-long-mempool-chain/.test(e.message) ? new Error("wait-block") : e; }
     return txid;
   }
 }

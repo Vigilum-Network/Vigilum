@@ -12,6 +12,7 @@ export const MAX_SUPPLY = 54000000n * COIN;
 export const FEE_RATE = 10n; // units per byte: a consensus rule, so never taken from a server
 export const DUST = 12000n; // smaller outputs cost more than they are worth, and nodes refuse them
 export const MAX_INPUTS = 25; // nodes pass on transactions of at most 100,000 bytes
+export const MAX_COMBINE = 20; // transactions at once, when small receipts are combined
 export const LAUNCH_FEE = 10n * COIN; // on top of the normal fee for a new token: also a consensus rule. Votes can make it less
 export const MIN_LAUNCH_FEE = COIN / 100n; // but never less than this
 export const MIN_VOTE = COIN / 1000n;
@@ -263,10 +264,22 @@ export function choose(coins, amount, all = false) {
     const chosen = largestFirst(coins, "value").slice(0, MAX_INPUTS), fee = minimumFee(chosen.length, [{}]);
     const value = sum(chosen, "value") - fee;
     if (!chosen.length || value < DUST) throw new Error("not-enough");
-    return { chosen, amount: value, fee, change: 0n };
+    return { chosen, amount: value, fee, change: 0n, left: coins.length - chosen.length };
   }
   if (amount < DUST) throw new Error("too-small");
   return { amount, ...fund(coins, [], [{ value: amount }]) };
+}
+/** Combine many small receipts into a few large ones, in transactions that do not depend on each other. Receipts that cost more than they are worth stay where they are. */
+export function chooseCombine(coins) {
+  const useful = largestFirst(coins, "value").filter(coin => coin.value > minimumFee(1, []) - minimumFee(0, [])), parts = [];
+  if (useful.length <= MAX_INPUTS) throw new Error("nothing-to-combine"); // these fit in one payment already
+  for (let i = 0; i < useful.length && parts.length < MAX_COMBINE; i += MAX_INPUTS) {
+    const chosen = useful.slice(i, i + MAX_INPUTS), fee = minimumFee(chosen.length, [{}]), value = sum(chosen, "value") - fee;
+    if (chosen.length > 1 && value >= DUST) parts.push({ chosen, fee, change: 0n, outputs: [{ value }] });
+  }
+  if (!parts.length) throw new Error("nothing-to-combine");
+  const used = parts.reduce((total, part) => total + part.chosen.length, 0);
+  return { parts, before: useful.length, after: useful.length - used + parts.length, amount: parts.reduce((total, part) => total + part.outputs[0].value, 0n), fee: sum(parts, "fee") };
 }
 /** Choose coins that vote. held: what this wallet votes with already; it is always included, because a new vote replaces it.
  *  amount: null for all coins. answer: {ballot} or {note}, or null to take the votes back. A signature is large, so many small coins need several transactions.

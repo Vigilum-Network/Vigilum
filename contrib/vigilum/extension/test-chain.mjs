@@ -280,6 +280,45 @@ test("a server with a strange token", async () => {
   }
   for (const bad of ["", "x", "0".repeat(64), "../status"]) await assert.rejects(wallet.token(bad), /bad-token/);
 });
+test("small receipts are combined: the same balance minus the fee, and then a large payment fits", async () => {
+  const small = await make(crypto.getRandomValues(new Uint8Array(32))), to = cli("getnewaddress"), COUNT = 60;
+  const receive = async count => { const list = {}; for (let i = 0; i < count; ++i) list[await small.newAddress()] = 1.5; cli("sendmany", "", JSON.stringify(list)); await mine(); };
+  await receive(25);
+  await assert.rejects(small.prepareCombine(), /nothing-to-combine/);
+  await receive(COUNT - 25);
+  const before = await small.refresh();
+  assert.equal(before.balance, BigInt(COUNT) * 150000000n);
+  await assert.rejects(small.prepare(to, 80n * core.COIN, false), /too-many-coins/);
+  assert.equal((await small.prepare(to, 0n, true)).left, COUNT - core.MAX_INPUTS);
+  const plan = await small.prepareCombine(), steps = [];
+  assert.deepEqual([plan.parts.length, plan.before, plan.after], [3, COUNT, 3]);
+  await assert.rejects(small.pay(plan, "wrong password"), /wrong-password/);
+  await small.pay(plan, PASSWORD, (part, all) => steps.push([part, all]));
+  assert.deepEqual(steps, [[1, 3], [2, 3], [3, 3]]);
+  // Before the block: nothing is combined twice, and a payment with all of it has to wait.
+  await assert.rejects(small.prepareCombine(), /nothing-to-combine/);
+  await assert.rejects(small.prepare(to, 80n * core.COIN, false).then(p => small.pay(p, PASSWORD)), /wait-block/);
+  await mine();
+  assert.equal((await small.refresh()).balance, before.balance - plan.fee);
+  const pay = await small.prepare(to, 80n * core.COIN, false);
+  assert.equal(pay.chosen.length, 3);
+  await small.pay(pay, PASSWORD);
+  await mine();
+  assert.equal(cli("getreceivedbyaddress", to), 80);
+  assert.equal((await small.refresh()).balance, before.balance - plan.fee - pay.fee - 80n * core.COIN);
+});
+test("combining stops halfway: a clear message, and nothing is lost", async () => {
+  const small = await make(crypto.getRandomValues(new Uint8Array(32))), list = {}, real = globalThis.fetch;
+  for (let i = 0; i < 40; ++i) list[await small.newAddress()] = 0.5;
+  cli("sendmany", "", JSON.stringify(list));
+  await mine();
+  const plan = await small.prepareCombine();
+  let sent = 0;
+  globalThis.fetch = async (url, options) => { if (/\/tx$/.test(url) && ++sent === 2) throw new Error("gone"); return real(url, options); };
+  try { await assert.rejects(small.pay(plan, PASSWORD), /part-combined/); } finally { globalThis.fetch = real; }
+  await mine();
+  assert.equal((await small.refresh()).balance, 20n * core.COIN - plan.parts[0].fee);
+});
 test("24 words bring back the tokens too", async () => {
   const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);
   const [a, b] = [await wallet.refresh(), await again.refresh()];

@@ -1,6 +1,6 @@
 # Stemmen op Vigilum (DAO-pagina)
 
-Stand: 26 december 2026. De bindende stemming zit in de keten en in de wallet van de node (deel 12). De extensie, de pagina en de adviesvragen zijn nog een ontwerp. **Niet geauditeerd.**
+Stand: 26 december 2026. De bindende stemming, de extensie, de pagina en de adviesvragen zijn gebouwd (deel 12). Op het eigen testnet staan ze nog niet. **Niet geauditeerd.**
 
 ## 1. In het kort
 
@@ -71,7 +71,7 @@ Anders blijft alles zoals het is.
 
 ## 5. Adviesvragen, zoals over de Treasury
 
-- Je stemt op dezelfde manier, met een ander stembriefje. Iedereen kan de stemmen natellen op de keten.
+- Je stemt op dezelfde manier, met een notitie bij je betaling in plaats van een stembriefje. Iedereen kan de stemmen natellen op de keten.
 - De keten voert niets uit. De ArcticOwl Treasury is een wallet met een eigenaar.
 - Na de stemming zet de eigenaar bij de uitslag wat hij doet: uitvoeren, of niet en waarom. De betaling krijgt een link in de explorer, zoals nu al kan.
 - In het begin stelt alleen de eigenaar van ArcticOwl vragen over die Treasury. Het is zijn wallet.
@@ -144,7 +144,7 @@ Dit is geen juridisch advies.
 1. Dit ontwerp. **Akkoord: keuze A.**
 2. De regel in de keten: stembriefjes, tellen, teruggedraaide blokken, grenzen. Met tests en nagebootste aanvallen. Ook stemmen met de wallet van de node. **Gebouwd: zie deel 12.**
 3. Stemmen in de extensie, en de pagina bij de explorer. **Gebouwd: zie deel 12.** Nog niet op je eigen testnet: die nodes kennen de regel nog niet.
-4. Adviesvragen.
+4. Adviesvragen. **Gebouwd: zie deel 12.**
 5. Proberen op je eigen testnet, met een stemming van een uur.
 
 ## 12. Wat gebouwd is
@@ -201,11 +201,45 @@ Knop **Stemmen** op het eerste scherm. Je ziet de kost, de datums en wat je nu s
 
 Een ruilsite vraagt voor een start telkens hetzelfde deel van de ketenkost. Bij ArcticOwl is dat 54%: 5,4 VGLM bij een kost van 10, en 2,7 bij een kost van 5.
 
+### Adviesvragen
+
+De keten kent deze vragen niet. Een antwoord is een gewone betaling aan jezelf, met een notitie erbij:
+
+```
+OP_RETURN "VGLMA1" <vingerafdruk van de vraag: 32 bytes> <antwoord: 1 byte, vanaf 1>
+```
+
+- **Wat telt:** de munten in de eerste uitgang van die betaling, als die in een blok van `start` tot en met `voting_ends` staat en niet uitgegeven is tot en met blok `count`. Alleen de eerste goede notitie telt.
+- **De vingerafdruk** is SHA-256 van de hele vraag: wie ze stelt, titel, uitleg, antwoorden, datums en netwerk, in twee talen. Verandert er één letter, dan is het een andere vraag en begint die op nul. De extensie rekent de vingerafdruk zelf na en toont een vraag die niet klopt niet.
+- **Eén munt, één stemming.** Een munt die al meedoet, blijft daar tot er geteld is. Wil je aan twee stemmingen meedoen, verdeel dan je munten. Plan vragen dus liefst niet tijdens de stemming over de tokenkost.
+- **Onder 10% deelname** staat er "te weinig stemmers om er iets uit te besluiten". Daarboven toont de pagina het antwoord met de meeste stemmen. Niets gebeurt vanzelf.
+
+**Een vraag stellen:** zet ze in een bestand en geef dat aan de server met `--questions <bestand>`. Een foute vraag wordt overgeslagen, met een regel in het logboek.
+
+```json
+[{
+  "from": "ArcticOwl", "start": 100000, "voting_ends": 160479, "count": 190719,
+  "title": {"nl": "Waaraan eerst?", "en": "What first?"},
+  "text": {"nl": "Uitleg.", "en": "Explanation."},
+  "answers": [{"nl": "Een audit", "en": "An audit"}, {"nl": "Nog niets", "en": "Nothing yet"}],
+  "done": {"nl": "Wat we doen.", "en": "What we do.", "txid": null}
+}]
+```
+
+14 dagen zijn 60 480 blokken, 21 dagen 90 720. Er zijn 2 tot 6 antwoorden. `done` schrijf je pas na de telling; het hoort niet bij de vingerafdruk.
+
+**Eerlijk hierover:**
+
+- Wie de server beheert, kiest welke vragen er staan en kan er een weghalen. De antwoorden blijven op de keten, maar zonder de tekst weet niemand waarover ze gingen. Zet elke vraag dus ook ergens anders openbaar.
+- De naam bij "gevraagd door" is tekst. De keten bewijst niet wie de vraag stelde.
+- Stel geen vraag over geld verdelen onder houders zonder jurist. De software houdt dat niet tegen.
+- De wallet van de node kan nog geen adviesvragen beantwoorden, alleen de extensie. Hij weet ook niet dat munten aan een adviesvraag meedoen.
+
 ### Proberen
 
 Op regtest duurt een dag één blok: `-testmldsa -testblocksperyear=<n> -testfirstvote=<blok>`.
 
-De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`. Voor de pagina: `test/functional/tool_vigilum_votes.py`. Voor de extensie: `contrib/vigilum/extension/test-votes.mjs`.
+De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`. Voor de pagina: `test/functional/tool_vigilum_votes.py`. Voor de extensie: `contrib/vigilum/extension/test-votes.mjs`. Voor adviesvragen: `tool_vigilum_advice.py` en `test-advice.mjs`.
 
 ### Goed om te weten
 

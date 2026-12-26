@@ -93,6 +93,8 @@ gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een
 
 `contrib/vigilum/extension/test-votes.mjs` doet dat voor stemmen, op een nieuwe keten. Zeven tests: voor de eerste stemming, stemmen, andere betalingen, vervangen, alles in meer transacties en weer intrekken, een server die liegt, en een uitslag met de nieuwe kost.
 
+`contrib/vigilum/extension/test-advice.mjs` doet dat voor adviesvragen. Vijf tests: voor de start, antwoorden en intrekken, drie stemmingen tegelijk, een server die een andere vraag toont dan je tekent, en na de telling.
+
 Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
 
 | Wat | Chrome | Edge | Firefox 162 |
@@ -111,6 +113,7 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Saldo onder elk vak, en "Alles" | ja | ja | nee |
 | Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
 | Stemmen, vervangen, intrekken en de uitslag (26 december) | ja | nee | nee |
+| Adviesvraag beantwoorden, vervangen, intrekken en de uitslag (26 december) | ja | nee | nee |
 
 De test in Firefox vond een echte fout: Firefox geeft een extensie toegang tot heel `localhost`, ook als ze maar één pagina vraagt. Daarom telt een site nu pas mee als ze in je eigen lijst staat én de browser toestemming heeft.
 

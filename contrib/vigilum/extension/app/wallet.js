@@ -63,7 +63,8 @@ export class Wallet {
     await Promise.all(Array.from({ length: 6 }, async () => {
       for (let job; (job = jobs.shift());) found.push({ ...job, ...await this.ask("address/" + job.address) });
     }));
-    const payments = new Map(), tokens = new Map(), orders = [], locks = [], voting = {};
+    const payments = new Map(), tokens = new Map(), orders = [], locks = [], voting = {}, advice = {};
+    this.asked = (Array.isArray(status.questions) ? status.questions : []).filter(id => /^[0-9a-f]{64}$/.test(id)); // questions for advice that still have to be counted
     const add = ({ txid, change, tokens = [] }, height) => {
       const payment = payments.get(txid) || { txid, change: 0, tokens: new Map() };
       for (const { token, units } of tokens) payment.tokens.set(token, (payment.tokens.get(token) || 0n) + BigInt(units));
@@ -77,6 +78,7 @@ export class Wallet {
       for (const { token, units } of item.tokens || []) tokens.set(token, (tokens.get(token) || 0n) + BigInt(units));
       orders.push(...item.orders || []);
       for (const { vote, answer, value } of item.ballots || []) if (vote === status.vote && Object.hasOwn(core.ANSWERS, answer)) voting[answer] = (voting[answer] || 0n) + BigInt(value);
+      for (const { question, answer, value } of item.advice || []) if (this.asked.includes(question) && Number.isInteger(answer)) (advice[question] ??= {})[answer] = (advice[question][answer] || 0n) + BigInt(value);
       for (const { address, until, token, units, coins } of item.locks || []) locks.push({ address, until, token, units: BigInt(units), change: item.change, index: item.index, coins: coins.map(c => ({ txid: c.txid, n: c.n, value: BigInt(c.value), units: BigInt(c.units) })) });
       if (item.used && item.index >= this.state.next[item.change]) { this.state.next[item.change] = item.index + 1; moved = true; }
     }
@@ -84,7 +86,7 @@ export class Wallet {
     const list = [...payments.values()].sort((a, b) => (b.height ?? Infinity) - (a.height ?? Infinity) || 0);
     this.funded = found.filter(item => item.balance > 0 || item.pending.length || item.tokens?.length);
     this.height = status.height;
-    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, voting, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
+    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, voting, advice, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
   }
 
   /** A new address each time. null if the stock is empty: then the password is needed once. */
@@ -106,10 +108,24 @@ export class Wallet {
     return { ...answer, cost: BigInt(answer.token_fee), nextCost: BigInt(answer.next_token_fee), running: vote && ["voting", "holding"].includes(answer.phase) ? vote.number : null };
   }
 
+  /** The questions for advice. Everything that is shown is checked against the id of the question, which is what you sign. */
+  async questions() {
+    const { height, network, questions } = await this.ask("questions"), whole = n => Number.isSafeInteger(n) && n >= 0, both = (value, most) => value && core.text(value.nl) <= most && core.text(value.en) <= most;
+    if (!whole(height) || network !== "testnet" || !Array.isArray(questions)) throw new Error("no-server");
+    const good = [];
+    for (const q of questions) {
+      if (!q || core.text(q.from) > 40 || !both(q.title, 120) || !both(q.text, 1500) || !Array.isArray(q.answers) || q.answers.length < 2 || q.answers.length > 6 || !q.answers.every(a => both(a, 80)) ||
+        ![q.start, q.voting_ends, q.count].every(whole) || q.start > q.voting_ends || q.voting_ends >= q.count || q.id !== await core.questionId(network, q)) continue;
+      const { id, from, title, text, answers, start, voting_ends, count } = q, next = height + 1;
+      good.push({ id, from, title, text, answers, start, voting_ends, count, phase: next < start ? "before" : next <= voting_ends ? "voting" : next <= count ? "holding" : "counted" });
+    }
+    return { height, questions: good };
+  }
+
   /** Coins that can be spent now: ordinary ones, those with tokens, and those that vote. A payment does not take the last ones, because that takes back the vote. */
   async coins() {
     await this.refresh();
-    const plain = [], tokens = [], ballots = [];
+    const plain = [], tokens = [], ballots = [], advice = [];
     let running;
     for (const { change, index, address } of this.funded) {
       const answer = await this.ask(`address/${address}/coins`);
@@ -120,11 +136,12 @@ export class Wallet {
         if (coin.answer !== undefined) {
           running ??= (await this.votes()).running ?? -1;
           (coin.vote === running ? ballots : plain).push({ ...known, ballot: { vote: coin.vote, answer: coin.answer } }); // an old ballot is an ordinary coin
-        } else if (coin.token) tokens.push({ ...known, token: { id: coin.token, units: BigInt(coin.units) } }); else plain.push(known);
+        } else if (coin.advice && this.asked.includes(coin.advice.question)) advice.push({ ...known, question: coin.advice.question });
+        else if (coin.token) tokens.push({ ...known, token: { id: coin.token, units: BigInt(coin.units) } }); else plain.push(known);
       }
     }
-    this.voting = ballots.length > 0;
-    return { plain, tokens, ballots };
+    this.voting = ballots.length + advice.length > 0;
+    return { plain, tokens, ballots, advice };
   }
 
   // Plans: {outputs, chosen, fee, change}. An output without an address goes to this wallet itself. All plans are only
@@ -170,10 +187,23 @@ export class Wallet {
     if (answer !== null && !Object.hasOwn(core.ANSWERS, answer)) throw new Error("bad vote");
     const { phase, vote } = await this.votes();
     if (answer ? phase !== "voting" : !["voting", "holding"].includes(phase)) throw new Error("no-vote-now");
-    const { plain, ballots } = await this.coins();
-    this.voting = false; // these coins can vote again, so they are not missing
-    const parts = core.chooseVote(ballots, plain, vote.number, answer, amount), sum = key => parts.reduce((total, part) => total + part[key], 0n);
-    return { parts, vote, votes: sum("votes"), fee: sum("fee") };
+    const { plain, ballots, advice } = await this.coins();
+    this.voting = advice.length > 0; // the old ballots can vote again, so they are not missing
+    return { ...this.voteParts(ballots, plain, answer && { ballot: { vote: vote.number, answer } }, amount), vote };
+  }
+  /** The same for a question for advice. question: one of questions(). answer: its place in the list, from 0. */
+  async prepareAdvice({ id }, answer, amount) {
+    const question = (await this.questions()).questions.find(q => q.id === id);
+    if (!question) throw new Error("no-vote-now");
+    if (answer !== null && !(Number.isInteger(answer) && question.answers[answer])) throw new Error("bad vote");
+    if (answer !== null ? question.phase !== "voting" : !["voting", "holding"].includes(question.phase)) throw new Error("no-vote-now");
+    const { plain, ballots, advice } = await this.coins(), held = advice.filter(coin => coin.question === id);
+    this.voting = ballots.length + advice.length > held.length;
+    return { ...this.voteParts(held, plain, answer === null ? null : { note: { question: id, answer } }, amount), vote: question };
+  }
+  voteParts(held, coins, answer, amount) {
+    const parts = core.chooseVote(held, coins, answer, amount), sum = key => parts.reduce((total, part) => total + part[key], 0n);
+    return { parts, votes: sum("votes"), fee: sum("fee") };
   }
   /** site: {address, fee}, if a site asks something. It is in the same transaction, so without the token there is no payment. */
   async prepareLaunch(launch, site = null) {
@@ -217,10 +247,11 @@ export class Wallet {
   async send(plan, seed) {
     await this.fill(seed);
     const outputs = [];
-    for (const output of plan.outputs) outputs.push(output.address || output.launch || output.record ? output : output.lock ? { ...output, address: await core.lockedAddress(await core.deriveSeed(seed, plan.chosen[0].change === 1, plan.chosen[0].index), output.lock) } : { ...output, address: await this.newAddress(1) });
+    for (const output of plan.outputs) outputs.push(output.address || output.launch || output.record || output.note ? output : output.lock ? { ...output, address: await core.lockedAddress(await core.deriveSeed(seed, plan.chosen[0].change === 1, plan.chosen[0].index), output.lock) } : { ...output, address: await this.newAddress(1) });
     if (plan.change) {
-      // At a random position, so that others cannot see which one is change.
-      outputs.splice(crypto.getRandomValues(new Uint8Array(1))[0] % (outputs.length + 1), 0, { address: await this.newAddress(1), value: plan.change });
+      // At a random position, so that others cannot see which one is change. An answer to a question is about the first output, so there it comes after that.
+      const first = outputs.some(output => output.note) ? 1 : 0;
+      outputs.splice(first + crypto.getRandomValues(new Uint8Array(1))[0] % (outputs.length + 1 - first), 0, { address: await this.newAddress(1), value: plan.change });
     }
     const inputs = [];
     for (const coin of plan.chosen) inputs.push({ ...coin, seed: await core.deriveSeed(seed, coin.change === 1, coin.index) });

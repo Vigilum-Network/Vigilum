@@ -47,6 +47,7 @@ const ERRORS = {
   "too-small": ["Dit bedrag is te klein. Het minimum is 0,00012 VGLM.", "This amount is too small. The minimum is 0.00012 VGLM."],
   "not-enough": ["Je hebt niet genoeg voor dit bedrag plus de kosten. Pas gemined of ontvangen? Wacht dan nog even.", "You do not have enough for this amount and the fee. Just mined or received? Then wait a little."],
   "held-by-vote": ["Een deel van je munten stemt nu. Zonder die munten heb je niet genoeg. Trek je stem in, of kies een kleiner bedrag.", "A part of your coins votes now. Without those you do not have enough. Take back your vote, or choose a smaller amount."],
+  "no-answer": ["Kies eerst een antwoord.", "Choose an answer first."],
   "small-vote": ["Stem met minstens 0,001 VGLM.", "Vote with at least 0.001 VGLM."],
   "no-votes": ["Je hebt geen stem om in te trekken.", "You have no vote to take back."],
   "no-vote-now": ["Dat kan nu niet. Kijk wanneer de volgende stemming begint.", "That is not possible now. See when the next vote starts."],

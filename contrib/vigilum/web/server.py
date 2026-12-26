@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -59,9 +60,12 @@ CREATE INDEX IF NOT EXISTS coins_height ON coins (height);
 CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
 CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, measured INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL, payments INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS advice (txid TEXT PRIMARY KEY, question TEXT NOT NULL, answer INTEGER NOT NULL, height INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS advice_question ON advice (question, height);
+CREATE INDEX IF NOT EXISTS advice_height ON advice (height);
 CREATE INDEX IF NOT EXISTS blocks_time ON blocks (time);
 """
-VERSION = 5 # an index of another version is made again
+VERSION = 6 # an index of another version is made again
 TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 MATURITY = 720 # a reward can be spent in this block after its own
@@ -73,6 +77,8 @@ HOLDERS = 5
 LATEST = 10
 PAST_VOTES = 12
 MAX_LOCKS = 50
+ADVICE_NOTE = "6a27" + b"VGLMA1".hex() # OP_RETURN, the name, 32 bytes with the id of a question, and 1 byte with the answer
+MAX_QUESTIONS = 50
 LOCK_RECORD = "6a0a" + b"VGLML1".hex() # OP_RETURN, the name, and 4 bytes with the moment
 LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
 LOCK_TO = 0x7fffffff
@@ -125,6 +131,44 @@ def lock_record(out):
         until = int.from_bytes(bytes.fromhex(script[-8:]), "little")
         return until if LOCK_FROM <= until <= LOCK_TO else None
     return None
+
+
+def advice_note(tx):
+    """The answer to a question for advice in a transaction: (question, answer from 0), or None. The coins in its first output count."""
+    if describe(tx["vout"][0])[0] == PLAIN:
+        for script in (out["scriptPubKey"]["hex"] for out in tx["vout"][1:]):
+            if script.startswith(ADVICE_NOTE) and len(script) == len(ADVICE_NOTE) + 66 and script[-2:] != "00":
+                return script[-66:-2], int(script[-2:], 16) - 1
+    return None
+
+
+def question_id(network, q):
+    """A question is its text: with another word or date it is another question, and the answers to this one do not count for it.
+    The extension calculates the same from what it shows."""
+    both = lambda text: [text["nl"], text["en"]]
+    parts = ["VGLMA1", network, q["from"], q["start"], q["voting_ends"], q["count"], *both(q["title"]), *both(q["text"]), *([a[lang] for a in q["answers"]] for lang in ("nl", "en"))]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def read_question(network, q):
+    """Check a question from the file, and give only what belongs in it. Raises ValueError, KeyError or TypeError."""
+    def text(value, most):
+        # No characters that you cannot see, or that change the order of others.
+        if not isinstance(value, str) or not 1 <= len(value) <= most or value != value.strip() or any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp") for c in value):
+            raise ValueError(f"not a good text: {value!r}")
+        return value
+    both = lambda value, most: {lang: text(value[lang], most) for lang in ("nl", "en")}
+    result = {"from": text(q["from"], 40), **{key: q[key] for key in ("start", "voting_ends", "count")}, "title": both(q["title"], 120), "text": both(q["text"], 1500), "answers": [both(a, 80) for a in q["answers"]]}
+    if any(type(result[key]) is not int for key in ("start", "voting_ends", "count")) or not 0 < result["start"] <= result["voting_ends"] < result["count"] < 2**31:
+        raise ValueError("not a good period")
+    if not 2 <= len(result["answers"]) <= 6 or any(len({a[lang] for a in result["answers"]}) != len(result["answers"]) for lang in ("nl", "en")):
+        raise ValueError("a question has 2 to 6 different answers")
+    done = q.get("done") # what the one who asked did with the result. Not a part of the question.
+    if done:
+        done = {**both(done, 600), "txid": done.get("txid")}
+        if done["txid"] is not None and not HASH.fullmatch(done["txid"]):
+            raise ValueError("not a good txid")
+    return {"id": question_id(network, result), **result, "done": done or None}
 
 
 def find_locks(tx):
@@ -185,6 +229,7 @@ class Explorer:
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.network_cache = {}
+        self.chain = None # its name
         self.names_file = None # names of other miners, for example a second computer
         self.miners_file = None # the addresses of the miner on this computer, if it wants to show them
         self.status_cache = (0, None, None)
@@ -192,13 +237,15 @@ class Explorer:
         self.names, self.notes_file = [], None # names of addresses that this server knows, and what their payments were for
         self.supply = self.votes = None # at the last block in the index
         self.past_votes = (None, None)
+        self.questions_file, self.questions_read = None, (None, []) # questions for advice
+        self.questions_cache = (None, None, None)
         with self.connect() as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
                 # How long payments waited is not in the blocks, so keep what was measured.
                 db.execute("CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, measured INTEGER NOT NULL)")
                 if db.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('stats', 'blocks')").fetchone()["n"] == 2:
                     db.execute("INSERT OR REPLACE INTO waits SELECT hash, waited, measured FROM stats JOIN blocks USING (height) WHERE measured > 0")
-                for table in ("blocks", "txs", "coins", "stats", "tokens", "locks"):
+                for table in ("blocks", "txs", "coins", "stats", "tokens", "locks", "advice"):
                     db.execute(f"DROP TABLE IF EXISTS {table}")
                 db.execute(f"PRAGMA user_version = {VERSION}")
             db.executescript(SCHEMA)
@@ -248,7 +295,7 @@ class Explorer:
     @staticmethod
     def disconnect(db, height):
         db.execute("UPDATE coins SET spent_txid = NULL, spent_height = NULL WHERE spent_height = ?", (height,))
-        for table in ("coins", "txs", "blocks", "stats", "tokens", "locks"):
+        for table in ("coins", "txs", "blocks", "stats", "tokens", "locks", "advice"):
             db.execute(f"DELETE FROM {table} WHERE height = ?", (height,))
 
     @staticmethod
@@ -277,6 +324,8 @@ class Explorer:
                     # The first settlement of a pool also makes its shares.
                     db.execute("INSERT OR IGNORE INTO tokens VALUES (?, NULL, NULL, 0, NULL, ?, ?, ?)", (tagged_hash(b"Vigilum/share", pool["token"]), pool["token"], tx["txid"], height))
 
+            if note := advice_note(tx):
+                db.execute("INSERT INTO advice VALUES (?, ?, ?, ?)", (tx["txid"], *note, height))
             for address, until, vin in find_locks(tx):
                 owner = db.execute("SELECT address FROM coins WHERE txid = ? AND n = ?", (vin["txid"], vin["vout"])).fetchone()["address"]
                 db.execute("INSERT OR IGNORE INTO locks VALUES (?, ?, ?, ?, ?)", (address, tx["txid"], until, owner, height))
@@ -295,9 +344,10 @@ class Explorer:
         for txid, tx in fresh.items():
             for vin in tx["vin"]:
                 spending[vin["txid"], vin["vout"]] = txid
+            note = advice_note(tx)
             for out in tx["vout"]:
                 kind, owner, token, amount = describe(out)
-                waiting.setdefault(owner, []).append({"txid": txid, "n": out["n"], "kind": kind, "token": token, "units": amount, "value": units(out["value"]), "order": out.get("order")})
+                waiting.setdefault(owner, []).append({"txid": txid, "n": out["n"], "kind": kind, "token": token, "units": amount, "value": units(out["value"]), "order": out.get("order"), "advice": note if out["n"] == 0 else None})
         self.mempool, self.arrived, self.unconfirmed = fresh, arrived, (waiting, spending)
 
     def follow(self, seconds):
@@ -325,11 +375,12 @@ class Explorer:
             db.close()
         chain, mining = self.rpc("getblockchaininfo"), self.rpc("getmininginfo")
         answer = {
-            "network": {"main": "mainnet", "testnet4": "testnet"}.get(chain["chain"], chain["chain"]),
+            "network": self.network_name(),
             "height": supply["height"], "time": chain["time"], "syncing": chain["initialblockdownload"],
             "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool), "transactions": transactions or 0,
             "year": supply["year"], "min_fee_rate": 10, "token_fee": units(self.votes["token_fee"]),
             "vote": self.votes["vote"]["number"] if self.votes["phase"] in ("voting", "holding") else None, # coins that vote in this one must not move
+            "questions": [q["id"] for q in self.questions(supply)["questions"] if q["phase"] in ("voting", "holding")], # the same for these
             **{key: units(supply[key]) for key in ("max_supply", "issued", "pot", "circulating", "next_reward")},
         }
         self.status_cache = (time.time(), supply, answer)
@@ -468,7 +519,7 @@ class Explorer:
     KINDS = """CASE WHEN EXISTS (SELECT 1 FROM tokens WHERE tokens.txid = txs.txid AND shares_of IS NULL) THEN 'launch'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 3) THEN 'settlement'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 2) THEN 'order'
-        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 5) THEN 'vote'
+        WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 5) OR EXISTS (SELECT 1 FROM advice WHERE advice.txid = txs.txid) THEN 'vote'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 1) THEN 'token' ELSE 'payment' END"""
 
     def latest(self):
@@ -524,10 +575,11 @@ class Explorer:
                 kind = coin["kind"] if coin else OTHER
                 inputs.append({"txid": vin["txid"], "n": vin["vout"], "address": coin["address"] if kind in (PLAIN, BALLOT) else None, "ballot": ballot(coin["units"]) if kind == BALLOT else None, "value": coin["value"] if coin else None,
                                "token": {"id": coin["token"], "units": str(coin["units"]), "address": coin["address"]} if kind == TOKEN else None, "order": kind == ORDER})
-            outputs = []
+            outputs, note = [], advice_note(raw)
             for out in raw["vout"]:
                 spent = db.execute("SELECT spent_txid FROM coins WHERE txid = ? AND n = ?", (txid, out["n"])).fetchone()
                 outputs.append({"n": out["n"], "value": units(out["value"]), "address": out["scriptPubKey"].get("address") or out.get("ballot", {}).get("address"), "ballot": {key: out["ballot"][key] for key in ("vote", "answer")} if "ballot" in out else None,
+                                "advice": {"question": note[0], "answer": note[1]} if note and out["n"] == 0 else None,
                                 "token": {**out["token"], "until": self.locked_until(db, out["token"]["address"])} if "token" in out else None, "lock": lock_record(out), "launch": out.get("token_launch"), "order": out.get("order"), "pool": out.get("pool"),
                                 "data": out["scriptPubKey"]["hex"] if out["scriptPubKey"]["type"] == "nulldata" else None, "spent_by": spent["spent_txid"] if spent else None})
         finally:
@@ -602,12 +654,14 @@ class Explorer:
                     change(spender, coin["kind"], coin["token"], -(coin["units"] or 0), -coin["value"])
             # What votes, also in payments that wait. Not what is on its way to somewhere else.
             ballots = [(b["units"], b["value"]) for b in db.execute("SELECT txid, n, units, value FROM coins WHERE address = ? AND kind = ? AND spent_txid IS NULL", (address, BALLOT)) if (b["txid"], b["n"]) not in spending]
+            advice = [(a["question"], a["answer"], a["value"]) for a in db.execute("SELECT txid, n, question, answer, value FROM coins JOIN advice USING (txid) WHERE address = ? AND n = 0 AND spent_txid IS NULL", (address,)) if (a["txid"], a["n"]) not in spending]
+            advice += [(*out["advice"], out["value"]) for out in self.pending(unconfirmed, db, address) if out["advice"]]
             ballots += [(out["units"], out["value"]) for out in self.pending(unconfirmed, db, address) if out["kind"] == BALLOT]
         finally:
             db.close()
         text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
         return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
-                "ballots": [{**ballot(number), "value": value} for number, value in ballots], "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
+                "ballots": [{**ballot(number), "value": value} for number, value in ballots], "advice": [{"question": question, "answer": answer, "value": value} for question, answer, value in advice], "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
 
     @staticmethod
     def locked_until(db, address, always=False):
@@ -677,6 +731,61 @@ class Explorer:
             answer["past"] = self.past_votes[1]
         return answer
 
+    def read_questions(self, network):
+        """The questions in the file. One that is wrong is left out."""
+        try:
+            changed = self.questions_file.stat().st_mtime_ns if self.questions_file else None
+        except OSError: # none yet
+            changed = None
+        if self.questions_read[0] != (changed, network):
+            found = {}
+            try:
+                for q in json.loads(self.questions_file.read_text(encoding="utf-8")) if changed else ():
+                    try:
+                        question = read_question(network, q)
+                        found[question["id"]] = question
+                    except (ValueError, KeyError, TypeError, AttributeError) as e:
+                        print(f"a question was left out: {type(e).__name__} {e}", flush=True)
+            except (OSError, ValueError, TypeError) as e:
+                print(f"the file with questions is not right: {e}", flush=True)
+            self.questions_read = (changed, network), sorted(found.values(), key=lambda q: -q["start"])[:MAX_QUESTIONS]
+        return self.questions_read[1]
+
+    def questions(self, supply=None):
+        """The questions for advice, with a count of the coins. The node does not know them: everybody can count them in the blocks.
+        A coin counts if it came in a block from start up to voting_ends, and nobody spent it up to and with the block "count"."""
+        supply = supply or self.supply
+        if not supply:
+            raise OSError("the index is not ready")
+        network = self.network_name()
+        questions, height = self.read_questions(network), supply["height"]
+        if self.questions_cache[0] is supply and self.questions_cache[1] is questions:
+            return self.questions_cache[2]
+        answers, db = [], self.connect()
+        try:
+            for q in questions:
+                until = min(height, q["count"])
+                votes = [0] * len(q["answers"])
+                if height >= q["start"]:
+                    for row in db.execute("""SELECT answer, SUM(value) AS value FROM advice JOIN coins USING (txid) WHERE n = 0 AND question = ? AND advice.height BETWEEN ? AND ?
+                            AND (spent_height IS NULL OR spent_height > ?) GROUP BY answer""", (q["id"], q["start"], min(until, q["voting_ends"]), until)):
+                        if row["answer"] < len(votes):
+                            votes[row["answer"]] = row["value"]
+                circulating = units((supply if until == height else self.rpc("getsupplyinfo", until))["circulating"])
+                phase = "before" if height + 1 < q["start"] else "voting" if height < q["voting_ends"] else "holding" if height < q["count"] else "counted"
+                answers.append({**q, "phase": phase, "votes": votes, "needed": (circulating + 9) // 10})
+        finally:
+            db.close()
+        answer = {"height": height, "network": network, "questions": answers}
+        self.questions_cache = (supply, questions, answer)
+        return answer
+
+    def network_name(self):
+        if not self.chain:
+            chain = self.rpc("getblockchaininfo")["chain"]
+            self.chain = {"main": "mainnet", "testnet4": "testnet"}.get(chain, chain)
+        return self.chain
+
     def site_launch(self, fee):
         """What a swap site asks for a launch. It goes down and up with the cost of the chain, so it stays the same part of it."""
         votes = self.votes
@@ -688,6 +797,8 @@ class Explorer:
         unconfirmed, db = self.snapshot()
         spending = unconfirmed[1]
         try:
+            notes = {(row["txid"], 0): (row["question"], row["answer"]) for row in db.execute("SELECT txid, question, answer FROM coins JOIN advice USING (txid) WHERE address = ? AND n = 0", (address,))}
+            notes |= {(out["txid"], 0): out["advice"] for out in unconfirmed[0].get(address, []) if out["advice"]}
             for kind, coins in result.items():
                 for row in db.execute("SELECT txid, n, token, units, value, height, coinbase FROM coins WHERE address = ? AND kind = ? AND spent_txid IS NULL ORDER BY height LIMIT ?", (address, kind, MAX_COINS)):
                     if (row["txid"], row["n"]) not in spending:
@@ -699,6 +810,8 @@ class Explorer:
             db.close()
         for coin in result[PLAIN]:
             del coin["token"], coin["units"]
+            if note := notes.get((coin["txid"], coin["n"])):
+                coin["advice"] = {"question": note[0], "answer": note[1]}
         for coin in result[TOKEN]:
             coin["units"] = str(coin["units"])
         for coin in result[BALLOT]:
@@ -846,6 +959,8 @@ class Explorer:
                 return self.pot()
             case ["vote"]:
                 return self.vote()
+            case ["questions"]:
+                return self.questions()
             case ["latest"]:
                 return self.latest()
             case ["token", token, "holders"] if HASH.fullmatch(token):
@@ -969,12 +1084,13 @@ def main():
     parser.add_argument("--miner-addresses", type=Path, help="a file with the addresses of the miner on this computer, to show what it earned")
     parser.add_argument("--miner-names", type=Path, help="a file with names of other miners: an address and a name on each line")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
+    parser.add_argument("--questions", type=Path, help="a file with questions for advice: see doc/vigilum/08-stemmen.md")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
     args = parser.parse_args()
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
-    explorer.miners_file, explorer.names_file = args.miner_addresses, args.miner_names
+    explorer.miners_file, explorer.names_file, explorer.questions_file = args.miner_addresses, args.miner_names, args.questions
     if site and site["address"]:
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()

@@ -6,7 +6,7 @@
 import * as core from "./core.js";
 import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, t, wallet } from "./ui.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
-import { voteLine, voteScreen } from "./vote.js";
+import { questionScreen, voteLine, voteScreen } from "./vote.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
 
 // --- First use ---
@@ -190,5 +190,6 @@ await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
 go.home = home;
 if (!await wallet.load()) welcome(); else {
   const request = new URLSearchParams(location.hash.slice(1));
-  if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();
+  if (request.get("ask") === "vote" && request.get("question")) questionScreen(request.get("question"), request.get("from"));
+  else if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();
 }

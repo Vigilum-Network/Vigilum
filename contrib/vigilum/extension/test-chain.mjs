@@ -22,7 +22,7 @@ cpSync(source, folder, { recursive: true });
 for (const [file, from, to] of [["core.js", '"tvglm"', '"bcrt"'], ["wallet.js", '!== "testnet"', '!== "regtest"']]) {
   const text = readFileSync(path.join(folder, file), "utf8");
   assert.ok(text.includes(from));
-  writeFileSync(path.join(folder, file), text.replace(from, to));
+  writeFileSync(path.join(folder, file), text.replaceAll(from, to));
 }
 writeFileSync(path.join(folder, "package.json"), '{"type":"module"}');
 const load = file => import(pathToFileURL(path.join(folder, file)));

@@ -169,11 +169,23 @@ export const ANSWERS = { halve: 1, keep: 2, double: 3 };
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
+export const text = value => typeof value === "string" && value.length > 0 && value.trim() === value && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(value) ? [...value].length : Infinity;
+/** The id of a question for advice, calculated from everything that is shown. The same as question_id() of the explorer.
+ *  So a server cannot show one question and let you answer another, and nobody can change a question afterwards. */
+export async function questionId(network, q) {
+  const both = value => [value.nl, value.en];
+  return toHex(await sha256(encoder.encode(JSON.stringify(["VGLMA1", network, q.from, q.start, q.voting_ends, q.count, ...both(q.title), ...both(q.text), q.answers.map(a => a.nl), q.answers.map(a => a.en)]))));
+}
 /** The script of {address}, {address, token: {id, units}}, {address, ballot: {vote, answer}},
- *  {address, order: {kind, token, amount, second, minimum, site}}, {launch} or {record}.
+ *  {address, order: {kind, token, amount, second, minimum, site}}, {launch}, {record} or {note: {question, answer}}.
+ *  note: the answer to a question for advice, from 0. It is about the coins in the first output of the transaction.
  *  record: the moment of a lock in the same transaction. With it everybody can calculate that the lock is real.
  *  site: {address, rate} of the site that asks a fee for a swap, or nothing. */
-function scriptOf({ address, token, ballot, order, launch, record }) {
+function scriptOf({ address, token, ballot, order, launch, record, note }) {
+  if (note) {
+    if (!/^[0-9a-f]{64}$/.test(note.question) || !Number.isInteger(note.answer) || note.answer < 0 || note.answer > 254) throw new Error("bad vote");
+    return concat([0x6a], prefixed(concat(encoder.encode("VGLMA1"), fromHex(note.question), [note.answer + 1])));
+  }
   if (record) return concat([0x6a], prefixed(concat(encoder.encode("VGLML1"), little(record, 4))));
   if (launch) {
     if (!validLaunch(launch)) throw new Error("bad launch");
@@ -197,7 +209,7 @@ function scriptOf({ address, token, ballot, order, launch, record }) {
   }
   return owner;
 }
-const outputSize = ({ token, ballot, order, launch, record }) => 9 + (record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : ballot ? 41 : 34);
+const outputSize = ({ token, ballot, order, launch, record, note }) => 9 + (note ? 41 : record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : ballot ? 41 : 34);
 
 const SEQUENCE = 0xfffffffd;
 export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
@@ -257,25 +269,25 @@ export function choose(coins, amount, all = false) {
   return { amount, ...fund(coins, [], [{ value: amount }]) };
 }
 /** Choose coins that vote. held: what this wallet votes with already; it is always included, because a new vote replaces it.
- *  amount: null for all coins. answer: null to take the votes back. A signature is large, so many small coins need several transactions.
+ *  amount: null for all coins. answer: {ballot} or {note}, or null to take the votes back. A signature is large, so many small coins need several transactions.
  *  A ballot can have a little more than was asked, if the rest is too small to give back. */
-export function chooseVote(held, coins, vote, answer, amount) {
-  const queue = [...largestFirst(held, "value"), ...largestFirst(coins, "value")], ballot = { ballot: { vote, answer } }, parts = [];
+export function chooseVote(held, coins, answer, amount) {
+  const queue = [...largestFirst(held, "value"), ...largestFirst(coins, "value")], marked = !answer ? null : answer.note ? value => [{ value }, { value: 0n, ...answer }] : value => [{ value, ...answer }], parts = [];
   let used = 0, left = answer ? amount ?? MAX_SUPPLY : 0n;
   if (answer && left < MIN_VOTE) throw new Error("small-vote");
   while (used < queue.length && (used < held.length || left >= MIN_VOTE)) {
-    const chosen = [], votes = left >= MIN_VOTE, first = votes ? ballot : {};
+    const chosen = [], votes = left >= MIN_VOTE, outputs = votes ? marked : value => [{ value }];
     let total = 0n;
-    while (used < queue.length && chosen.length < MAX_INPUTS && (used < held.length || total < left + DUST + minimumFee(chosen.length, [first, {}]))) total += queue[used].value, chosen.push(queue[used++]);
-    let fee = minimumFee(chosen.length, [first, {}]), value = left, change = total - fee - left;
+    while (used < queue.length && chosen.length < MAX_INPUTS && (used < held.length || total < left + DUST + minimumFee(chosen.length, [...outputs(0n), {}]))) total += queue[used].value, chosen.push(queue[used++]);
+    let fee = minimumFee(chosen.length, [...outputs(0n), {}]), value = left, change = total - fee - left;
     if (!votes || change < DUST) {
-      fee = minimumFee(chosen.length, [first]);
+      fee = minimumFee(chosen.length, outputs(0n));
       value = total - fee;
       change = 0n;
     }
     if (value < DUST) break; // only crumbs are left
     if (votes) left -= value;
-    parts.push({ chosen, fee, change, outputs: [{ value, ...votes ? first : {} }], votes: votes ? value : 0n });
+    parts.push({ chosen, fee, change, outputs: outputs(value), votes: votes ? value : 0n });
   }
   if (!parts.length || answer && amount !== null && left >= MIN_VOTE) throw new Error(answer ? "not-enough" : "no-votes");
   return parts;

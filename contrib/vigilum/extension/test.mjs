@@ -76,7 +76,8 @@ test("choosing coins that vote: nothing is lost, old votes are always replaced",
   for (let round = 0; round < 3000; ++round) {
     const held = many(40, true), coins = many(80), answer = round % 5 ? "halve" : null, amount = !answer || round % 7 === 0 ? null : BigInt(100000 + Math.floor(Math.random() * 10 ** (5 + Math.random() * 7)));
     let parts;
-    try { parts = core.chooseVote(held, coins, 1, answer, amount); } catch (e) {
+    const note = answer && round % 2 ? { note: { question: "ab".repeat(32), answer: 2 } } : null;
+    try { parts = core.chooseVote(held, coins, answer && (note || { ballot: { vote: 1, answer } }), amount); } catch (e) {
       ++failed;
       assert.equal(e.message, answer ? "not-enough" : "no-votes");
       assert.ok(!answer || amount === null || sum(held) + sum(coins) < amount + 50000n * 125n);
@@ -90,7 +91,8 @@ test("choosing coins that vote: nothing is lost, old votes are always replaced",
       assert.equal(sum(part.chosen), part.outputs[0].value + part.fee + part.change);
       assert.equal(part.fee, core.minimumFee(part.chosen.length, [...part.outputs, ...part.change ? [{}] : []]));
       assert.ok(part.outputs[0].value >= core.DUST && (part.change === 0n || part.change >= core.DUST));
-      assert.deepEqual(part.outputs[0].ballot, part.votes ? { vote: 1, answer: "halve" } : undefined);
+      assert.deepEqual(part.outputs[0].ballot, part.votes && !note ? { vote: 1, answer: "halve" } : undefined);
+      assert.deepEqual(part.outputs.slice(1), part.votes && note ? [{ value: 0n, ...note }] : []);
     }
     if (amount !== null) assert.ok(votes > amount - core.MIN_VOTE && votes < amount + core.DUST + 1000n);
     if (!answer) assert.deepEqual([votes, chosen.length], [0n, held.length]);
@@ -116,7 +118,21 @@ test("a ballot: the script that the node counts, the size, and no crumbs back", 
   await core.makeTransaction([{ ...input, ballot }], outputs); // a ballot can be spent, by its owner
   for (const bad of [{ vote: -1, answer: "keep" }, { vote: 2 ** 31, answer: "keep" }, { vote: 1.5, answer: "keep" }, { vote: 1, answer: "x" }, { vote: 1, answer: "toString" }]) await assert.rejects(core.makeTransaction([input], [{ address, value: 5n, ballot: bad }]), /bad vote/);
   const both = core.minimumFee(1, [{ ballot }, {}]);
-  for (const [rest, change] of [[0n, 0n], [core.DUST - 1n, 0n], [core.DUST, core.DUST]]) assert.equal(core.chooseVote([], [{ value: core.COIN + both + rest }], 1, "keep", core.COIN)[0].change, change);
+  for (const [rest, change] of [[0n, 0n], [core.DUST - 1n, 0n], [core.DUST, core.DUST]]) assert.equal(core.chooseVote([], [{ value: core.COIN + both + rest }], { ballot }, core.COIN)[0].change, change);
+});
+test("a question for advice: the id of the explorer, the note, and what is refused", async () => {
+  // The same question is in test/functional/tool_vigilum_advice.py.
+  const both = text => ({ nl: text + " 1 é", en: text + " 1" }), q = { from: "ArcticOwl", start: 210, voting_ends: 215, count: 220, title: both("Title"), text: both("A longer text"), answers: ["Yes", "No", "Other"].map(both) }, id = await core.questionId("regtest", q);
+  assert.equal(id, "ab30447972d45923d65f4104a5a5d745fc9e516197b1348e408eb72866453b7b");
+  for (const change of [{ from: "X" }, { start: 211 }, { voting_ends: 216 }, { count: 221 }, { title: both("Titel") }, { text: both("x") }, { answers: q.answers.toReversed() }]) assert.notEqual(await core.questionId("regtest", { ...q, ...change }), id);
+  assert.notEqual(await core.questionId("testnet", q), id);
+  const seed = await core.deriveSeed(zero, false, 0), address = await core.deriveAddress(zero, false, 0), input = { txid: "ab".repeat(32), n: 1, value: 10n ** 9n, address, seed };
+  const outputs = [{ address, value: 5n }, { value: 0n, note: { question: id, answer: 2 } }], { hex } = await core.makeTransaction([input], outputs);
+  assert.equal(hex.length / 2, core.txSize(1, outputs));
+  assert.ok(hex.includes("296a2756474c4d4131" + id + "03"));
+  for (const bad of [{ question: "zz", answer: 0 }, { question: id, answer: -1 }, { question: id, answer: 255 }, { question: id, answer: 1.5 }]) await assert.rejects(core.makeTransaction([input], [outputs[0], { value: 0n, note: bad }]), /bad vote/);
+  assert.equal(core.text("é😀"), 2);
+  for (const bad of ["", " a", "a\n", "a\nb", "a\u202eb", "a\u200bb", "\ud800", 5, null, undefined]) assert.equal(core.text(bad), Infinity);
 });
 test("locks: the script is that of OP_CHECKLOCKTIMEVERIFY, and the size and fee are right", async () => {
   const seed = await core.deriveSeed(zero, false, 0), until = 1_800_000_000, address = await core.lockedAddress(seed, until);

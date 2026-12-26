@@ -1,0 +1,41 @@
+# The website of Vigilum on the internet, with HTTPS. Caddy gets the certificates itself, and renews them.
+# Needs Caddy 2.11.9 or later. Check it with: caddy validate --config /etc/caddy/Caddyfile
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 20s
+			write 60s
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+# Our own server limits each visitor by the address that Caddy gives it. Caddy ignores what visitors write in X-Forwarded-For.
+(vigilum) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	request_body {
+		max_size 1MB
+	}
+}
+
+{$VIGILUM_SITE:vigilum.network} {
+	import vigilum
+	reverse_proxy 127.0.0.1:8054
+}
+
+{$VIGILUM_WWW:www.vigilum.network} {
+	redir https://vigilum.network{uri} permanent
+}
+
+# A swap site gets a name of its own:
+# swap.example.org {
+# 	import vigilum
+# 	reverse_proxy 127.0.0.1:8055
+# }

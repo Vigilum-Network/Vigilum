@@ -1,0 +1,37 @@
+[Unit]
+Description=Vigilum node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vigilum
+Group=vigilum
+ExecStart=/opt/vigilum/bin/vigilumd -conf=/etc/vigilum/vigilum.conf -datadir=/var/lib/vigilum -rpccookieperms=group
+StateDirectory=vigilum
+StateDirectoryMode=0750
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=300
+LimitNOFILE=8192
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

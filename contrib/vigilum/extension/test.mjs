@@ -206,3 +206,15 @@ test("a new pool: the other amount follows from the price", () => {
     assert.ok(units * core.COIN * core.COIN <= coins * price * 10n ** BigInt(decimals) && core.coinsAt(price, units, decimals) <= coins); // never more than you typed
   }
 });
+test("a wallet that is too fast for the server waits and asks again, and stops after a while", async t => {
+  const { Wallet } = await import(pathToFileURL(path.join(folder, "wallet.js"))), wallet = new Wallet({}), real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  t.mock.method(globalThis, "setTimeout", done => queueMicrotask(done));
+  let asked = 0, slow = 3;
+  globalThis.fetch = async () => ++asked <= slow ? Response.json({ error: "too many requests" }, { status: 429 }) : Response.json({ good: 1 });
+  assert.deepEqual(await wallet.ask("status"), { good: 1 });
+  assert.equal(asked, 4);
+  [asked, slow] = [0, Infinity];
+  await assert.rejects(wallet.ask("status"), /too many requests/);
+  assert.equal(asked, 11);
+});

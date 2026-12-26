@@ -42,13 +42,17 @@ export class Wallet {
     await this.save();
   }
 
-  async ask(path, body) {
+  async ask(path, body, tries = 10) {
     let response, answer;
     try {
       response = await fetch(this.server + "/api/" + path, { method: body ? "POST" : "GET", body, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000) });
       answer = await response.json();
     } catch {
       throw new Error("no-server");
+    }
+    if (response.status === 429 && tries) { // a wallet with many addresses can be too fast for the server
+      await new Promise(done => setTimeout(done, 1000 + Math.random() * 1000));
+      return this.ask(path, body, tries - 1);
     }
     if (!response.ok) throw new Error(typeof answer.error === "string" ? answer.error : "no-server");
     return answer;

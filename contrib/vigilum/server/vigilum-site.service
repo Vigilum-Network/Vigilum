@@ -1,0 +1,42 @@
+[Unit]
+Description=Vigilum website and explorer
+After=vigilum-node.service
+Wants=vigilum-node.service
+
+[Service]
+# Another user than the node, that can only read the cookie of the node.
+User=vigilum-site
+Group=vigilum
+ExecStart=/usr/bin/python3 -I /opt/vigilum/web/server.py --behind-proxy --rpc-port 15453 --cookie /var/lib/vigilum/testnet4/.cookie --database /var/lib/vigilum-site/explorer.sqlite --questions /etc/vigilum/questions.json
+StateDirectory=vigilum-site
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+MemoryMax=1G
+TasksMax=400
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

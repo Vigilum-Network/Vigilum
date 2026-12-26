@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
@@ -35,6 +36,9 @@ class ExplorerVotesTest(BitcoinTestFramework):
             body = response.read()
         finally:
             connection.close()
+        if response.status == 429: # this test asks more than one visitor may
+            time.sleep(0.5)
+            return self.ask(path, code, port)
         assert_equal(response.status, code)
         return json.loads(body)
 

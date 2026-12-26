@@ -12,13 +12,17 @@ import argparse
 import base64
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import re
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 import unicodedata
+from collections import OrderedDict
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,6 +43,15 @@ VOTE_WORDS = {"vote", "votes", "voting", "stem", "stemmen", "stemming", "dao"}
 POT_BLOCKS = 10
 MAX_COINS = 2000
 MAX_TX_HEX = 1_000_000
+# What one visitor can ask. A wallet with many addresses asks them all at once, and waits when it is too fast.
+RATE, BURST = 20, 300 # requests for data per second, and how many can be saved up
+PAGE_RATE, PAGE_BURST = 50, 500 # pages and pictures
+SEND_RATE, SEND_BURST = 1, 60 # payments: a vote of a wallet with many small coins has tens of them
+MAX_VISITORS = 20_000 # that the limits remember
+MAX_CONNECTIONS = 256
+MAX_WORK = 12 # requests for data at the same time, fewer than the node has threads
+WORK_WAIT = 5 # seconds to wait for one of these
+QUERY_TIME = 5 # seconds for the questions of one request to the index
 MAX_MEMPOOL = 5000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (height INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, txs INTEGER NOT NULL, size INTEGER NOT NULL);
@@ -250,11 +263,14 @@ class Explorer:
                 db.execute(f"PRAGMA user_version = {VERSION}")
             db.executescript(SCHEMA)
 
-    def connect(self):
+    def connect(self, limit=None):
         db = sqlite3.connect(self.database, timeout=30)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
+        if limit: # a question that takes too long stops with an error
+            end = time.monotonic() + limit
+            db.set_progress_handler(lambda: time.monotonic() > end, 10_000)
         return db
 
     # --- index ---
@@ -368,7 +384,7 @@ class Explorer:
         supply = self.supply
         if not supply:
             raise OSError("the index is not ready")
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             transactions = db.execute("SELECT SUM(payments) AS n FROM stats").fetchone()["n"]
         finally:
@@ -399,7 +415,7 @@ class Explorer:
         when, answer = self.stats_cache
         if time.time() - when < 2:
             return answer
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             rows = db.execute("SELECT height, time, work, payments FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT ?", (CHART_POINTS + RATE_BLOCKS,)).fetchall()[::-1]
             paid = db.execute("SELECT height, waited / measured AS seconds, measured AS count FROM stats WHERE measured > 0 ORDER BY height DESC LIMIT ?", (CHART_BLOCKS,)).fetchall()[::-1]
@@ -426,7 +442,7 @@ class Explorer:
         when, answer, tip = self.network_cache.get(name, (0, None, None))
         if time.time() - when < 10 and tip == self.supply:
             return answer
-        supply, now, db = self.supply, time.time(), self.connect()
+        supply, now, db = self.supply, time.time(), self.connect(QUERY_TIME)
         try:
             if name == "all":
                 first = db.execute("SELECT time FROM blocks WHERE height = 1").fetchone()
@@ -491,7 +507,7 @@ class Explorer:
         """The miners of the last 24 hours, and what one of them earned: an address, or the miner on this computer."""
         if address and not ADDRESS.fullmatch(address):
             raise ValueError(address)
-        db, day, local = self.connect(), time.time() - 86400, self.local_miner()
+        db, day, local = self.connect(QUERY_TIME), time.time() - 86400, self.local_miner()
         names = self.miner_names()
         try:
             rows = db.execute("""SELECT address, COUNT(DISTINCT height) AS blocks, SUM(value) AS value FROM blocks JOIN coins USING (height)
@@ -509,7 +525,7 @@ class Explorer:
             db.close()
 
     def blocks(self, before):
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             rows = db.execute("SELECT * FROM blocks WHERE height < ? ORDER BY height DESC LIMIT ?", (before, PAGE)).fetchall()
         finally:
@@ -524,7 +540,7 @@ class Explorer:
 
     def latest(self):
         """The last transactions that are not a reward for a miner."""
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             rows = db.execute(f"""SELECT txid, height, time, {self.KINDS} AS kind, (SELECT COALESCE(SUM(value), 0) FROM coins WHERE coins.txid = txs.txid) AS value
                 FROM txs JOIN blocks USING (height) WHERE pos > 0 AND height > (SELECT MAX(height) FROM blocks) - ? ORDER BY height DESC, pos DESC LIMIT ?""", (LATEST_BLOCKS, LATEST)).fetchall()
@@ -533,7 +549,7 @@ class Explorer:
         return {"transactions": [dict(row) for row in rows]}
 
     def block(self, key, page):
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             row = db.execute(f"SELECT * FROM blocks WHERE {'height' if HEIGHT.fullmatch(key) else 'hash'} = ?", (key,)).fetchone()
             if not row:
@@ -548,7 +564,7 @@ class Explorer:
                 "transactions": [{"txid": t["txid"], "coinbase": t["pos"] == 0, "value": made[t["txid"]]} for t in txs]}
 
     def transaction(self, txid):
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             row = db.execute("SELECT txs.height, blocks.hash, blocks.time FROM txs JOIN blocks USING (height) WHERE txid = ?", (txid,)).fetchone()
             tip = db.execute("SELECT MAX(height) FROM blocks").fetchone()[0]
@@ -594,7 +610,7 @@ class Explorer:
     def snapshot(self):
         """Waiting payments and the index, that fit together. Waiting payments go first: one that got into a block after that is
         in the index and is not counted twice. The other way around it would be in neither."""
-        unconfirmed, db = self.unconfirmed, self.connect()
+        unconfirmed, db = self.unconfirmed, self.connect(QUERY_TIME)
         db.execute("BEGIN") # everything that is read from here on is from one moment
         return unconfirmed, db
 
@@ -694,7 +710,7 @@ class Explorer:
             raise OSError("the index is not ready")
         cached, answer = self.pot_cache
         if cached != supply["blockhash"]:
-            db = self.connect()
+            db = self.connect(QUERY_TIME)
             try:
                 rows = db.execute("SELECT height, time FROM blocks WHERE txs > 1 AND height <= ? ORDER BY height DESC LIMIT ?", (supply["height"], POT_BLOCKS)).fetchall()
             finally:
@@ -761,7 +777,7 @@ class Explorer:
         questions, height = self.read_questions(network), supply["height"]
         if self.questions_cache[0] is supply and self.questions_cache[1] is questions:
             return self.questions_cache[2]
-        answers, db = [], self.connect()
+        answers, db = [], self.connect(QUERY_TIME)
         try:
             for q in questions:
                 until = min(height, q["count"])
@@ -829,7 +845,7 @@ class Explorer:
 
     def tokens(self, page, text):
         """The tokens with the most coins in their pool first. That says nothing about how good or real they are."""
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
@@ -846,7 +862,7 @@ class Explorer:
 
     def holders(self, token, page):
         """All addresses with a token, the largest first. What is in the pool has no address, and is not in this list."""
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
                 raise NotFound("token")
@@ -857,7 +873,7 @@ class Explorer:
 
     def moves(self, token, page):
         """The transactions of a token, the last first. units: what they gave to addresses, with change, or what an order put in."""
-        db = self.connect()
+        db = self.connect(QUERY_TIME)
         try:
             db.execute("BEGIN")
             if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
@@ -976,7 +992,75 @@ class Explorer:
         raise NotFound(path)
 
 
-def make_handler(explorer, pages, site=None):
+class Limiter:
+    """How much each visitor asked. Everybody gets RATE per second, and can save up BURST."""
+    def __init__(self, rate, burst):
+        self.rate, self.burst = rate, burst
+        self.lock = threading.Lock()
+        self.left = OrderedDict() # the one that asked last is at the end
+
+    def allow(self, visitor):
+        with self.lock:
+            now = time.monotonic()
+            left, when = self.left.pop(visitor, (self.burst, now))
+            left = min(self.burst, left + (now - when) * self.rate)
+            allowed = left >= 1
+            self.left[visitor] = (left - allowed, now)
+            if len(self.left) > MAX_VISITORS:
+                self.left.popitem(last=False)
+            return allowed
+
+
+def visitor_of(address):
+    """One home or server has a whole /64 of IPv6 addresses, so that counts as one visitor."""
+    try:
+        ip = ipaddress.ip_address(address.strip())
+    except ValueError:
+        return "unknown" # these share one limit
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+
+
+class Limits:
+    """Shared by the sites of this server. proxy: a web server on this computer passes on who the visitor is."""
+    def __init__(self, proxy=False):
+        self.proxy = proxy
+        self.asks, self.pages, self.sends = Limiter(RATE, BURST), Limiter(PAGE_RATE, PAGE_BURST), Limiter(SEND_RATE, SEND_BURST)
+        self.work = threading.BoundedSemaphore(MAX_WORK)
+
+
+class Server(ThreadingHTTPServer):
+    """No more than MAX_CONNECTIONS at the same time: each one is a thread."""
+    request_queue_size = 128
+
+    def __init__(self, *args):
+        self.places = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        if not self.places.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.places.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.places.release()
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError): # a visitor that went away is not an error
+            traceback.print_exc()
+
+
+def make_handler(explorer, pages, site=None, limits=None):
+    limits = limits or Limits()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = 20
@@ -990,8 +1074,14 @@ def make_handler(explorer, pages, site=None):
             self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            if code == 429:
+                self.send_header("Retry-After", "1")
             self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-            if self.path.startswith("/api/"):
+            if getattr(self, "path", "").startswith("/api/"):
                 self.send_header("Access-Control-Allow-Origin", "*") # public data, for wallets
             self.end_headers()
             if self.command != "HEAD":
@@ -1000,7 +1090,31 @@ def make_handler(explorer, pages, site=None):
         def reply_json(self, code, value):
             self.reply(code, json.dumps(value).encode(), "application/json")
 
-        def handle_api(self, work):
+        def send_error(self, code, message=None, explain=None):
+            """For requests that this server does not understand."""
+            self.close_connection, self.request_version = True, "HTTP/1.1" # it can come before the version is known
+            self.reply(code, b"Bad request", "text/plain")
+
+        def refuse(self):
+            self.close_connection = True
+            self.reply_json(400, {"error": "bad request"})
+
+        def visitor(self):
+            # Only the last address in this header is from our own web server. Anybody can write the ones before it.
+            passed = self.headers.get_all("X-Forwarded-For") if limits.proxy else None
+            return visitor_of(passed[-1].split(",")[-1] if passed else self.client_address[0])
+
+        def handle_api(self, work, limiter=limits.asks):
+            if not limiter.allow(self.visitor()):
+                return self.reply_json(429, {"error": "too many requests"})
+            if not limits.work.acquire(timeout=WORK_WAIT):
+                return self.reply_json(503, {"error": "the server is busy"})
+            try:
+                self.answer_api(work)
+            finally:
+                limits.work.release()
+
+        def answer_api(self, work):
             try:
                 self.reply_json(200, work())
             except NotFound:
@@ -1013,9 +1127,14 @@ def make_handler(explorer, pages, site=None):
                 self.reply_json(503, {"error": "the node does not answer"})
 
         def do_GET(self):
+            # What is left unread would become the next request: of somebody else, if a web server in front shares this connection.
+            if "Content-Length" in self.headers or "Transfer-Encoding" in self.headers:
+                return self.refuse()
             url = urlsplit(self.path)
             if url.path.startswith("/api/"):
                 return self.handle_api(lambda: explorer.answer(url.path, parse_qs(url.query)))
+            if not limits.pages.allow(self.visitor()):
+                return self.reply(429, b"Too many requests", "text/plain")
             if url.path == "/site.json" and site:
                 return self.reply_json(200, {**site, "launch": explorer.site_launch(site["launch"]), "chain": units(explorer.votes["token_fee"]) if explorer.votes else 1_000_000_000})
             name = pages.get(url.path, url.path[1:])
@@ -1032,14 +1151,13 @@ def make_handler(explorer, pages, site=None):
         do_HEAD = do_GET
 
         def do_POST(self):
-            size = self.headers.get("Content-Length", "")
-            if self.path != "/api/tx" or not size.isdigit() or int(size) > MAX_TX_HEX:
-                self.close_connection = True
-                return self.reply_json(400, {"error": "bad request"})
-            raw = self.rfile.read(int(size)).decode("ascii", "replace").strip()
+            size = self.headers.get_all("Content-Length", [])
+            if self.path != "/api/tx" or "Transfer-Encoding" in self.headers or len(size) != 1 or not re.fullmatch("[0-9]{1,7}", size[0]) or int(size[0]) > MAX_TX_HEX:
+                return self.refuse()
+            raw = self.rfile.read(int(size[0])).decode("ascii", "replace").strip()
             if not re.fullmatch(r"([0-9a-f]{2})+", raw):
                 return self.reply_json(400, {"error": "bad request"})
-            self.handle_api(lambda: explorer.send(raw))
+            self.handle_api(lambda: explorer.send(raw), limits.sends)
 
         def log_message(self, *args):
             pass # no logs of visitors
@@ -1087,7 +1205,9 @@ def main():
     parser.add_argument("--questions", type=Path, help="a file with questions for advice: see doc/vigilum/08-stemmen.md")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
     parser.add_argument("--interval", type=float, default=3, help="seconds between looking for new blocks")
+    parser.add_argument("--behind-proxy", action="store_true", help="a web server on this computer is in front of this one, and gives the address of the visitor in X-Forwarded-For. Without such a server, never use this: then anybody can pretend to be somebody else")
     args = parser.parse_args()
+    limits = Limits(args.behind_proxy)
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
     explorer.miners_file, explorer.names_file, explorer.questions_file = args.miner_addresses, args.miner_names, args.questions
@@ -1095,11 +1215,11 @@ def main():
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()
     if site:
-        swap = ThreadingHTTPServer((args.listen, args.swap_port), make_handler(explorer, SWAP_PAGES, site))
+        swap = Server((args.listen, args.swap_port), make_handler(explorer, SWAP_PAGES, site, limits))
         threading.Thread(target=swap.serve_forever, daemon=True).start()
         print(f"{site['name']}: http://{args.listen}:{args.swap_port}", flush=True)
     print(f"http://{args.listen}:{args.port}", flush=True)
-    ThreadingHTTPServer((args.listen, args.port), make_handler(explorer, PAGES)).serve_forever()
+    Server((args.listen, args.port), make_handler(explorer, PAGES, limits=limits)).serve_forever()
 
 
 if __name__ == "__main__":

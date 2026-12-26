@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from decimal import Decimal
 
 from test_framework.messages import COIN, CTxOut, tx_from_hex
@@ -41,6 +42,9 @@ class AdviceTest(BitcoinTestFramework):
             body = response.read()
         finally:
             connection.close()
+        if response.status == 429: # this test asks more than one visitor may
+            time.sleep(0.5)
+            return self.ask(path)
         assert_equal(response.status, 200)
         return json.loads(body)
 

@@ -67,6 +67,7 @@ Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen a
   - ondertekenen: `ssh-keygen -Y sign -f vigilum_downloads -n vigilum-downloads SHA256SUMS`
   - de publieke sleutel, in `vigilum-signers`: `vigilum namespaces="vigilum-downloads" ssh-ed25519 AAAA...`
   - Staan `SHA256SUMS.sig` en `vigilum-signers` in de map, dan toont de pagina "Meedoen" hoe je de handtekening controleert.
+- De eigenaar maakte zijn sleutel op 27 december 2026. Het openbare deel staat in `contrib/vigilum/vigilum-signers`. Controlegetal: `SHA256:uEPZ6tCkRhvdPsyP21HBzl7TmvvKSEyI1CX4cwZNF2g`.
 - Zet het controlegetal van die sleutel ook op andere plaatsen, zoals GitHub en X. Wie de site overneemt, kan daar anders zijn eigen sleutel tonen.
 - Deze handtekening (Ed25519) is niet bestand tegen een grote kwantumcomputer. Dat raakt alleen de downloads, niet de munten: transacties gebruiken ML-DSA-44.
 - Het contactadres op de pagina "Privacy" komt uit `/etc/vigilum/site.conf`, met de regel `CONTACT=--contact naam@voorbeeld.org`.

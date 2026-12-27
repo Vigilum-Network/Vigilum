@@ -178,7 +178,7 @@ def main():
         before = seed.cli("getblockcount")
         t = until(lambda: seed.cli("getblockcount") > before, 150)
         log = (folder / "script.log").read_text()
-        ok("the script joins, waits for all blocks and only then mines", t is not None and re.search(rf"Verbonden\. Blok {before}\.", log), f"{t} s")
+        ok("the script joins, waits for all blocks and only then mines", t is not None and re.search(rf"Connected\. Block {before}\.", log), f"{t} s")
         script.terminate()
         ok("the script stops the miner and the node", script.wait(60) == 0 and "Vigilum stopt" in (folder / "script.log").read_text())
         until(lambda: len({x.tip() for x in nodes.values()}) == 1, 30)

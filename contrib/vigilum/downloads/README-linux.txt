@@ -1,16 +1,14 @@
 Vigilum testnet
 
-Niet geauditeerd. Testmunten hebben geen waarde. Minen kost stroom.
+Not audited. Test coins have no value. Mining uses electricity.
 
-Nodig: Linux op een gewone pc (x86_64), Ubuntu 24.04, Debian 13 of nieuwer. Best 4 GB vrij geheugen.
+Needed: Linux on an ordinary PC (x86_64), Ubuntu 24.04, Debian 13 or later. Best with 4 GB of free memory.
 
-1. Maak een wallet met de Vigilum-extensie en kopieer een ontvangstadres (tvglm1...).
-2. Voer uit in deze map: bash start.sh
-3. Plak je adres. De node haalt de blokken op, en daarna begint het minen.
+1. Make a wallet with the Vigilum extension and copy a receiving address (tvglm1...).
+2. Run in this folder: bash start.sh
+3. Paste your address. The node fetches the blocks, and then mining starts.
 
-Stoppen: Ctrl+C. Je 24 woorden heb je hier nooit nodig. Wie ernaar vraagt, wil je munten.
-Je hoeft thuis geen poort open te zetten. Alles staat in de map .vigilum-public-testnet in je thuismap.
-Minder of meer rekenkracht: VIGILUM_THREADS=2 bash start.sh. Weinig geheugen: VIGILUM_LIGHT=1 bash start.sh
-
-English: not audited, test coins have no value. Run "bash start.sh" and paste a receiving address of the extension.
-Stop with Ctrl+C. Never enter your 24 words here.
+Stop with Ctrl+C. You never need your 24 words here. Whoever asks for them wants your coins.
+You do not have to open a port at home.
+Everything is in the folder .vigilum-public-testnet in your home folder.
+Less or more computing power: VIGILUM_THREADS=2 bash start.sh. Little memory: VIGILUM_LIGHT=1 bash start.sh

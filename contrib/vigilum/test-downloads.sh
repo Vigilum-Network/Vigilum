@@ -38,6 +38,13 @@ P
 W="$T/windows/vigilum-testnet" L="$T/linux/vigilum-testnet"
 for f in "$W/start.cmd" "$W/README.txt" "$L/README.txt" "$T/windows/vigilum-extension/wallet.js"; do [ -s "$f" ] || { ok 1 "$f is there"; exit 1; }; done
 for f in programma.tar.gz programma.sha256 join.sh start.sh COPYING; do cmp -s "$W/$f" "$L/$f" || ok 1 "$f is the same for Windows and Linux"; done
+if [ -e "$OUT/vigilum-testnet-android-arm32.tar.gz" ]; then
+  mkdir "$T/android" && tar -xzf "$OUT/vigilum-testnet-android-arm32.tar.gz" -C "$T/android"
+  A="$T/android/vigilum-testnet"
+  cmp -s "$A/join.sh" "$L/join.sh" && cmp -s "$A/start.sh" "$L/start.sh" && (cd "$A" && sha256sum --quiet -c programma.sha256); ok $? "Android: the same scripts, and whole programs"
+  tar -xzf "$A/programma.tar.gz" -C "$T/android"
+  for program in vigilumd vigilum-cli vigilum-miner; do head -c 20 "$T/android/$program" | od -An -tx1 | tr -d ' \n' | grep -q '^7f454c4601.*2800$'; ok $? "Android: $program is for a 32-bit ARM processor"; done
+fi
 ! grep -LU $'\r$' "$W/start.cmd" "$W/README.txt" | grep -q .; ok $? "the files for Windows have the line ends of Windows"
 ! grep -lU $'\r' "$W"/*.sh | grep -q .; ok $? "the scripts do not"
 ! grep -rlaE "localhost:8054|/home/|/Users/|/opt/" "$T/windows" "$T/linux" | grep -q .; ok $? "nothing of the computer that made them is in there"
@@ -55,7 +62,7 @@ age=$(( $(date +%s) - $(seed getblockheader "$(seed getblockhash 0)" | grep '"ti
 mkdir "$T/home-empty"
 (cd / && printf '%s\n' "$address"; sleep 100) | HOME="$T/home-empty" VIGILUM_THREADS=1 VIGILUM_LIGHT=1 run bash "$T/linux/vigilum-testnet/start.sh" > "$T/empty.log" 2>&1 &
 for _ in $(seq 60); do [ "$(seed getblockcount)" -gt 0 ] && break; sleep 1; done
-grep -q "Verbinden met" "$T/empty.log"; ok $? "empty chain: the node connects"
+grep -q "Connecting to" "$T/empty.log"; ok $? "empty chain: the node connects"
 if [ "$age" -lt 86400 ]; then [ "$(seed getblockcount)" -gt 0 ]; ok $? "empty chain, on its first day: mines the first block"
 else [ "$(seed getblockcount)" = 0 ]; ok $? "empty chain, later: does not start a chain of its own"; fi
 pkill -TERM -f "bash ./join.sh"
@@ -67,8 +74,8 @@ for kind in windows linux; do # the second one gets the chain with the blocks of
   (cd / && printf 'verkeerd\n%s\n' "$address"; sleep 100) | HOME="$T/home-$kind" VIGILUM_THREADS=1 VIGILUM_LIGHT=1 run bash "$P/start.sh" > "$T/$kind.log" 2>&1 &
   for _ in $(seq 60); do [ "$(seed getblockcount)" -gt "$start" ] && break; sleep 0.5; done
   [ "$(seed getblockcount)" -gt "$start" ]; ok $? "$kind: joins with only the name, and mines a block"
-  grep -q "Dit is geen Vigilum-testnetadres" "$T/$kind.log"; ok $? "$kind: refuses a wrong address"
-  grep -q "Verbonden. Blok $start\." "$T/$kind.log"; ok $? "$kind: has all $start blocks before it mines"
+  grep -q "This is not a Vigilum testnet address" "$T/$kind.log"; ok $? "$kind: refuses a wrong address"
+  grep -q "Connected. Block $start\." "$T/$kind.log"; ok $? "$kind: has all $start blocks before it mines"
   pkill -TERM -f "bash ./join.sh"
   for _ in $(seq 40); do pgrep -f "$T/home-$kind" >/dev/null || break; sleep 0.5; done
   ! pgrep -f "$T/home-$kind" >/dev/null; ok $? "$kind: stops the node and the miner"
@@ -76,5 +83,5 @@ for kind in windows linux; do # the second one gets the chain with the blocks of
 done
 
 mkdir "$T/broken" && cp "$L"/* "$T/broken" && printf x >> "$T/broken/programma.tar.gz"
-HOME="$T/broken" run bash "$T/broken/start.sh" </dev/null > "$T/broken.log" 2>&1; grep -q "beschadigd" "$T/broken.log"; ok $? "a damaged download does not start"
+HOME="$T/broken" run bash "$T/broken/start.sh" </dev/null > "$T/broken.log" 2>&1; grep -q "is damaged" "$T/broken.log"; ok $? "a damaged download does not start"
 [ "$bad" = 0 ] && echo "ALL OK" || { echo FAILED; exit 1; }

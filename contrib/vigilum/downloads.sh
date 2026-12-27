@@ -4,13 +4,13 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 # Make the downloads for people that join the public testnet: for Linux, for Windows (it runs in Ubuntu in WSL2) and the extension.
-#   downloads.sh <folder with vigilumd, vigilum-cli and vigilum-miner> <folder made by extension/build.sh> <empty folder for the result>
+#   downloads.sh <folder with vigilumd, vigilum-cli and vigilum-miner> <folder made by extension/build.sh> <empty folder for the result> [<folder with the programs for Android>]
 # The same input gives the same files. Settings: VIGILUM_SERVER, the website that the extension asks.
 export LC_ALL=C TZ=UTC
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BIN="${1:?a folder with the programs}" EXTENSION="${2:?a folder with the extension}" OUT="${3:?a folder for the result}"
+BIN="${1:?a folder with the programs}" EXTENSION="${2:?a folder with the extension}" OUT="${3:?a folder for the result}" ANDROID="${4:-}"
 SERVER="${VIGILUM_SERVER:-https://vigilum.network}"
 mkdir "$OUT" && OUT="$(cd "$OUT" && pwd)"
 TMP="$(mktemp -d)"
@@ -35,6 +35,19 @@ pack "$TMP" vigilum-testnet > "$OUT/vigilum-testnet-linux-x86_64.tar.gz"
 # Windows wants its own line ends in the files that it reads itself.
 sed 's/$/\r/' "$HERE/downloads/README-windows.txt" > "$P/README.txt"
 sed 's/$/\r/' "$HERE/downloads/start.cmd" > "$P/start.cmd"
+
+if [ -n "$ANDROID" ]; then
+  A="$TMP/android/vigilum-testnet"
+  mkdir -p "$TMP/android/bin" "$A"
+  for program in vigilumd vigilum-cli vigilum-miner; do
+    install -m 755 "$ANDROID/$program" "$TMP/android/bin/$program"
+  done
+  pack "$TMP/android/bin" vigilum-cli vigilum-miner vigilumd > "$A/programma.tar.gz"
+  (cd "$A" && sha256sum programma.tar.gz > programma.sha256)
+  cp "$P/join.sh" "$P/start.sh" "$P/COPYING" "$A"
+  cp "$HERE/downloads/README-android.txt" "$A/README.txt"
+  pack "$TMP/android" vigilum-testnet > "$OUT/vigilum-testnet-android-arm32.tar.gz"
+fi
 
 cp "$EXTENSION"/* "$TMP/vigilum-extension"
 wallet="$TMP/vigilum-extension/wallet.js"

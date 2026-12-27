@@ -1,8 +1,7 @@
 "use strict";
-// Shared by all pages: language and numbers. No cookies, no trackers, nothing from other websites.
+// Shared by all pages: language and numbers. For now everybody sees English. The Dutch texts are still here. No cookies, no trackers, nothing from other websites.
 const root = document.documentElement;
-const saved = (() => { try { return localStorage.getItem("lang"); } catch { return null; } })();
-root.lang = saved || (navigator.language.startsWith("nl") ? "nl" : "en");
+root.lang = "en";
 const t = (nl, en) => root.lang === "nl" ? nl : en;
 // A space between thousands: 2,875 is almost three thousand in English, but almost three in Dutch.
 const group = digits => digits.replace(/\B(?=(\d{3})+$)/g, "\u00a0");
@@ -131,13 +130,4 @@ const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) =>
 const here = () => { for (const a of document.querySelectorAll("header nav a")) if (a.pathname === location.pathname && a.origin === location.origin && !a.hash && a.getAttribute("href") !== "/") a.setAttribute("aria-current", "page"); };
 document.addEventListener("DOMContentLoaded", () => {
   here();
-  const button = document.getElementById("language");
-  const label = () => { button.textContent = t("English", "Nederlands"); };
-  label();
-  button.addEventListener("click", () => {
-    root.lang = root.lang === "nl" ? "en" : "nl";
-    try { localStorage.setItem("lang", root.lang); } catch { /* private window */ }
-    label();
-    document.dispatchEvent(new Event("language"));
-  });
 });

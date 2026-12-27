@@ -38,6 +38,15 @@ Op de site, bij **Netwerk**, staat "Wat levert het minen op?": je beloningen van
 
 Op het testnet op je eigen computer gaan de beloningen naar de wallet van de node. Wil je ze in je extensie? Voer dan `testnet.sh miner` uit, of open `knoppen/miner.cmd`, en plak een ontvangstadres uit je extensie. Het geldt vanaf de volgende start. Wat al gemined is, blijft in de wallet van de node.
 
+## Minen met een Android-telefoon
+
+Voor 32-bits Android 11 of nieuwer, in de app Termux van f-droid.org. De node en de miner zijn dezelfde als op een pc, gebouwd met `contrib/vigilum/android.sh` en de Android NDK.
+
+- **Traag.** Een Samsung Galaxy A13 (32-bits, 2,7 GB) haalde in een korte test 5,64 pogingen per seconde met 8 kernen en 3,45 met 4. RandomX heeft geen snelle stand voor 32-bits ARM.
+- Standaard werkt de helft van de kernen, tegen de warmte. Leg de telefoon open op een harde ondergrond. Stop als de batterij bol staat.
+- De telefoon controleert alles zelf. Een lange keten ophalen duurt dus lang.
+- Zakt de rekenkracht plots, omdat de pc's uitgaan, dan duurt het uren voor een telefoon de keten vlot kan laten lopen.
+
 ## Een tweede computer laten meeminen
 
 De map `tweede-pc` bevat alles voor een pc op hetzelfde netwerk, met de stappen in `LEES-MIJ.txt`. Op de eerste pc zet `knoppen/tweede-pc-openen.cmd` één poort open (15465), alleen voor je eigen netwerk. `tweede-pc-sluiten.cmd` zet ze weer dicht.

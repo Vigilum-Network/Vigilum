@@ -39,12 +39,15 @@ Er moet dus altijd minstens één pc minen, anders komen er geen blokken. Bij de
 
 ## 4. De downloads
 
-`contrib/vigilum/downloads.sh` maakt vier bestanden:
+`contrib/vigilum/downloads.sh` maakt deze bestanden:
 
 - `vigilum-testnet-windows.zip`: node en miner. Ze draaien in Ubuntu (WSL2).
 - `vigilum-testnet-linux-x86_64.tar.gz`: hetzelfde voor Linux.
+- `vigilum-testnet-android-arm32.tar.gz`: hetzelfde voor een Android-telefoon. Alleen als `downloads.sh` ook de map van `android.sh` krijgt, en pas als het op een echte telefoon getest is.
 - `vigilum-extension.zip`: de wallet. Deze versie vraagt `https://vigilum.network` om gegevens.
 - `SHA256SUMS`: controlegetallen, om te zien of een download heel is.
+
+Voorlopig is alles wat gebruikers zien Engels: site, extensie en miner (gekozen op 27 december 2026). De Nederlandse teksten staan nog in de code. De knoppen en de meldingen van de eigenaar blijven Nederlands.
 
 `contrib/vigilum/test-downloads.sh` pakt ze uit en gebruikt ze zoals een nieuwe deelnemer.
 

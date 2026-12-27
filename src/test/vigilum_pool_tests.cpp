@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <arith_uint256.h>
 #include <consensus/pool.h>
 
 #include <addresstype.h>
@@ -53,7 +54,7 @@ Order WithSite(Order order, int64_t rate, int site = 100)
 //! All coins and tokens in some outputs, with pools and orders. Shares count as tokens; those that nobody has are left out.
 struct Totals {
     CAmount vglm{0};
-    std::map<uint256, __int128> tokens;
+    std::map<uint256, arith_uint256> tokens; // not every processor has numbers of 128 bits. Below zero these wrap, which is fine to compare
     void Count(const CTxOut& out)
     {
         vglm += out.nValue;
@@ -203,7 +204,7 @@ BOOST_AUTO_TEST_CASE(site_fee)
     for (int i{0}; i < 100'000; ++i) {
         const int64_t rate{1 + m_rng.randrange<int64_t>(MAX_SITE_RATE)};
         const CAmount vglm{m_rng.randrange<int64_t>(MAX_MONEY >> m_rng.randrange(40)) + 1};
-        const int64_t exact{int64_t(__int128(vglm) * rate / 10'000)};
+        const int64_t exact{int64_t((arith_uint256(vglm) * arith_uint256(rate) / arith_uint256(10'000)).GetLow64())};
         if (fee(rate, vglm) != (exact < MIN_SITE_FEE ? 0 : exact)) BOOST_ERROR("wrong fee");
         // The limit of a wallet holds for every price, also around the amount where the fee begins.
         const Order sell{WithSite(Sell(1), rate)};
@@ -484,8 +485,8 @@ BOOST_AUTO_TEST_CASE(pools_only_grow)
             case 3: RemoveLiquidity(pool, 1 + m_rng.randrange<int64_t>(pool.shares), 0, 0); break;
             }
             // x * y / shares^2 does not go down
-            const auto product{[](const Pool& p, const Pool& q) { return __int128(p.vglm) * p.tokens / q.shares / q.shares; }};
-            BOOST_CHECK(product(pool, pool) >= product(before, before) - 1);
+            const auto product{[](const Pool& p, const Pool& q) { return arith_uint256(p.vglm) * arith_uint256(p.tokens) / arith_uint256(q.shares) / arith_uint256(q.shares); }};
+            BOOST_CHECK(product(pool, pool) + 1 >= product(before, before));
         }
     }
 }

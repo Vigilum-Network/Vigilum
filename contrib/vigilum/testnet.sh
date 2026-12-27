@@ -26,37 +26,37 @@ nodes() { pgrep -f "vigilumd .*-datadir=$DIR/node" >/dev/null; }
 case "${1:-run}" in
   run) ;;
   stop)
-    if ! running; then echo "Vigilum draait niet."; exit 0; fi
-    echo "Vigilum stopt..."
+    if ! running; then echo "Vigilum is not running."; exit 0; fi
+    echo "Vigilum is stopping..."
     kill -TERM "$(cat "$DIR/pid")"
-    for _ in $(seq 120); do if ! running; then echo "Alles is gestopt. Je munten zijn bewaard."; exit 0; fi; sleep 0.5; done
-    echo "Stoppen duurt te lang. Kijk in $DIR/testnet.log"; exit 1 ;;
+    for _ in $(seq 120); do if ! running; then echo "Everything has stopped. Your coins are saved."; exit 0; fi; sleep 0.5; done
+    echo "Stopping takes too long. Look in $DIR/testnet.log"; exit 1 ;;
   give)
-    if ! running; then echo "Vigilum draait niet. Start het eerst."; exit 1; fi
-    read -r -p "Naar welk adres (tvglm1...)? " address
+    if ! running; then echo "Vigilum is not running. Start it first."; exit 1; fi
+    read -r -p "To which address (tvglm1...)? " address
     address="$(echo "$address" | tr -d '[:space:]')"
-    if ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "Dit is geen Vigilum-testnetadres."; exit 1; fi
+    if ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "This is not a Vigilum testnet address."; exit 1; fi
     if txid="$("$HERE/local-testnet.sh" cli 0 sendtoaddress "$address" 25 2>&1)"; then
-      echo "25 testmunten verstuurd. Ze staan na ongeveer 20 seconden in een blok."; echo "$SITE/explorer#/tx/$txid"; exit 0
+      echo "25 test coins sent. They are in a block after about 20 seconds."; echo "$SITE/explorer#/tx/$txid"; exit 0
     fi
-    echo "Dat lukte niet: $txid"; exit 1 ;;
+    echo "That failed: $txid"; exit 1 ;;
   miner)
-    read -r -p "Naar welk adres gaan de beloningen (tvglm1...)? Leeg: de wallet van de node. " address
+    read -r -p "Which address gets the rewards (tvglm1...)? Empty: the wallet of the node. " address
     address="$(echo "$address" | tr -d '[:space:]')"
-    if [ -n "$address" ] && ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "Dit is geen Vigilum-testnetadres."; exit 1; fi
+    if [ -n "$address" ] && ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "This is not a Vigilum testnet address."; exit 1; fi
     echo "$address" > "$DIR/miner-address"
-    echo "Bewaard. Het geldt vanaf de volgende keer dat je Vigilum start."; exit 0 ;;
+    echo "Saved. It counts from the next time that you start Vigilum."; exit 0 ;;
   *) echo "Usage: $0 [run | stop | give | miner]"; exit 1 ;;
 esac
 
 exec 9>"$DIR/lock"
-if ! flock -n 9; then echo "Vigilum draait al: $SITE"; open_site; exit 0; fi
+if ! flock -n 9; then echo "Vigilum is already running: $SITE"; open_site; exit 0; fi
 echo $$ > "$DIR/pid"
 
 web='' miner=''
 finish() {
   trap '' INT TERM HUP
-  echo "Vigilum stopt. Even geduld..." 2>/dev/null
+  echo "Vigilum is stopping. One moment..." 2>/dev/null
   exec >>"$DIR/testnet.log" 2>&1 # the window can be gone
   for pid in $miner $web; do kill -TERM "$pid" 2>/dev/null; done
   "$HERE/local-testnet.sh" stop
@@ -66,15 +66,15 @@ finish() {
 }
 trap finish INT TERM HUP
 
-echo "Vigilum testnet. Niet geauditeerd. Testmunten hebben geen waarde."
-echo "De nodes starten..."
+echo "Vigilum testnet. Not audited. Test coins have no value."
+echo "The nodes are starting..."
 if ! "$HERE/local-testnet.sh" start 9>&- >"$DIR/testnet.log" 2>&1; then
-  echo "De nodes starten niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"
+  echo "The nodes do not start. Last message:"; tail -n 5 "$DIR/testnet.log"
   finish 1
 fi
 # The swap site asks a fee. It goes to a wallet of its own, on the first node. The site only knows the address.
 treasury="$("$HERE/treasury.py" address 9>&- 2>>"$DIR/testnet.log")"
-if [ -z "$treasury" ]; then echo "Het adres van de treasury ontbreekt. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
+if [ -z "$treasury" ]; then echo "The address of the treasury is missing. Last message:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
 # Where the rewards go, and all addresses that got them before, so that the site can show what this computer earned.
 miner_address="$(cat "$DIR/miner-address" 2>/dev/null)"
 if [ -z "$miner_address" ]; then
@@ -86,11 +86,11 @@ mv "$DIR/miner-addresses.new" "$DIR/miner-addresses"
 python3 "$HERE/web/server.py" --swap-port 8055 --miner-addresses "$DIR/miner-addresses" --miner-names "$DIR/miner-names" --swap-address "$treasury" --treasury-notes "$DIR/treasury-notes.json" --questions "$DIR/questions.json" --downloads "$DIR/downloads" --rpc-port 15470 --cookie "$DIR/node0/testnet4/.cookie" --database "$DIR/explorer.sqlite" 9>&- >>"$DIR/testnet.log" 2>&1 &
 web=$!
 for _ in $(seq 60); do if (exec 3<>/dev/tcp/127.0.0.1/8054) 2>/dev/null; then break; fi; sleep 0.5; done
-if ! kill -0 "$web" 2>/dev/null; then echo "De website start niet. Laatste melding:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
+if ! kill -0 "$web" 2>/dev/null; then echo "The website does not start. Last message:"; tail -n 5 "$DIR/testnet.log"; finish 1; fi
 echo
-echo "  Website en explorer:  $SITE"
-echo "  Ruilsite:             http://localhost:8055"
-echo "  Stoppen:              sluit dit venster, of druk op Ctrl+C"
+echo "  Website and explorer:  $SITE"
+echo "  Swap site:             http://localhost:8055"
+echo "  To stop:               close this window, or press Ctrl+C"
 echo
 open_site
 if [ "${VIGILUM_THREADS:-2}" != 0 ]; then
@@ -98,5 +98,5 @@ if [ "${VIGILUM_THREADS:-2}" != 0 ]; then
   miner=$!
 fi
 wait "$web"
-echo "De website is onverwacht gestopt. Zie $DIR/testnet.log"
+echo "The website stopped unexpectedly. See $DIR/testnet.log"
 finish 1

@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <arith_uint256.h>
 #include <consensus/token.h>
 
 #include <addresstype.h>
@@ -245,7 +246,7 @@ BOOST_AUTO_TEST_CASE(random_transactions)
         }};
         const auto in{some()}, out{some()};
         const auto count{[](const std::vector<CScript>& scripts) {
-            std::map<uint256, __int128> sums;
+            std::map<uint256, arith_uint256> sums;
             for (const CScript& script : scripts) {
                 if (const auto token{GetToken(script)}) sums[token->id] += token->amount;
             }

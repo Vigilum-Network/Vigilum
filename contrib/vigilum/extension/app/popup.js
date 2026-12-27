@@ -184,19 +184,10 @@ function remove() {
 }
 
 // --- Start ---
-const language = document.getElementById("language");
-function setLanguage(value) {
-  root.lang = value;
-  language.textContent = t("English", "Nederlands");
-  document.getElementById("warn").textContent = t("Niet geauditeerd. Alleen voor testmunten zonder waarde.", "Not audited. Only for test coins without value.");
-}
+// For now everybody sees English. The Dutch texts are still in the code.
+root.lang = "en";
+document.getElementById("warn").textContent = t("Niet geauditeerd. Alleen voor testmunten zonder waarde.", "Not audited. Only for test coins without value.");
 root.classList.toggle("tab", location.hash === "#tab");
-setLanguage((await area.get("language")).language || (navigator.language.startsWith("nl") ? "nl" : "en"));
-language.onclick = async () => {
-  setLanguage(root.lang === "nl" ? "en" : "nl");
-  await area.set({ language: root.lang });
-  if (wallet.state) home(); else welcome();
-};
 await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
 go.home = home;
 if (!await wallet.load()) welcome(); else {

@@ -15,6 +15,7 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 
 - Je seed staat versleuteld op je eigen toestel (AES-256-GCM; de sleutel komt uit je wachtwoord met PBKDF2-SHA256 en 1.000.000 rondes).
 - Je wachtwoord is nodig voor elke betaling. De extensie bewaart het niet.
+- Bij het versturen kies je **Normal** (de minimumkost) of **Faster** (het dubbele). Miners nemen eerst wat het meest per byte betaalt. Dat helpt alleen als er veel betalingen wachten; het extra deel is voor de miner. Bij ruilen, stemmen en een token starten betaal je altijd het minimum.
 - De handtekeningen komen van dezelfde ongewijzigde bibliotheek als in de node (mldsa-native), omgezet naar WebAssembly. De rest van de cryptografie doet de browser zelf.
 - De 24 woorden zijn dezelfde als die van de node-wallet. Je kunt dus overstappen.
 - Een oneerlijke server kan je saldo verbergen of fout tonen, maar je munten niet uitgeven. Liegt hij over een bedrag, dan is de handtekening ongeldig.
@@ -70,6 +71,8 @@ Een ruilsite mag een kost vragen: zie [06-ruilsite.md](06-ruilsite.md).
 
 Ruilen vanuit de extensie zelf heeft geen sitekost.
 
+Bij het starten van een token kun je een tekst erbij schrijven. Alleen de maker kan die later veranderen: open je token en kies **Change the text**. Uitleg staat in `06-ruilsite.md`.
+
 **Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Een knop om een token te starten: `ask=launch`, of `ask=launch&site=<adres>&fee=540000000` voor 5,4 VGLM. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
 
 **Grens:** de prijs komt van de server. Een oneerlijke server kan een foute prijs tonen, en dan teken je een te laag minimum. De extensie kan dat niet
@@ -91,7 +94,7 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 
 `node contrib/vigilum/extension/test.mjs build/extension` (Node.js 22 of nieuwer) test de berekeningen.
 
-`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Vijftien tests:
+`contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Zestien tests, ook of een snellere betaling vooraan in het blok komt:
 token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
 gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, kleine bedragen samenvoegen (ook als dat halverwege stopt), en herstellen met 24 woorden.
 

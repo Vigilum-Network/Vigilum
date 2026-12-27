@@ -57,12 +57,12 @@ test("choosing coins: nothing is lost and the fee is at least the minimum", () =
   for (let round = 0; round < 2000; ++round) {
     const coins = Array.from({ length: 1 + Math.floor(Math.random() * 30) }, () => coin(12000 + Math.floor(Math.random() * 10 ** (4 + Math.random() * 6))));
     const amount = BigInt(12000 + Math.floor(Math.random() * 1e10));
-    const all = round % 3 === 0;
+    const all = round % 3 === 0, faster = round % 2 === 0;
     let plan;
-    try { plan = core.choose(coins, amount, all); } catch (e) { assert.match(e.message, /^(not-enough|too-many-coins)$/); continue; }
-    const fee = core.minimumFee(plan.chosen.length, plan.change ? [{}, {}] : [{}]);
+    try { plan = core.choose(coins, amount, all, faster); } catch (e) { assert.match(e.message, /^(not-enough|too-many-coins)$/); continue; }
+    const fee = core.minimumFee(plan.chosen.length, plan.change ? [{}, {}] : [{}]) * (faster ? 2n : 1n);
     assert.equal(plan.chosen.reduce((sum, c) => sum + c.value, 0n), plan.amount + plan.fee + plan.change);
-    assert.ok(plan.fee >= fee && plan.fee < fee + core.DUST + 430n && plan.chosen.length <= core.MAX_INPUTS);
+    assert.ok(plan.fee >= fee && plan.fee < fee + core.DUST + (faster ? 860n : 430n) && plan.chosen.length <= core.MAX_INPUTS);
     assert.ok(plan.change === 0n || plan.change >= core.DUST);
     if (!all) assert.equal(plan.amount, amount);
   }
@@ -187,6 +187,18 @@ test("tokens: amounts, launches and choosing", () => {
   assert.deepEqual([chosen.map(c => c.n), left], [[1, 0], 3n]);
   assert.throws(() => core.chooseTokens(coins, "a", 17n), /not-enough-tokens/);
   assert.throws(() => core.chooseTokens(coins, "a", 0n), /not-enough-tokens/);
+});
+test("the text about a token: one line, no invisible characters, and only signed by its maker", async () => {
+  assert.equal(core.cleanBio("  Ice\n and   snow \u{1F9CA} "), "Ice and snow \u{1F9CA}");
+  assert.equal(core.cleanBio("\u{1F9CA}".repeat(280)).length, 560);
+  for (const bad of ["a".repeat(281), "abc\u202egnp", "a\u200bb", "a\u0007b", "\ud800"]) assert.throws(() => core.cleanBio(bad), /bad-bio/);
+  const seed = new Uint8Array(32).fill(7), master = new Uint8Array(32).fill(8), id = "ab".repeat(32);
+  const own = await core.deriveAddress(master, false, 0), key = await core.deriveSeed(master, false, 0);
+  const signed = await core.signBio(key, id, own, 1800000000, "Ice");
+  assert.deepEqual([signed.public_key.length, signed.signature.length, signed.text], [2624, 4840, "Ice"]);
+  await assert.rejects(core.signBio(seed, id, own, 1800000000, "Ice"), /not-founder/);
+  const hashes = await Promise.all([[id, own, 1, "a"], [id, own, 2, "a"], [id, own, 1, "b"], ["cd".repeat(32), own, 1, "a"], [id, own + "q", 1, "a"]].map(x => core.bioHash(...x)));
+  assert.equal(new Set(hashes.map(core.toHex)).size, 5);
 });
 test("pools: nothing for free, and the limit is never above what is expected", () => {
   const some = digits => 1n + BigInt(Math.floor(Math.random() * 10 ** (Math.random() * digits)));

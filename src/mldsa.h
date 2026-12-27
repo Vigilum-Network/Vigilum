@@ -23,6 +23,8 @@ inline constexpr size_t RANDOMNESS_SIZE{32};
 
 //! Context for signatures in transactions, so that they can never be valid for anything else.
 inline constexpr unsigned char TX_CONTEXT[]{'V', 'i', 'g', 'i', 'l', 'u', 'm', ' ', 't', 'x'};
+//! Context for signatures of other data. These can never be valid in a transaction.
+inline constexpr unsigned char MESSAGE_CONTEXT[]{'V', 'i', 'g', 'i', 'l', 'u', 'm', ' ', 'm', 'e', 's', 's', 'a', 'g', 'e'};
 
 [[nodiscard]] bool Verify(std::span<const unsigned char, SIGNATURE_SIZE> sig,
                           std::span<const unsigned char> message,

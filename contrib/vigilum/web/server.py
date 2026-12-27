@@ -10,6 +10,7 @@ Amounts in the API are whole units: 1 VGLM = 100,000,000 units.
 """
 import argparse
 import base64
+import contextlib
 import hashlib
 import http.client
 import ipaddress
@@ -101,6 +102,10 @@ MAX_LOCKS = 50
 ADVICE_NOTE = "6a27" + b"VGLMA1".hex() # OP_RETURN, the name, 32 bytes with the id of a question, and 1 byte with the answer
 MAX_QUESTIONS = 50
 LOCK_RECORD = "6a0a" + b"VGLML1".hex() # OP_RETURN, the name, and 4 bytes with the moment
+BIO_LENGTH = 280
+BIO_HIDDEN = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\ud800-\udfff]") # these can make a text look different from what it is
+MAX_BIO = 12_000 # bytes of a request with a text and its signature
+BIO_LATE = 600 # seconds that the clock of a visitor can be wrong
 LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
 LOCK_TO = 0x7fffffff
 LATEST_BLOCKS = 5000 # how far back to look for payments, if there are few
@@ -113,6 +118,54 @@ LOWEST_SITE_FEE = 12_000 # for a launch: a smaller output is not worth spending
 def tagged_hash(tag, token):
     start = hashlib.sha256(tag).digest()
     return hashlib.sha256(start + start + bytes.fromhex(token)[::-1]).digest()[::-1].hex()
+
+
+def token_id(txid, n):
+    """The id of a token that is launched with this coin as the first."""
+    start = hashlib.sha256(b"Vigilum/token").digest()
+    return hashlib.sha256(start + start + bytes.fromhex(txid)[::-1] + n.to_bytes(4, "little")).digest()[::-1].hex()
+
+
+def bio_hash(token, address, when, text):
+    """What the maker of a token signs, as in bioHash() of the extension."""
+    start = hashlib.sha256(b"Vigilum/bio").digest()
+    return hashlib.sha256(start + start + bytes.fromhex(token)[::-1] + bytes([len(address)]) + address.encode("ascii") + when.to_bytes(8, "little") + text.encode()).hexdigest()
+
+
+class Bios:
+    """What the makers of tokens wrote about them. This is not on the chain, so it has a file of its own: the index can be made again, this cannot."""
+
+    def __init__(self, file, hidden=None):
+        self.file, self.hidden, self.lock = file, hidden, threading.Lock()
+        with self.open() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS bios (token TEXT PRIMARY KEY, time INTEGER NOT NULL, text TEXT NOT NULL, public_key TEXT NOT NULL, signature TEXT NOT NULL)")
+
+    @contextlib.contextmanager
+    def open(self):
+        db = sqlite3.connect(self.file, timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def get(self, token):
+        try:
+            if self.hidden and token in self.hidden.read_text(encoding="ascii", errors="replace").split():
+                return "" # whoever runs this site does not want to show it
+        except OSError:
+            pass
+        with self.open() as db:
+            row = db.execute("SELECT text FROM bios WHERE token = ?", (token,)).fetchone()
+        return row[0] if row else ""
+
+    def put(self, token, when, text, public_key, signature):
+        """Only a newer text replaces another: so nobody can send an old one again."""
+        with self.lock, self.open() as db:
+            old = db.execute("SELECT time FROM bios WHERE token = ?", (token,)).fetchone()
+            if old and old[0] >= when:
+                raise ValueError("older")
+            db.execute("REPLACE INTO bios VALUES (?, ?, ?, ?, ?)", (token, when, text, public_key, signature))
 
 
 def pool_places(tx):
@@ -972,6 +1025,7 @@ class Explorer:
                       "time": db.execute("SELECT time FROM blocks WHERE height = ?", (row["height"],)).fetchone()["time"], "locks": self.pool_locks(db, token) if row["script"] and not row["shares_of"] else [],
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
+                result["bio"], result["founder"] = self.bios.get(token), self.founder(db, token)
                 result["share"] = tagged_hash(b"Vigilum/share", token)
                 result["share_holders"] = holders(result["share"])
                 orders = [out["order"] for outs in unconfirmed[0].values() for out in outs if out["kind"] == ORDER and out["token"] == token
@@ -1037,6 +1091,46 @@ class Explorer:
                 except NotFound:
                     pass
         raise NotFound(text)
+
+    def founder(self, db, token):
+        """The address that paid for the launch of a token with its first coin. The id is made from that coin, so this can never change."""
+        row = db.execute("SELECT txid, height FROM tokens WHERE id = ? AND shares_of IS NULL", (token,)).fetchone()
+        if row:
+            return next((c["address"] for c in db.execute("SELECT txid, n, address FROM coins WHERE spent_height = ? AND spent_txid = ?", (row["height"], row["txid"])) if token_id(c["txid"], c["n"]) == token), None)
+        for tx in list(self.mempool.values()): # a launch that is not in a block yet
+            first = tx["vin"][0]
+            if "vout" in first and token_id(first["txid"], first["vout"]) == token and any(describe(out)[0] == TOKEN and describe(out)[2] == token for out in tx["vout"]):
+                coin = db.execute("SELECT address FROM coins WHERE txid = ? AND n = ? AND kind = 0", (first["txid"], first["vout"])).fetchone()
+                if coin:
+                    return coin["address"]
+                before = self.mempool.get(first["txid"])
+                return describe(before["vout"][first["vout"]])[1] if before else None
+        return None
+
+    def write_bio(self, raw):
+        """Keep the text about a token, if who launched it signed that. The node checks the signature."""
+        try:
+            asked = json.loads(raw)
+        except RecursionError as e:
+            raise ValueError("bio") from e
+        if not isinstance(asked, dict) or set(asked) != {"token", "time", "text", "public_key", "signature"}:
+            raise ValueError("bio")
+        token, when, text = asked["token"], asked["time"], asked["text"]
+        if not all(isinstance(asked[key], str) for key in ("token", "text", "public_key", "signature")) or not HASH.fullmatch(token) or type(when) is not int:
+            raise ValueError("bio")
+        if len(text) > BIO_LENGTH or BIO_HIDDEN.search(text) or text != " ".join(text.split()) or not 0 < when <= time.time() + BIO_LATE:
+            raise ValueError("text")
+        db = self.connect(QUERY_TIME)
+        try:
+            address = self.founder(db, token)
+        finally:
+            db.close()
+        if not address:
+            raise NotFound("token")
+        if self.rpc("verifymldsa", address, asked["public_key"], asked["signature"], bio_hash(token, address, when, text)) is not True:
+            raise ValueError("signature")
+        self.bios.put(token, when, text, asked["public_key"], asked["signature"])
+        return {"saved": True}
 
     def send(self, raw):
         txid = self.rpc("sendrawtransaction", raw)
@@ -1299,8 +1393,12 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
 
         def do_POST(self):
             size = self.headers.get_all("Content-Length", [])
-            if self.path != "/api/tx" or "Transfer-Encoding" in self.headers or len(size) != 1 or not re.fullmatch("[0-9]{1,7}", size[0]) or int(size[0]) > MAX_TX_HEX:
+            most = {"/api/tx": MAX_TX_HEX, "/api/bio": MAX_BIO}.get(self.path, -1)
+            if "Transfer-Encoding" in self.headers or len(size) != 1 or not re.fullmatch("[0-9]{1,7}", size[0]) or int(size[0]) > most:
                 return self.refuse()
+            if self.path == "/api/bio":
+                body = self.rfile.read(int(size[0]))
+                return self.handle_api(lambda: explorer.write_bio(body), limits.sends)
             raw = self.rfile.read(int(size[0])).decode("ascii", "replace").strip()
             if not re.fullmatch(r"([0-9a-f]{2})+", raw):
                 return self.reply_json(400, {"error": "bad request"})
@@ -1350,6 +1448,8 @@ def main():
     parser.add_argument("--miner-names", type=Path, help="a file with names of other miners: an address and a name on each line")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--questions", type=Path, help="a file with questions for advice: see doc/vigilum/08-stemmen.md")
+    parser.add_argument("--bios", type=Path, help="where to keep what the makers of tokens wrote about them; next to the index by default. Make a backup of this file: it is not on the chain")
+    parser.add_argument("--hidden-bios", type=Path, help="a file with the ids of tokens whose text this site does not show, for example after a complaint")
     parser.add_argument("--downloads", type=Path, help="a folder made by contrib/vigilum/downloads.sh, to offer on the page to join")
     parser.add_argument("--contact", help="the e-mail address on the page about privacy")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
@@ -1361,6 +1461,7 @@ def main():
     limits = Limits(args.behind_proxy)
     site = swap_site(parser, args) if args.swap_port else None
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
+    explorer.bios = Bios(args.bios or args.database + "-bios", args.hidden_bios)
     explorer.miners_file, explorer.names_file, explorer.questions_file = args.miner_addresses, args.miner_names, args.questions
     if site and site["address"]:
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes

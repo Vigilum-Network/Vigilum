@@ -123,10 +123,12 @@
   async function token(id) {
     let x = await api("token/" + id);
     if (x.shares_of) { location.replace("#/token/" + x.shares_of); return null; }
-    const live = el("div"), below = el("div"), card = trade(() => x), calculate = card.calculate;
+    const about = el("div", { className: "about-token" }), live = el("div"), below = el("div"), card = trade(() => x), calculate = card.calculate;
+    const change = () => { const b = ASK(t("Ben jij de maker? Pas de tekst aan", "Are you the maker? Change the text"), "ask=bio&token=" + id); b.className = "link"; return b; };
     const fill = () => {
       const supply = x.supply;
       const row = (h, whole) => [el("span", {}, el("a", { href: explorer("address/" + h.address), className: "id" }, shortId(h.address)), " ", untilTag(h.until)), percent(h.units, whole)];
+      about.replaceChildren(...x.bio ? [el("p", { className: "bio" }, x.bio), el("p", { className: "mute" }, t(`Geschreven door de maker van dit token. ${site.name} heeft dit niet gecontroleerd. `, `Written by the maker of this token. ${site.name} did not check this. `), change())] : [el("p", { className: "mute" }, t("De maker heeft niets over dit token geschreven. ", "The maker wrote nothing about this token. "), change())]);
       live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], [t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")]])
         : el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price.")));
       const owned = [t("Eigenaar", "Owner")], part = [t("Deel", "Part"), "num"], shares = x.pool ? BigInt(x.pool.shares) : 0n;
@@ -141,7 +143,7 @@
     const pooling = [el("h2", { className: "gap" }, t("Liquiditeit", "Liquidity")), el("p", {}, t("Wie VGLM en tokens in de pool legt, deelt in de 0,30% die elke ruil kost. Je kunt hiermee verlies maken: verandert de prijs, dan kan je deel minder waard zijn dan wat je erin legde.", "Whoever puts VGLM and tokens in the pool gets a part of the 0.30% that every swap costs. You can lose money with this: if the price changes, your part can be worth less than what you put in.")),
       el("div", { className: "row" }, ASK(x.pool ? t("Toevoegen", "Add") : t("Pool starten", "Start the pool"), `ask=add&token=${id}`), x.pool ? ASK(t("Opnemen", "Remove"), `ask=remove&token=${id}`) : null, x.pool ? ASK(t("Pool vastzetten", "Lock the pool"), `ask=lock&token=${id}`) : null),
       x.pool ? el("p", {}, t("Vastzetten is niet verplicht. Zet je minstens 80% van de pool 30 dagen of langer vast, dan verdwijnt de waarschuwing dat de pool leeggehaald kan worden. Niemand kan het slot vroeger openen, ook jij niet.", "Locking is not required. If you lock at least 80% of the pool for 30 days or longer, the warning that the pool can be emptied goes away. Nobody can open the lock earlier, not even you.")) : null];
-    return { fill, parts: [band(el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, flake(id), el("span", {}, x.symbol + " ", el("small", {}, x.name))), info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Gestart in", "Launched in"), el("a", { href: explorer("tx/" + x.txid) }, t("blok ", "block ") + number(x.height))]]), sameName(), live, needWallet(),
+    return { fill, parts: [band(el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, flake(id), el("span", {}, x.symbol + " ", el("small", {}, x.name))), about, info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Gestart in", "Launched in"), el("a", { href: explorer("tx/" + x.txid) }, t("blok ", "block ") + number(x.height))]]), sameName(), live, needWallet(),
       x.pool ? el("div", { className: "trade" }, priceBox(), card.box) : null, below, ...pooling)] };
   }
 

@@ -5,7 +5,7 @@
 // The screens for tokens, pools and swaps. A website can only ask to open one of these with some fields filled in. What is
 // signed is always calculated here, and shown first.
 import * as core from "./core.js";
-import { amount, button, coins, current, el, explain, field, form, go, review, root, show, t, wallet } from "./ui.js";
+import { amount, button, coins, current, el, explain, field, form, go, password, review, root, show, speed, speedLine, t, wallet } from "./ui.js";
 
 const short = id => id.slice(0, 6) + "…" + id.slice(-6);
 const known = new Map(); // names and decimals never change
@@ -69,9 +69,9 @@ async function tokenScreen(id, value) {
     return show(el("h1", {}, title(known.get(id))), box([...identity(token), [t("Waard nu", "Worth now"), `${coins(part.coins)} + ${units(part.units, token)}`], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(value) / Number(token.pool.shares))]]),
       el("div", { className: "row" }, button(t("Vastzetten", "Lock"), () => lockTokens(id), true), button(t("Opnemen", "Remove"), () => removeLiquidity(token.id)), button(t("Versturen", "Send"), () => sendTokens(known.get(id))), button(t("Terug", "Back"), go.home)));
   }
-  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), NAMES(),
+  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
     el("div", { className: "row" }, facts.pool ? button(t("Ruilen", "Swap"), () => swap(id, false), true) : null, button(t("Versturen", "Send"), () => sendTokens(facts)),
-      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), button(t("Terug", "Back"), go.home)));
+      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null, button(t("Terug", "Back"), go.home)));
 }
 
 // --- Locks ---
@@ -146,12 +146,12 @@ async function sendTokens(facts) {
   const data = await loading(() => wallet.refresh());
   if (!data) return;
   const to = field(t("Naar adres", "To address"), { rows: 3 }), many = field(t("Aantal", "Amount"), { type: "text", inputMode: "decimal" });
-  const again = () => sendTokens(facts);
-  show(el("h1", {}, t("Tokens versturen", "Send tokens")), box([[t("Token", "Token"), title(facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"]]), form([to.label, many.label, owned(many.input, () => haveUnits(data, facts))], t("Verder", "Next"), async () => {
+  const again = () => sendTokens(facts), pace = speed();
+  show(el("h1", {}, t("Tokens versturen", "Send tokens")), box([[t("Token", "Token"), title(facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"]]), form([to.label, many.label, owned(many.input, () => haveUnits(data, facts)), pace.label], t("Verder", "Next"), async () => {
     const value = core.parseUnits(many.input.value, facts.decimals);
     if (!value) throw new Error("bad-units");
-    const plan = await wallet.prepareTokens(to.input.value.trim(), facts.id, value);
-    review(plan, [[t("Naar", "To"), plan.outputs[0].address, "id"], [t("Aantal", "Amount"), units(value, facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"], [t("Gaat mee met de tokens", "Goes along with the tokens"), coins(core.DUST)], [t("Kosten", "Fee"), coins(plan.fee)]],
+    const plan = await wallet.prepareTokens(to.input.value.trim(), facts.id, value, pace.input.value === "faster");
+    review(plan, [[t("Naar", "To"), plan.outputs[0].address, "id"], [t("Aantal", "Amount"), units(value, facts)], [t("Kenmerk", "Id"), facts.sharesOf || facts.id, "id"], [t("Gaat mee met de tokens", "Goes along with the tokens"), coins(core.DUST)], ...speedLine(plan), [t("Kosten", "Fee"), coins(plan.fee)]],
       [el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden. Gebruik alleen een adres van een wallet die tokens kent.", "A payment cannot be undone. Only use an address of a wallet that knows tokens."))],
       t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds."), again);
   }, go.home));
@@ -332,6 +332,24 @@ async function removeLiquidity(id) {
   }, go.home));
 }
 
+// --- The text about a token ---
+const bioField = () => {
+  const { input, label } = field(t("Over je token (mag leeg blijven)", "About your token (can stay empty)"), { rows: 3, maxLength: core.BIO_LENGTH * 2 });
+  label.append(el("span", { className: "hint" }, t(`Hooguit ${core.BIO_LENGTH} tekens, voor iedereen zichtbaar. Alleen jij kunt dit later veranderen.`, `At most ${core.BIO_LENGTH} characters, visible to everyone. Only you can change it later.`)));
+  return { input, label };
+};
+async function changeBio(id) {
+  const facts = await loading(() => wallet.token(id));
+  if (!facts) return;
+  if (!wallet.place(facts.founder)) return show(el("h1", {}, facts.symbol), el("p", { className: "error" }, explain(new Error("not-founder"))), button(t("Terug", "Back"), go.home));
+  const about = bioField(), secret = password(t("Wachtwoord", "Password"));
+  about.input.value = facts.bio;
+  show(el("h1", {}, t("Tekst aanpassen", "Change the text")), box(identity(facts)), form([about.label, el("p", {}, t("Dit kost niets. Je ondertekent met de sleutel waarmee je dit token gestart hebt.", "This costs nothing. You sign with the key that launched this token.")), secret.label], t("Ondertekenen", "Sign"), async () => {
+    await wallet.setBio(id, about.input.value, secret.input.value);
+    show(el("h1", { className: "good" }, t("Bewaard", "Saved")), el("p", {}, t("Je tekst staat nu bij je token.", "Your text is now with your token.")), button(t("Klaar", "Done"), go.home, true));
+  }, go.home));
+}
+
 // --- A new token ---
 /** site: {address, fee, from} if a website asks something for a launch. */
 async function launch(site = null) {
@@ -341,12 +359,13 @@ async function launch(site = null) {
   const symbol = field(t("Symbool (hoofdletters en cijfers)", "Symbol (capital letters and digits)"), { type: "text", maxLength: 10 }), long = field(t("Naam", "Name"), { type: "text", maxLength: 40 });
   const supply = field(t("Aantal tokens", "Number of tokens"), { type: "text", inputMode: "numeric" }), decimals = choice(t("Cijfers na de komma", "Decimals"), [...Array(9).keys()].map(n => [n, String(n)]));
   decimals.input.value = "2";
+  const about = bioField();
   const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${coins(site.fee)} voor een start, boven op de kost van de keten.`, `. This site asks ${coins(site.fee)} for a launch, on top of the cost of the chain.`)),
-    el("p", {}, t(`Een start kost ${coins(votes.cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Bijmaken of veranderen kan nooit meer.`, `A launch costs ${coins(votes.cost)} for the chain. All tokens are made at once and are yours. Making more or changing anything is never possible.`)),
-    form([symbol.label, long.label, supply.label, decimals.label], t("Verder", "Next"), async () => {
+    el("p", {}, t(`Een start kost ${coins(votes.cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Het aantal en de naam kunnen nooit meer veranderen.`, `A launch costs ${coins(votes.cost)} for the chain. All tokens are made at once and are yours. The number and the name can never change.`)),
+    form([symbol.label, long.label, supply.label, decimals.label, about.label], t("Verder", "Next"), async () => {
       const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
-      const plan = await wallet.prepareLaunch(facts, site);
-      review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], [site ? t("Keten en netwerk", "Chain and network") : t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)],
+      const plan = await wallet.prepareLaunch(facts, site, about.input.value);
+      review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], ...plan.bio ? [[t("Tekst", "Text"), plan.bio]] : [], [site ? t("Keten en netwerk", "Chain and network") : t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)],
         ...site ? [[t("Kost van deze site", "Fee of this site"), coins(site.fee), "strong"], [t("Je betaalt samen", "You pay in total"), coins(plan.fee + site.fee)], [t("De kost gaat naar", "The fee goes to"), site.address, "id"]] : []],
         [el("p", {}, t("Een token uitgeven kan wettelijke plichten hebben. Vraag dat na voor je het aan anderen aanbiedt.", "Issuing a token can have legal duties. Check that before you offer it to others."))],
         t("Je token bestaat zodra het in een blok staat. Geef anderen altijd het kenmerk, niet alleen de naam.", "Your token exists as soon as it is in a block. Always give others the id, not only the name."), again);
@@ -359,7 +378,7 @@ export function openRequest(request) {
   const token = request.get("token"), typed = request.get("amount") || "";
   const from = request.get("from"), site = request.get("site") && { address: request.get("site"), rate: Number(request.get("rate")), from };
   const start = () => launch(site && { address: site.address, fee: BigInt(request.get("fee")), from });
-  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), lock: async () => lockTokens(await core.shareId(token)), launch: start, swap: () => pickToken() }[request.get("ask")];
+  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), lock: async () => lockTokens(await core.shareId(token)), launch: start, bio: () => changeBio(token), swap: () => pickToken() }[request.get("ask")];
   if (!open) return false;
   Promise.resolve().then(open).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
   return true;

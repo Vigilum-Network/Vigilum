@@ -8,12 +8,15 @@
 
 #include <key.h>
 #include <key_io.h>
+#include <mldsa.h>
+#include <mldsakey.h>
 #include <rpc/protocol.h>
 #include <rpc/request.h>
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <univalue.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +66,39 @@ static RPCMethod verifymessage()
     };
 }
 
+static RPCMethod verifymldsa()
+{
+    return RPCMethod{"verifymldsa",
+        "Verify an ML-DSA-44 signature of a hash, made with the key of a Vigilum address. Signatures in transactions are never valid here.\n",
+        {
+            {"address", RPCArg::Type::STR, RPCArg::Optional::NO, "The address that belongs to the key."},
+            {"public_key", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The public key."},
+            {"signature", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The signature."},
+            {"hash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The 32 bytes that were signed."},
+        },
+        RPCResult{
+            RPCResult::Type::BOOL, "", "Whether the key belongs to the address and the signature is valid."
+        },
+        RPCExamples{
+            HelpExampleCli("verifymldsa", "\"address\" \"public_key\" \"signature\" \"hash\"") +
+            HelpExampleRpc("verifymldsa", "\"address\", \"public_key\", \"signature\", \"hash\"")
+        },
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+        {
+            const CTxDestination destination{DecodeDestination(std::string{self.Arg<std::string_view>("address")})};
+            if (!IsValidDestination(destination)) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
+            const auto public_key{ParseHexV(request.params[1], "public_key")};
+            const auto signature{ParseHexV(request.params[2], "signature")};
+            const auto hash{ParseHexV(request.params[3], "hash")};
+            if (public_key.size() != mldsa::PUBLIC_KEY_SIZE || signature.size() != mldsa::SIGNATURE_SIZE || hash.size() != 32) {
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "Wrong size of the public key, the signature or the hash");
+            }
+            if (destination != CTxDestination{WitnessV0ScriptHash{GetMLDSAScript(public_key)}}) return false;
+            return mldsa::Verify(std::span{signature}.first<mldsa::SIGNATURE_SIZE>(), hash, mldsa::MESSAGE_CONTEXT, std::span{public_key}.first<mldsa::PUBLIC_KEY_SIZE>());
+        },
+    };
+}
+
 static RPCMethod signmessagewithprivkey()
 {
     return RPCMethod{
@@ -108,6 +144,7 @@ void RegisterSignMessageRPCCommands(CRPCTable& t)
 {
     static const CRPCCommand commands[]{
         {"util", &verifymessage},
+        {"util", &verifymldsa},
         {"util", &signmessagewithprivkey},
     };
     for (const auto& c : commands) {

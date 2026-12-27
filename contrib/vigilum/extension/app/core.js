@@ -65,11 +65,11 @@ function withKey(seed, use) {
   }
 }
 const publicKey = seed => withKey(seed, key => key);
-/** Signs, and checks the result. */
-const sign = (seed, hash) => withKey(seed, () => {
+/** Signs, and checks the result. A signature of a message is never valid in a transaction, and the other way around. */
+const sign = (seed, hash, message = false) => withKey(seed, () => {
   memory(wasm.message(), 32).set(hash);
   crypto.getRandomValues(memory(wasm.randomness(), 32));
-  if (wasm.sign() !== 0) throw new Error("could not sign");
+  if ((message ? wasm.sign_message() : wasm.sign()) !== 0) throw new Error("could not sign");
   return memory(wasm.signature(), 2420).slice();
 });
 
@@ -161,6 +161,23 @@ const tokenHash = async (tag, ...parts) => toHex((await tagged(tag, ...parts)).r
 export const newTokenId = input => tokenHash("Vigilum/token", txidBytes(input.txid), little(input.n, 4));
 export const shareId = token => tokenHash("Vigilum/share", txidBytes(token));
 
+// The text about a token, written by who launched it. It is not on the chain: a site keeps it, together with the signature.
+export const BIO_LENGTH = 280;
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\p{Cs}/u; // these can make a text look different from what it is
+/** One line, without spaces at the ends. Throws an Error if it is too long or has invisible characters. */
+export function cleanBio(text) {
+  const line = text.replace(/\s+/g, " ").trim();
+  if ([...line].length > BIO_LENGTH || HIDDEN.test(line)) throw new Error("bad-bio");
+  return line;
+}
+export const bioHash = (token, address, time, text) => tagged("Vigilum/bio", txidBytes(token), prefixed(encoder.encode(address)), little(time, 8), encoder.encode(text));
+/** seed: of the first coin that the launch spent. The id of the token is made from that coin, so nobody else can sign for it. */
+export async function signBio(seed, token, address, time, text) {
+  const key = publicKey(seed);
+  if (encodeAddress(await sha256(lockScript(key))) !== address) throw new Error("not-founder");
+  return { token, time, text, public_key: toHex(key), signature: toHex(sign(seed, await bioHash(token, address, time, text), true)) };
+}
+
 /** A site can ask at most 1%: also a consensus rule. rate: in hundredths of a percent. */
 export const validSite = ({ address, rate }) => Boolean(decodeAddress(address)) && Number.isInteger(rate) && rate >= 1 && rate <= 100;
 /** What a site asks for a launch: a fixed amount, and never more than the chain asks. */
@@ -243,31 +260,33 @@ export async function makeTransaction(inputs, outputs) {
 
 const largestFirst = (list, key) => [...list].sort((a, b) => a[key] < b[key] ? 1 : a[key] > b[key] ? -1 : 0);
 const sum = (list, key) => list.reduce((total, item) => total + item[key], 0n);
+/** What a payment costs. faster: twice the fee for its bytes. Miners take what pays the most per byte first, and keep the extra part. */
+export const paymentFee = (inputs, outputs, faster = false) => minimumFee(inputs, outputs) + (faster ? BigInt(txSize(inputs, outputs)) * FEE_RATE : 0n);
 /** Add coins to inputs until they pay for outputs and the fee. Throws an Error with a code as message, like the functions below. */
-export function fund(coins, inputs, outputs) {
+export function fund(coins, inputs, outputs, faster = false) {
   const chosen = [...inputs], sorted = largestFirst(coins, "value"), out = sum(outputs, "value");
-  const extra = BigInt(extraBytes(inputs)) * FEE_RATE;
+  const extra = BigInt(extraBytes(inputs)) * FEE_RATE * (faster ? 2n : 1n);
   let total = sum(chosen, "value");
-  while (!chosen.length || total < out + extra + minimumFee(chosen.length, outputs)) {
+  while (!chosen.length || total < out + extra + paymentFee(chosen.length, outputs, faster)) {
     const coin = sorted.shift();
     if (!coin) throw new Error("not-enough");
     chosen.push(coin);
     total += coin.value;
   }
   if (chosen.length > MAX_INPUTS) throw new Error("too-many-coins");
-  const fee = extra + minimumFee(chosen.length, [...outputs, {}]), change = total - out - fee;
+  const fee = extra + paymentFee(chosen.length, [...outputs, {}], faster), change = total - out - fee;
   return change >= DUST ? { chosen, fee, change } : { chosen, fee: total - out, change: 0n };
 }
 /** Choose coins. all: send everything, minus the fee. */
-export function choose(coins, amount, all = false) {
+export function choose(coins, amount, all = false, faster = false) {
   if (all) {
-    const chosen = largestFirst(coins, "value").slice(0, MAX_INPUTS), fee = minimumFee(chosen.length, [{}]);
+    const chosen = largestFirst(coins, "value").slice(0, MAX_INPUTS), fee = paymentFee(chosen.length, [{}], faster);
     const value = sum(chosen, "value") - fee;
     if (!chosen.length || value < DUST) throw new Error("not-enough");
     return { chosen, amount: value, fee, change: 0n, left: coins.length - chosen.length };
   }
   if (amount < DUST) throw new Error("too-small");
-  return { amount, ...fund(coins, [], [{ value: amount }]) };
+  return { amount, ...fund(coins, [], [{ value: amount }], faster) };
 }
 /** Combine many small receipts into a few large ones, in transactions that do not depend on each other. Receipts that cost more than they are worth stay where they are. */
 export function chooseCombine(coins) {

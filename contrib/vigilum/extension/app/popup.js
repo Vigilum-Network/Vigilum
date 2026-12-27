@@ -4,7 +4,7 @@
 
 // The screens of the wallet itself.
 import * as core from "./core.js";
-import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, t, wallet } from "./ui.js";
+import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, speed, speedLine, t, wallet } from "./ui.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
 import { questionScreen, voteLine, voteScreen } from "./vote.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
@@ -102,11 +102,11 @@ async function receive() {
 }
 function send() {
   const to = field(t("Naar adres", "To address"), { rows: 3 }), amount = field(t("Bedrag in VGLM", "Amount in VGLM"), { type: "text", inputMode: "decimal" });
-  const all = el("input", { type: "checkbox", onchange: () => { amount.input.disabled = all.checked; } });
-  show(el("h1", {}, t("Versturen", "Send")), form([to.label, amount.label, el("label", { className: "line" }, all, t("Alles versturen", "Send everything"))], t("Verder", "Next"), async () => {
+  const pace = speed(), all = el("input", { type: "checkbox", onchange: () => { amount.input.disabled = all.checked; } });
+  show(el("h1", {}, t("Versturen", "Send")), form([to.label, amount.label, el("label", { className: "line" }, all, t("Alles versturen", "Send everything")), pace.label], t("Verder", "Next"), async () => {
     const units = all.checked ? 0n : core.parseAmount(amount.input.value);
     if (!all.checked && !units) throw new Error("bad-amount");
-    confirm(await wallet.prepare(to.input.value.trim(), units, all.checked));
+    confirm(await wallet.prepare(to.input.value.trim(), units, all.checked, pace.input.value === "faster"));
   }, home), el("h2", {}, t("Veel kleine ontvangsten?", "Many small receipts?")), el("p", { className: "soft" }, t(`In één betaling passen hoogstens ${core.MAX_INPUTS} ontvangsten. Voeg kleine bedragen samen om daarna meer in één keer te versturen.`, `At most ${core.MAX_INPUTS} receipts fit in one payment. Combine small amounts, to send more at once afterwards.`)),
     button(t("Kleine bedragen samenvoegen", "Combine small amounts"), combine));
 }
@@ -121,7 +121,7 @@ function combine() {
     }, send));
 }
 function confirm(plan) {
-  review(plan, [[t("Naar", "To"), plan.address, "id"], [t("Bedrag", "Amount"), coins(plan.amount)], [t("Kosten", "Fee"), coins(plan.fee)], [t("Samen", "Total"), coins(plan.amount + plan.fee)]],
+  review(plan, [[t("Naar", "To"), plan.address, "id"], [t("Bedrag", "Amount"), coins(plan.amount)], ...speedLine(plan), [t("Kosten", "Fee"), coins(plan.fee)], [t("Samen", "Total"), coins(plan.amount + plan.fee)]],
     [plan.left ? el("p", { className: "error" }, t(`Dit is niet alles: ${plan.left} andere ontvangsten passen er niet bij. Verstuur ze daarna, of voeg eerst kleine bedragen samen.`, `This is not everything: ${plan.left} other receipts do not fit. Send them afterwards, or combine small amounts first.`)) : null, el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden.", "A payment cannot be undone."))].filter(Boolean), t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds."), send);
 }
 function settings() {

@@ -30,6 +30,12 @@ export const field = (text, props) => {
   const input = el(props.rows ? "textarea" : "input", { autocomplete: "off", spellcheck: false, ...props });
   return { input, label: el("label", {}, text, input) };
 };
+/** How much fee: the minimum, or twice that to go first when it is busy. */
+export const speed = () => {
+  const input = el("select", { id: "speed" }, el("option", { value: "normal" }, t("Normaal: de laagste kosten", "Normal: the lowest fee")), el("option", { value: "faster" }, t("Sneller: dubbele kosten", "Faster: twice the fee")));
+  return { input, label: el("label", {}, t("Snelheid", "Speed"), input, el("span", { className: "hint" }, t("Sneller helpt alleen als er veel betalingen wachten. Het extra deel is voor de miner.", "Faster only helps when many payments are waiting. The extra part goes to the miner."))) };
+};
+export const speedLine = plan => plan.faster ? [[t("Snelheid", "Speed"), t("Sneller", "Faster")]] : [];
 export const password = (text, fresh = false) => field(text, { type: "password", autocomplete: fresh ? "new-password" : "current-password" });
 export const show = (...parts) => { clearTimeout(timer); ++screen; view.replaceChildren(...parts.filter(Boolean)); view.querySelector("input,textarea")?.focus(); };
 /** Units with decimals. keep: how many decimals to show at least. */
@@ -56,6 +62,8 @@ const ERRORS = {
   "bad-token": ["Dit token bestaat niet op deze keten. Een kenmerk heeft 64 tekens.", "This token does not exist on this chain. An id has 64 characters."],
   "bad-units": ["Vul een aantal in. Let op het aantal cijfers na de komma.", "Enter an amount. Mind the number of decimals."],
   "bad-launch": ["Symbool: 1 tot 10 hoofdletters of cijfers. Naam: 1 tot 40 gewone tekens. Aantal: hooguit 10^18 kleinste eenheden.", "Symbol: 1 to 10 capital letters or digits. Name: 1 to 40 ordinary characters. Supply: at most 10^18 smallest units."],
+  "bad-bio": [`Gebruik hooguit ${core.BIO_LENGTH} gewone tekens.`, `Use at most ${core.BIO_LENGTH} ordinary characters.`],
+  "not-founder": ["Alleen wie dit token gestart heeft, kan de tekst veranderen. Dat is niet deze wallet.", "Only who launched this token can change the text. That is not this wallet."],
   "too-little": ["Dit is te weinig voor deze pool.", "This is too little for this pool."],
   "bad-site": ["Deze site vraagt een kost die niet klopt. Er is niets ondertekend.", "This site asks a fee that is not valid. Nothing was signed."],
   "bad-website": ["Vul het adres van een website in, bijvoorbeeld https://dex.vigilum.network.", "Enter the address of a website, for example https://dex.vigilum.network."],
@@ -99,6 +107,6 @@ export function review(plan, lines, notes, after, back) {
   show(el("h1", {}, t("Klopt dit?", "Is this right?")), el("dl", { className: "box" }, ...lines.flatMap(([name, value, cls]) => [el("dt", {}, name), el("dd", { className: cls || "" }, value)])),
     form([...notes, secret.label], t("Ondertekenen", "Sign"), async say => {
       const txid = await wallet.pay(plan, secret.input.value, (part, all) => { if (all > 1) say(t(`Deel ${part} van ${all}…`, `Part ${part} of ${all}…`)); });
-      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, after), el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), go.home, true));
+      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, after), plan.bioFailed ? el("p", { className: "error" }, t("De tekst over je token is niet bewaard. Open je token zo meteen en kies Tekst aanpassen.", "The text about your token was not saved. Open your token in a moment and choose Change the text.")) : null, el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), go.home, true));
     }, back));
 }

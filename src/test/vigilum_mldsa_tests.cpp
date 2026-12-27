@@ -139,6 +139,10 @@ BOOST_AUTO_TEST_CASE(sign_and_verify)
     BOOST_CHECK(verify(sig, message, mldsa::TX_CONTEXT, key.PublicKey()));
     // Signing uses fresh randomness.
     BOOST_CHECK(sig != key.Sign(message, mldsa::TX_CONTEXT));
+    // A signature of a message is never one of a transaction, and the other way around.
+    BOOST_CHECK(!verify(sig, message, mldsa::MESSAGE_CONTEXT, key.PublicKey()));
+    const valtype other{key.Sign(message, mldsa::MESSAGE_CONTEXT)};
+    BOOST_CHECK(verify(other, message, mldsa::MESSAGE_CONTEXT, key.PublicKey()) && !verify(other, message, mldsa::TX_CONTEXT, key.PublicKey()));
     BOOST_CHECK(!verify(sig, valtype(32, 2), mldsa::TX_CONTEXT, key.PublicKey()));
     BOOST_CHECK(!verify(sig, message, {}, key.PublicKey()));
     BOOST_CHECK(!verify(sig, message, mldsa::TX_CONTEXT, Key(1).PublicKey()));

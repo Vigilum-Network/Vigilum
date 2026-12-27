@@ -8,7 +8,7 @@ header strong{font-size:18px}header span{color:#a9c4dc}header button{margin-left
 main{padding:18px}
 h1{font-size:24px;line-height:1.2;margin:0 0 12px}h2{font-size:17px;margin:24px 0 6px}p{margin:0 0 12px}
 .balance{font:700 30px/1.2 Bahnschrift,"DIN Alternate","Segoe UI",sans-serif;margin:4px 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.soft{color:#a9c4dc}
+.soft{color:#a9c4dc}.hint{display:block;margin-top:4px;font-size:13px;color:#a9c4dc}
 label{display:block;margin:0 0 14px}label.line{display:flex;gap:10px;align-items:flex-start}
 input,textarea,select{display:block;width:100%;margin-top:4px;padding:10px;border-radius:8px;border:1px solid #3c6590;background:#041226;color:inherit;font:inherit}
 input[type=checkbox]{width:20px;height:20px;margin:2px 0 0;flex:none}

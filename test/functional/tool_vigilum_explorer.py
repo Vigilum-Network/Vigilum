@@ -12,7 +12,7 @@ import time
 
 from test_framework.messages import COIN
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_approx, assert_equal, p2p_port, rpc_port
+from test_framework.util import assert_approx, assert_equal, assert_raises_rpc_error, p2p_port, rpc_port
 
 HONEST = "raw(0020" + "11" * 32 + ")"
 
@@ -520,6 +520,11 @@ class ExplorerTest(BitcoinTestFramework):
         self.ask("/api/address/%27%20OR%201=1--", code=404)
         for path in ("/../server.py", "/server.py", "/%2e%2e/server.py", "/static/../../server.py"):
             self.ask(path, code=404)
+        good = {"token": "0" * 64, "time": 1_800_000_000, "text": "x", "public_key": "00", "signature": "00"}
+        assert_raises_rpc_error(-8, "Wrong size", self.nodes[0].verifymldsa, self.nodes[0].getnewaddress(), "00", "00", "00" * 32)
+        assert_raises_rpc_error(-5, "Invalid address", self.nodes[0].verifymldsa, "x", "00", "00", "00" * 32)
+        for body, code in ((json.dumps(good | {"time": 1}), 404), ("{}", 400), ("[]", 400), ("x", 400), ("\xff", 400), ("[" * 9000, 400), (json.dumps(good | {"time": 10**30}), 400), (json.dumps(good | {"time": True}), 400), (json.dumps(good | {"text": "a\u202eb", "time": 1}), 400)):
+            self.ask("/api/bio", body=body, code=code)
         for body in ("", "zz", raw[:-2], "00" * 600_000):
             try:
                 self.ask("/api/tx", body=body, code=400)

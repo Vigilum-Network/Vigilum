@@ -45,7 +45,7 @@ const mine = async (blocks = 1) => {
 const has = async (w, id) => (await w.refresh()).tokens.get(id) || 0n;
 
 const seed = crypto.getRandomValues(new Uint8Array(32)), wallet = await make(seed);
-for (let i = 0; i < 4; ++i) cli("sendtoaddress", await wallet.newAddress(), 10);
+for (let i = 0; i < 6; ++i) cli("sendtoaddress", await wallet.newAddress(), 10);
 await mine();
 let id;
 
@@ -75,6 +75,47 @@ test("a new token", async () => {
   const known = await wallet.token(id);
   assert.deepEqual([known.symbol, known.name, known.decimals, known.pool], ["ICE", "Ice token (test)", 3, null]);
   for (const bad of [{ symbol: "ice" }, { symbol: "" }, { name: " x" }, { name: "x\u0430" }, { decimals: 9 }, { supply: 0n }, { supply: core.MAX_UNITS + 1n }, { name: "x".repeat(41) }]) await assert.rejects(wallet.prepareLaunch({ ...facts, ...bad }), /bad-launch/);
+});
+test("the text about a token: only its maker can write it", async () => {
+  const text = "Ice from the north \u{1F9CA} <b>not bold</b>", facts = { symbol: "BIO", name: "With a text", decimals: 0, supply: 10n };
+  const post = async body => { const r = await fetch(server + "/api/bio", { method: "POST", body: JSON.stringify(body) }); return [r.status, await r.json()]; };
+  const shown = async token => (await (await fetch(server + "/api/token/" + token)).json()).bio;
+  await assert.rejects(wallet.prepareLaunch(facts, null, "x".repeat(281)), /bad-bio/);
+  const plan = await wallet.prepareLaunch(facts, null, " " + text + "\n");
+  assert.equal(plan.bio, text);
+  await wallet.pay(plan, PASSWORD);
+  assert.equal(plan.bioFailed, false); // it is accepted before the launch is in a block
+  await mine();
+  assert.equal(await shown(plan.token), text);
+  const { founder, bio } = await wallet.token(plan.token);
+  assert.deepEqual([founder, bio], [plan.chosen[0].address, text]);
+  // Somebody else, also with a wallet that lies about who the maker is.
+  const other = await make(crypto.getRandomValues(new Uint8Array(32))), own = other.state.addresses[0][0], now = Math.floor(Date.now() / 1000);
+  await assert.rejects(other.setBio(plan.token, "stolen", PASSWORD), /not-founder/);
+  const theirs = await core.unlock(other.state.vault, PASSWORD), forged = await core.signBio(await core.deriveSeed(theirs, false, 0), plan.token, own, now + 60, "stolen");
+  assert.equal((await post(forged))[0], 400);
+  // Who got all the tokens is not the maker either.
+  await wallet.pay(await wallet.prepareTokens(own, plan.token, 10n), PASSWORD);
+  await mine();
+  await assert.rejects(other.setBio(plan.token, "bought", PASSWORD), /not-founder/);
+  // The maker can, but not with a wrong password, and an old text cannot come back.
+  await assert.rejects(wallet.setBio(plan.token, "new", "wrong password"), /wrong-password/);
+  const { change, index } = wallet.place(founder), key = await core.deriveSeed(await core.unlock(wallet.state.vault, PASSWORD), change === 1, index);
+  const sign = (at, line) => core.signBio(key, plan.token, founder, at, line), first = await sign(now + 100, "first"), second = await sign(now + 101, "second");
+  assert.deepEqual(await post(first), [200, { saved: true }]);
+  assert.deepEqual(await post(second), [200, { saved: true }]);
+  for (const bad of [first, second, { ...second, time: now + 102 }, { ...await sign(now + 103, "x"), text: "y" }, { ...await sign(now + 103, "x"), token: id }, await sign(now + 5000, "from the future"),
+    await sign(now + 104, "a\u202eb"), await sign(now + 104, " spaces "), await sign(now + 104, "x".repeat(281)), { ...await sign(now + 104, "x"), more: 1 }, { ...second, time: "9" }, { ...second, signature: "zz" }, [], null]) assert.equal((await post(bad))[0], 400, JSON.stringify(bad)?.slice(0, 150));
+  assert.equal((await post({ ...second, token: "00".repeat(32) }))[0], 404);
+  assert.equal(await shown(plan.token), "second");
+  assert.deepEqual(await post(await sign(now + 105, "")), [200, { saved: true }]); // taking it away
+  assert.equal(await shown(plan.token), "");
+  // The node: a signature in a transaction is not valid here, and an address must belong to the key.
+  const hash = core.toHex(await core.bioHash(plan.token, founder, second.time, second.text)), check = (address, signature, what = hash) => cli("verifymldsa", address, second.public_key, signature, what);
+  assert.deepEqual([check(founder, second.signature), check(own, second.signature), check(founder, first.signature), check(founder, second.signature, "00".repeat(32))], [true, false, false, false]);
+  const spent = cli("getrawtransaction", (await wallet.pay(await wallet.prepare(cli("getnewaddress"), core.COIN, false), PASSWORD)), 1).vin[0].txinwitness;
+  assert.ok(spent.some(part => part.length === 4840));
+  await mine();
 });
 test("sending tokens: to the node and back", async () => {
   const [to] = [cli("getnewaddress")], plan = await wallet.prepareTokens(to, id, 1_000_000_000n);
@@ -176,7 +217,7 @@ test("a limit that is not reached: everything comes back", async () => {
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Math.floor(Date.now() / 1000), ask = async path => (await fetch(server + "/api/" + path)).json();
 test("a lock on shares: everybody sees it, nobody can open it early, and afterwards everything comes back", async () => {
-  const share = await core.shareId(id), before = await wallet.refresh(), all = before.tokens.get(share), part = all / 2n, until = now() + 45;
+  const share = await core.shareId(id), before = await wallet.refresh(), all = before.tokens.get(share), part = all / 2n, until = now() + 90; // long enough for a wallet with many addresses, that has to wait for the server
   for (const bad of [now() - 5, 0x80000000, 1.5]) await assert.rejects(wallet.prepareLock(share, part, bad), /bad-lock/);
   await assert.rejects(wallet.prepareLock(share, all + 1n, until), /not-enough-tokens/);
   await wallet.pay(await wallet.prepareLock(share, part, until), PASSWORD);
@@ -251,7 +292,7 @@ test("a server that lies about tokens or coins cannot make you lose them", async
   const lie = async (change, attempt) => {
     globalThis.fetch = async (url, options) => {
       const response = await real(url, options);
-      if (!/\/coins$/.test(url)) return response;
+      if (!/\/coins$/.test(url) || !response.ok) return response; // the server can also say that it is too much
       return new Response(JSON.stringify(change(await response.json())), { status: 200 });
     };
     try { await assert.rejects(attempt(), error => { assert.match(error.message, /script|signature|token|not-enough|verify|missing/i); return true; }); } finally { globalThis.fetch = real; }
@@ -279,6 +320,33 @@ test("a server with a strange token", async () => {
     try { await assert.rejects(wallet.token(id), /no-server/); } finally { globalThis.fetch = real; }
   }
   for (const bad of ["", "x", "0".repeat(64), "../status"]) await assert.rejects(wallet.token(bad), /bad-token/);
+});
+test("a faster payment goes first in the block, and the extra part is for the miner", async () => {
+  const quick = await make(crypto.getRandomValues(new Uint8Array(32))), to = cli("getnewaddress"), list = {}, sent = [];
+  for (let i = 0; i < 6; ++i) list[await quick.newAddress()] = 1.5;
+  cli("sendmany", "", JSON.stringify(list));
+  await mine(2);
+  const block = () => cli("getblock", cli("getbestblockhash"), 2), paid = () => block().tx[0].vout.reduce((sum, out) => sum + Math.round(out.value * 1e8), 0), alone = paid();
+  let extra = 0n;
+  for (const faster of [false, false, false, true]) {
+    const plan = await quick.prepare(to, core.COIN / 10n, false, faster), least = core.minimumFee(plan.chosen.length, [{}, {}]);
+    assert.deepEqual([plan.fee, plan.faster], [faster ? 2n * least : least, faster]);
+    extra += plan.fee - least;
+    sent.push(await quick.pay(plan, PASSWORD));
+  }
+  await mine();
+  const ids = block().tx.map(tx => tx.txid);
+  assert.equal(ids[1], sent[3]); // it was sent last
+  assert.deepEqual([...ids.slice(1)].sort(), [...sent].sort());
+  assert.equal(BigInt(paid() - alone), extra);
+  const all = await quick.prepare(to, 0n, true, true);
+  await quick.pay(all, PASSWORD);
+  await mine();
+  assert.equal((await quick.refresh()).balance, 0n);
+  const [slow, fast] = [await wallet.prepareTokens(to, id, 1n), await wallet.prepareTokens(to, id, 1n, true)];
+  assert.ok(slow.chosen.length === fast.chosen.length && fast.fee === 2n * slow.fee);
+  await wallet.pay(fast, PASSWORD);
+  await mine();
 });
 test("small receipts are combined: the same balance minus the fee, and then a large payment fits", async () => {
   const small = await make(crypto.getRandomValues(new Uint8Array(32))), to = cli("getnewaddress"), COUNT = 60;

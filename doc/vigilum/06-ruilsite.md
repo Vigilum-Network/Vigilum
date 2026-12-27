@@ -90,6 +90,19 @@ De wallet rekent zelf en vertrouwt de site niet.
 
 De extensie moet ook met andere ruilsites werken, anders is er toch een monopolie. De gebruiker geeft daarvoor per site zelf toestemming.
 
+### Een tekst over een token
+
+Wie een token start, kan er een tekst van hooguit 280 tekens bij schrijven. Alleen de maker kan die later veranderen of leegmaken. Dat kost niets.
+
+- **Wie is de maker?** Het kenmerk van een token is berekend uit de eerste ontvangst die de start betaalde. De sleutel van dat adres is dus de sleutel van de maker. Wie alle tokens koopt, wordt daarmee niet de maker. Met de 24 woorden komt de sleutel terug.
+- **Ondertekenen:** de extensie ondertekent het token, het adres, de tijd en de tekst met ML-DSA-44, met een eigen context (`Vigilum message`). Zo'n handtekening is nooit geldig voor een betaling, en omgekeerd.
+- **Controleren:** de site laat haar node de handtekening nakijken (RPC `verifymldsa`). Alleen een nieuwere tekst vervangt een oude. Een oude tekst kan dus niet opnieuw gestuurd worden.
+- **Waar staat het?** Bij de site, niet op de keten. Op de keten zou een tekst nooit meer weg kunnen, ook niet als die strafbaar is of iemands gegevens bevat.
+
+Eerlijk over de nadelen: elke site heeft haar eigen lijst. Een andere ruilsite of een tweede server toont een tekst alleen als die daar ook bewaard is. Wie de site beheert, kan een tekst verbergen, maar geen tekst namens de maker schrijven zonder dat de handtekening ontbreekt. Bezoekers zien die handtekening nu niet. Maak een back-up van het bestand: anders dan de index is het niet opnieuw te maken uit de keten.
+
+De site toont de tekst als gewone tekst: geen opmaak en geen links. Eronder staat dat de maker dit schreef en dat de site het niet gecontroleerd heeft.
+
 ## 5. De sites
 
 | | Site van de keten | Ruilsite |
@@ -110,6 +123,8 @@ De extensie moet ook met andere ruilsites werken, anders is er toch een monopoli
 - Dezelfde lijst staat op de site van de keten. Een andere ruilsite komt er met één regel bij.
 - Op de server staat alleen het adres, nooit een sleutel. Op het testnet maakt `testnet.sh` dat adres één keer aan in een aparte wallet `treasury`.
 - `--treasury-notes` is het bestand met de uitleg bij betalingen.
+- `--bios` is het bestand met de teksten over tokens. Zonder deze keuze staat het naast de index, met `-bios` erachter.
+- `--hidden-bios` is een bestand met de kenmerken van tokens waarvan deze site de tekst niet toont. Eén per regel, zonder herstart.
 - De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
 
 ### Getest

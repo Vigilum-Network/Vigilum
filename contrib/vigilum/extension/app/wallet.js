@@ -150,24 +150,24 @@ export class Wallet {
 
   // Plans: {outputs, chosen, fee, change}. An output without an address goes to this wallet itself. All plans are only
   // about what the user asked for. Nothing in them is an instruction of a server or a website.
-  async prepare(address, amount, all) {
+  async prepare(address, amount, all, faster = false) {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
-    const plan = core.choose((await this.coins()).plain, amount, all);
-    return { ...plan, address: address.toLowerCase(), outputs: [{ address: address.toLowerCase(), value: plan.amount }] };
+    const plan = core.choose((await this.coins()).plain, amount, all, faster);
+    return { ...plan, faster, address: address.toLowerCase(), outputs: [{ address: address.toLowerCase(), value: plan.amount }] };
   }
   /** Combine small receipts. Only those in a block: nodes refuse a long row of large transactions that wait for each other. */
   async prepareCombine() {
     return { ...core.chooseCombine((await this.coins()).plain.filter(coin => !coin.waiting)), combine: true };
   }
-  async prepareWithTokens(id, units, output) {
+  async prepareWithTokens(id, units, output, faster = false) {
     const { plain, tokens } = await this.coins();
     const { chosen, left } = id ? core.chooseTokens(tokens, id, units) : { chosen: [], left: 0n };
     const outputs = [output, ...left ? [{ value: core.DUST, token: { id, units: left } }] : []];
-    return { outputs, ...core.fund(plain, chosen, outputs) };
+    return { outputs, faster, ...core.fund(plain, chosen, outputs, faster) };
   }
-  async prepareTokens(address, id, units) {
+  async prepareTokens(address, id, units, faster = false) {
     if (!core.decodeAddress(address)) throw new Error("bad-address");
-    return this.prepareWithTokens(id, units, { address: address.toLowerCase(), value: core.DUST, token: { id, units } });
+    return this.prepareWithTokens(id, units, { address: address.toLowerCase(), value: core.DUST, token: { id, units } }, faster);
   }
   /** Lock tokens or shares until a moment, also for yourself. The lock is made with the key of the first coin, so that everybody can check it. */
   async prepareLock(id, units, until) {
@@ -214,7 +214,7 @@ export class Wallet {
     return { parts, votes: sum("votes"), fee: sum("fee") };
   }
   /** site: {address, fee}, if a site asks something. It is in the same transaction, so without the token there is no payment. */
-  async prepareLaunch(launch, site = null) {
+  async prepareLaunch(launch, site = null, bio = "") {
     if (!core.validLaunch(launch)) throw new Error("bad-launch");
     const { cost } = await this.votes();
     if (site && !core.validLaunchSite(site, cost)) throw new Error("bad-site");
@@ -222,7 +222,7 @@ export class Wallet {
     const outputs = [{ value: 0n, launch, cost }, { value: core.DUST, token }, ...site ? [{ address: site.address, value: site.fee }] : []];
     const plan = core.fund((await this.coins()).plain, [], outputs);
     token.id = await core.newTokenId(plan.chosen[0]);
-    return { outputs, ...plan, cost, token: token.id };
+    return { outputs, ...plan, cost, token: token.id, bio: core.cleanBio(bio) };
   }
 
   /** What the server says about a token. Its name says nothing: only the id is unique. */
@@ -232,11 +232,31 @@ export class Wallet {
     try { facts = await this.ask("token/" + id); } catch (e) { throw e.message === "not found" ? new Error("bad-token") : e; }
     if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8 || !/^[1-9][0-9]{0,18}$/.test(facts.supply))) throw new Error("no-server");
     const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
-    return { id, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+    return { id, bio: typeof facts.bio === "string" ? facts.bio : "", founder: facts.founder, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
       // Without an answer about locks, holders or the age, the wallet warns.
       locks: (facts.locks || []).filter(l => Number.isInteger(l.until) && /^[0-9]{1,19}$/.test(l.units)).map(l => ({ until: l.until, units: BigInt(l.units) })),
       largest: BigInt((facts.holders || []).find(h => !(h.until >= Date.now() / 1000 + core.SOON))?.units || 0), time: Number.isInteger(facts.time) ? facts.time : null,
       waiting: (facts.waiting || []).map(o => ({ kind: o.kind, amount: BigInt(o.amount) })) };
+  }
+  /** Where the key of an address is, or null if it is not of this wallet. */
+  place(address) {
+    for (const change of [0, 1]) {
+      const index = this.state.addresses[change].indexOf(address);
+      if (index >= 0) return { change, index };
+    }
+    return null;
+  }
+  /** Write the text about a token. Only who launched it can do this: the server checks the signature. */
+  async setBio(id, text, password) {
+    const line = core.cleanBio(text), { founder } = await this.token(id);
+    if (typeof founder !== "string" || !this.place(founder)) throw new Error("not-founder");
+    const seed = await core.unlock(this.state.vault, password);
+    if (!seed) throw new Error("wrong-password");
+    try { await this.sendBio(id, founder, line, seed); } finally { seed.fill(0); }
+  }
+  async sendBio(id, address, text, seed) {
+    const { change, index } = this.place(address);
+    await this.ask("bio", JSON.stringify(await core.signBio(await core.deriveSeed(seed, change === 1, index), id, address, Math.floor(Date.now() / 1000), text)));
   }
   /** Sign and send what prepare() made. Some plans have several parts, that do not depend on each other. progress: called with the number of each part and how many there are. */
   async pay(plan, password, progress = () => {}) {
@@ -249,6 +269,8 @@ export class Wallet {
         progress(i + 1, parts.length);
         sent = await this.send(part, seed);
       }
+      // The token exists without its text too, so an error here is not an error of the launch.
+      if (plan.bio) plan.bioFailed = await this.sendBio(plan.token, plan.chosen[0].address, plan.bio, seed).then(() => false, () => true);
       return sent;
     } catch (e) {
       throw sent ? new Error(plan.combine ? "part-combined" : "part-sent") : e;

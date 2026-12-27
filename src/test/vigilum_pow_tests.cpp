@@ -117,7 +117,16 @@ BOOST_AUTO_TEST_CASE(randomx_fixed_values)
     // If one of these values changes, the network splits.
     BOOST_CHECK_EQUAL(HexStr(GetRandomXKey(2973)), "519daa7344f5bb0e98c563fc7280d8bbc3de142737db3682fa32a64b826c20be");
     const auto testnet{CreateChainParams(ArgsManager{}, ChainType::TESTNET4)};
-    const CBlockHeader genesis{testnet->GenesisBlock()};
+    // The first block of a network must have proof of work too, whatever block that is.
+    BOOST_CHECK(UintToArith256(GetRandomXHash(testnet->GenesisBlock())) <= UintToArith256(testnet->GetConsensus().powLimit));
+    // A block that never changes: the first one of the private testnet of 25 December 2026.
+    CBlockHeader genesis;
+    genesis.nVersion = 1;
+    genesis.hashMerkleRoot = uint256{"dc762530f73ec4bcd07b3cfbae0bab9627e7d73bfb2a0af98b32b7de38fad248"};
+    genesis.nTime = 1798153200;
+    genesis.nBits = 0x200fffff;
+    genesis.nNonce = 28;
+    BOOST_CHECK_EQUAL(genesis.GetHash().ToString(), "4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478");
     BOOST_CHECK_EQUAL(GetRandomXEpoch(genesis), 2973);
     BOOST_CHECK_EQUAL(GetRandomXHash(genesis).ToString(), "0539ebe93381cb8ee4448722c02bc0d6c6a2e9d93c87cc0682ff32065eb7d494");
     BOOST_CHECK(GetRandomXHash(genesis) != genesis.GetHash());

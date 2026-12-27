@@ -48,8 +48,19 @@ grep -q 'DEFAULT_SERVER = "https://' "$T/windows/vigilum-extension/wallet.js"; o
 seed() { ip netns exec "$NET-seed" "$T/bin/vigilum-cli" -testnet4 -datadir="$T/seed" "$@"; }
 ip netns exec "$NET-seed" "$T/bin/vigilumd" -testnet4 -datadir="$T/seed" -daemonwait -dnsseed=0 -natpmp=0 -listenonion=0 >/dev/null; ok $? "the node starts"
 D="raw(0020$(printf '11%.0s' {1..32}))"; D="$D#$(seed getdescriptorinfo "$D" | grep '"checksum"' | cut -d'"' -f4)"
-seed generatetodescriptor 40 "$D" 1000000 >/dev/null
 address="$(seed decodescript "0020$(printf '11%.0s' {1..32})" | grep -m1 '"address"' | cut -d'"' -f4)"
+
+# Nobody has a block yet. On the first day somebody must begin, later a new node must wait for the others.
+age=$(( $(date +%s) - $(seed getblockheader "$(seed getblockhash 0)" | grep '"time"' | grep -o '[0-9]*') ))
+mkdir "$T/home-empty"
+(cd / && printf '%s\n' "$address"; sleep 100) | HOME="$T/home-empty" VIGILUM_THREADS=1 VIGILUM_LIGHT=1 run bash "$T/linux/vigilum-testnet/start.sh" > "$T/empty.log" 2>&1 &
+for _ in $(seq 60); do [ "$(seed getblockcount)" -gt 0 ] && break; sleep 1; done
+grep -q "Verbinden met" "$T/empty.log"; ok $? "empty chain: the node connects"
+if [ "$age" -lt 86400 ]; then [ "$(seed getblockcount)" -gt 0 ]; ok $? "empty chain, on its first day: mines the first block"
+else [ "$(seed getblockcount)" = 0 ]; ok $? "empty chain, later: does not start a chain of its own"; fi
+pkill -TERM -f "bash ./join.sh"
+for _ in $(seq 40); do pgrep -f "$T/home-empty" >/dev/null || break; sleep 0.5; done
+seed generatetodescriptor $((40 - $(seed getblockcount))) "$D" 1000000 >/dev/null
 for kind in windows linux; do # the second one gets the chain with the blocks of the first
   P="$T/$kind/vigilum-testnet" start="$(seed getblockcount)"
   mkdir "$T/home-$kind"

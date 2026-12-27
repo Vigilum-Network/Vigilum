@@ -73,7 +73,7 @@ if [ "${VIGILUM_LIGHT:-}" = 1 ] || [ "$(awk '/MemAvailable/{print int($2/1024)}'
   options+=(-light); echo "Er is weinig geheugen vrij: de miner werkt in de zuinige, trage stand."
 fi
 echo "Verbinden met $first..."
-missing=0 shown=0
+missing=0 shown=0 empty=0
 while true; do
   if [ "$(cli getconnectioncount || true)" -gt 0 ] 2>/dev/null; then
     missing=0
@@ -81,14 +81,21 @@ while true; do
     if [ -z "$miner" ]; then
       # Mine only on the chain of the others: wait until this node has all its blocks.
       read -r blocks headers top < <(echo "$(cli getblockcount) $(cli getblockchaininfo | awk -F'[:,]' '/"headers"/{print $2+0}') $(cli getpeerinfo | awk -F'[:,]' '/"synced_headers"/{if ($2+0>m) m=$2+0} END{print m+0}')")
-      if [ "${top:-0}" -gt 0 ] && [ "${blocks:-0}" = "${headers:-x}" ] && [ "$blocks" -ge "$top" ]; then
+      # On the day that a chain starts, nobody has a block yet and somebody must make the first one. Only on that day, and only
+      # if no other node showed a block for half a minute. Later that would make a chain of its own.
+      if [ "${top:-0}" = 0 ] && [ "${blocks:-x}${headers:-x}" = 00 ] && [ $(( $(date +%s) - $(cli getblockheader "$(cli getblockhash 0)" | awk -F'[:,]' '/"time"/{print $2+0}') )) -lt 86400 ]; then
+        empty=$((empty + 1))
+        if [ "$empty" = 1 ]; then echo "Verbonden. Nog niemand heeft een blok. Even wachten of dat zo blijft..."; fi
+      else empty=0; fi
+      if [ "$empty" -ge 15 ] || { [ "${top:-0}" -gt 0 ] && [ "${blocks:-0}" = "${headers:-x}" ] && [ "$blocks" -ge "$top" ]; }; then
         echo "Verbonden. Blok $blocks. Minen begint; stoppen doe je met Ctrl+C."
+        empty=0
         "$BIN/vigilum-miner" -testnet4 -datadir="$DIR/node" -rpcport="$RPC" "${options[@]}" -address="$reward" 9>&- &
         miner=$!
       elif [ "${headers:-0}" -gt 0 ] && (( shown++ % 5 == 0 )); then echo "Blokken ophalen: ${blocks:-0} van $headers"; fi
     fi
   else
-    missing=$((missing + 1))
+    missing=$((missing + 1)) empty=0
     # The node looks for others when it starts. If the internet did not work then, it needs a push.
     if [ "$public" = 1 ] && (( missing % 15 == 0 )); then cli addnode seed.vigilum.network onetry; fi
     if [ "$missing" = 5 ]; then

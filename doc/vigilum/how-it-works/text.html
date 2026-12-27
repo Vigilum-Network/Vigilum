@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Vigilum: how it works</title>
+<style>
+@page { size: A4; margin: 18mm 19mm 19mm; @bottom-left { content: "Vigilum: how it works"; font: 8pt "Segoe UI", sans-serif; color: #5b6b7d } @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "Segoe UI", sans-serif; color: #5b6b7d } }
+@page :first { margin-top: 0 }
+body { font: 9.5pt/1.45 "Segoe UI", system-ui, sans-serif; color: #14202e; margin: 0; }
+.cover { margin: 14mm 0 7mm; height: 62mm; background: #071320 url(cover.jpg) center 45% / cover; position: relative; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+.cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, #071320ee 5%, #07132055 60%, #07132022) }
+.cover div { position: absolute; z-index: 1; left: 8mm; right: 8mm; bottom: 7mm; color: #fff }
+h1 { font-size: 27pt; line-height: 1.1; margin: 0 0 1.5mm; font-weight: 650; letter-spacing: -.01em }
+.cover p { margin: 0; font-size: 11pt; color: #d9e6f2 }
+h2 { font-size: 14.5pt; margin: 7.5mm 0 2mm; line-height: 1.25; font-weight: 650; break-after: avoid; color: #0b3a5e }
+h3 { font-size: 10.6pt; margin: 4mm 0 1mm; break-after: avoid }
+p { margin: 0 0 2.6mm; orphans: 3; widows: 3 } ul { break-inside: avoid } ul, ol { margin: 0 0 3mm; padding-left: 5.5mm } li { margin-bottom: 1.1mm; break-inside: avoid }
+table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 8.9pt; break-inside: avoid }
+th { text-align: left; font-weight: 600; border-bottom: 1.2pt solid #0b3a5e; padding: 1.2mm 3mm 1.2mm 0 } td { border-bottom: .5pt solid #cfd8e1; padding: 1.2mm 3mm 1.2mm 0; vertical-align: top }
+.num td, .num th { text-align: right; font-variant-numeric: tabular-nums } .num td:first-child, .num th:first-child { text-align: left }
+.facts td:first-child { width: 42mm; font-weight: 600 }
+.box { border: .8pt solid #b5532a; padding: 3mm 4mm; margin: 3mm 0 4mm; break-inside: avoid } .box p:last-child { margin: 0 }
+figure { margin: 3mm 0 3mm; break-inside: avoid } figcaption { font-size: 9pt; color: #44556a; margin-bottom: 1.5mm }
+svg { width: 100%; display: block } svg text { font: 9px "Segoe UI", sans-serif; fill: #44556a } svg .lab { fill: #14202e; font-weight: 600; font-size: 10px } .bar { fill: #1f77b4 } .grid { stroke: #dfe5eb; stroke-width: .7 } .axis { stroke: #8595a6; stroke-width: .8 }
+.small { font-size: 8.3pt; color: #44556a } a { color: #0b3a5e }
+</style></head><body>
+<div class="cover"><div><h1>Vigilum: how it works</h1><p>VGLM, the Arctic chain. Draft for the public testnet, December 2026.</p></div></div>
+
+<p>Vigilum is a public blockchain with its own coin, VGLM. It is mined with ordinary processors. Every payment is signed with a method designed to withstand quantum computers, from the first block. There will never be more than 54,000,000 VGLM, and nobody got coins in advance.</p>
+<p>This document explains the rules in plain language, including what Vigilum cannot do.</p>
+
+<div class="box"><p><strong>Read this first.</strong> Vigilum has not been audited: no independent company has checked its code. Coins on the testnet have no value, and that network may start again from zero. The main network is not live and has no start date. Nothing here is a promise about price or returns.</p></div>
+
+<table class="facts"><tr><th>At a glance</th><th></th></tr>
+<tr><td>Maximum supply</td><td>54,000,000 VGLM, issued over 54 years, 4% less each year</td></tr>
+<tr><td>Given out in advance</td><td>Nothing. No premine and no share for the makers in the rules of the chain</td></tr>
+<tr><td>Mining</td><td>RandomX, made for ordinary processors (CPUs)</td></tr>
+<tr><td>Time between blocks</td><td>20 seconds on average</td></tr>
+<tr><td>Signatures</td><td>ML-DSA-44, a NIST standard (FIPS 204)</td></tr>
+<tr><td>Room for payments</td><td>About 9 to 17 per second</td></tr>
+<tr><td>Based on</td><td>Bitcoin Core 32.1, with its own network and its own first block</td></tr>
+<tr><td>License</td><td>Open source (MIT)</td></tr></table>
+
+<h2>1. Why another blockchain?</h2>
+<p>Most blockchains sign payments with elliptic curves. A large enough quantum computer could work out the secret key from such a signature. No such machine is known to exist today, and nobody knows when one will. Moving an old chain to new signatures is hard, because every owner has to move their coins. Vigilum starts with the new signatures, so there are no old coins to move.</p>
+<p>It also tries to keep mining possible at home, and to keep the rules few and fixed. Vigilum is not the first chain with such signatures, and it is not proven yet that many people need it.</p>
+
+<h2>2. The path of a payment</h2>
+<ol><li><strong>You sign.</strong> Your wallet makes and signs the payment on your own device. Your key does not leave it.</li>
+<li><strong>The network checks.</strong> Every node checks the signature, and that the coins were not spent before. A node is a computer that checks the whole chain.</li>
+<li><strong>A miner puts it in a block.</strong> That takes about 20 seconds on average, and longer when it is busy.</li>
+<li><strong>More blocks follow.</strong> Each one makes the payment harder to undo.</li></ol>
+<p>For a small amount, a few minutes are usually enough. For a large amount, wait for more than 180 blocks. That is well over an hour; section 7 explains why.</p>
+
+<h2>3. Mining</h2>
+<p>Miners compete to make the next block. Whoever finds it receives new coins. RandomX uses the parts that every ordinary processor has, so special machines gain little. Fast mining needs about 2.6 GB of free memory. With less memory it still works, but much slower.</p>
+<p>After every block, the network adjusts how hard mining is. More miners therefore do not make blocks come faster; they make an attack more expensive. If many miners leave at once, blocks are slow for some hours until the difficulty has come down.</p>
+<p>A new reward can be spent after 720 blocks, about 4 hours. Mining uses electricity, and the reward may be worth less than that costs.</p>
+
+<h2>4. Coins and fees</h2>
+<p>A block in the first year gives 1.5387 VGLM. The reward stays the same for a year and then falls by 4%. A year is a fixed 1,577,880 blocks. After year 54 there are exactly 54,000,000 VGLM and no new ones are made.</p>
+<figure><figcaption><strong>New VGLM per year</strong>, for years 1 to 54 (M = million)</figcaption>{{CHART}}</figure>
+<table class="num"><tr><th>Year</th><th>Reward per block</th><th>New in that year</th><th>Issued in total</th></tr>{{TABLE}}</table>
+<h3>The fee pot</h3>
+<p>Every transaction has a minimum fee of 0.0000001 VGLM per byte. An ordinary payment costs about 0.0004 to 0.0008 VGLM. In years 1 to 54 this minimum goes into the <strong>fee pot</strong>. Anything a user pays on top goes to the miner.</p>
+<p>The pot is not a wallet. It has no key and no owner. It is a number that every node calculates for itself, so nobody can take from it.</p>
+<h3>After year 54</h3>
+<ul><li><strong>95% of the pot goes to miners</strong>, in equal parts per block in years 55 to 108. Miners then also receive all new fees.</li>
+<li><strong>5% goes to people who hold VGLM</strong> at the end of year 54, in proportion to what they hold. They must claim it with their own wallet in years 55 to 59. What nobody claims goes to miners.</li></ul>
+<p>Nothing is burned. A fair warning: if the chain is not used much, the income of miners drops sharply in year 55. That would make the network weaker. Nobody can know today how large that problem will be.</p>
+
+<h2>5. Signatures and wallets</h2>
+<p>Vigilum accepts only ML-DSA-44 signatures for coins. The older ones of Bitcoin are refused from the first block. The new signatures have a price: they are large. An ordinary payment is about 3.9 kB, some fifteen times larger than with classic signatures. This is why Vigilum handles about 9 to 17 payments per second and not thousands. In a test on our own computers, 25,000 transactions went through in one hour.</p>
+<p>Your keys stay on your own device. The wallet makes a new address each time you receive something, and you can restore it with 24 words. <strong>Whoever knows those words can take your coins. If you lose both the words and your wallet, nobody can help you.</strong> We never ask for them.</p>
+<p>Two limits: the connection between nodes still uses ordinary encryption, which is not safe against quantum computers. That does not put coins at risk. And payments are public: everyone can see addresses and amounts.</p>
+
+<h2>6. Tokens, swaps and voting</h2>
+<h3>Tokens</h3>
+<p>Anyone can launch a token. All units are made at once, and more can never be made. Nobody can freeze the tokens of someone else. A launch costs 10 VGLM, which goes to the fee pot. Names are not unique, so always check the id of a token.</p>
+<h3>Swaps</h3>
+<p>A token can have one pool, filled with that token and VGLM. The pool has no key; only the rules of the chain can change it. All swaps with a pool in the same block get the same price, so nobody gains by being first in the block. If a swap would give less than your minimum, you get back what you put in, minus the network fee. Each swap costs 0.30%, which goes to the people who filled the pool. They can still lose money when the price moves.</p>
+<p>A swap site may add its own fee of at most 1%. ArcticOwl, the site of the maker of Vigilum, asks 0.20% per swap and 5.4 VGLM per launch. Other sites can ask less or nothing.</p>
+<p><strong>Most new tokens anywhere are risky.</strong> A maker can empty a pool that is not locked, or sell many tokens at once. Our wallet shows whether a pool is locked and how much the largest address holds. Those are facts, not a sign that a token is safe.</p>
+<h3>Voting</h3>
+<p>From year 2, holders of VGLM vote every three months about one thing: whether launching a token should cost half, the same, or double. It always stays between 0.01 and 10 VGLM. A result counts if at least 10% of the coins in circulation vote and two thirds of those votes agree. You vote by paying coins to yourself; they stay yours. Whoever holds more coins has more votes.</p>
+<p>No vote can change the maximum supply, the rewards, the fee pot or the signatures, and no vote can take or freeze anyone's coins.</p>
+
+<h2>7. What can go wrong</h2>
+<table><tr><th style="width:43mm">Risk</th><th>What it means, and what we do</th></tr>
+<tr><td><strong>A majority attack</strong></td><td>Whoever has more computing power than all others together can reverse their own recent payments. For a small new network that power is cheap to get. This is the biggest risk of Vigilum. Nodes that are up to date refuse to go back more than 180 blocks. That limits the damage; it does not prevent an attack.</td></tr>
+<tr><td><strong>A split network</strong></td><td>That limit has a downside. If the network is cut in two for more than an hour, both halves may keep their own chain until people step in.</td></tr>
+<tr><td><strong>Errors in the code</strong></td><td>There has been no audit. We test every change and try attacks ourselves, but tests do not find everything. We found no published audit for the newest version of RandomX, or for the library that makes the signatures.</td></tr>
+<tr><td><strong>Few people</strong></td><td>At the start there are few nodes and miners, and a large part may belong to the maker of Vigilum.</td></tr>
+<tr><td><strong>No value</strong></td><td>VGLM may be worth nothing, now and later.</td></tr>
+<tr><td><strong>No way back</strong></td><td>A payment is final. No help desk can undo a mistake or a theft.</td></tr></table>
+
+<h2>8. Who is behind it?</h2>
+<p>Vigilum was started by one person, who builds it with the help of AI. There is no company and no investor behind it. The maker has no special rights in the rules of the chain. To be open about interests: the maker mines like everyone else, and because the first miners are few, may hold a large part of the early coins. The maker also earns from the fees of ArcticOwl.</p>
+<p>The code is open source. Anyone may read it, check it, and copy it to start another chain. Such a copy is a different network with different coins. Changing the rules of Vigilum itself only works if the people who run nodes choose to install the new version.</p>
+
+<h2>9. What comes next</h2>
+<ol><li><strong>A public testnet</strong>, to learn how the network behaves with other people on the real internet. That has not been tested yet.</li>
+<li><strong>Repairs and improvements</strong> based on what we learn.</li>
+<li><strong>The main network</strong>, only when its maker decides that it is ready. Before that we publish what was tested, what was not, and which risks remain.</li></ol>
+<p>Found an error? Write to <strong>contact@vigilum.network</strong>. If others could abuse it, please tell us before you make it public.</p>
+
+<p class="small" style="margin-top:6mm;border-top:.5pt solid #cfd8e1;padding-top:2.5mm;break-inside:avoid">This is a technical description. It is not an offer, not investment or legal advice, and not a crypto-asset white paper as meant in the European regulation MiCA. Vigilum is based on Bitcoin Core but is not affiliated with it. If this text and the code differ, the code decides. Sources: <a href="https://csrc.nist.gov/pubs/fips/204/final">FIPS 204 (ML-DSA)</a>, <a href="https://github.com/tevador/RandomX">RandomX</a>, <a href="https://github.com/pq-code-package/mldsa-native">mldsa-native</a>, <a href="https://bitcoincore.org">Bitcoin Core</a>.</p>
+</body></html>

@@ -51,7 +51,26 @@ class ExplorerTest(BitcoinTestFramework):
         info = self.nodes[0].gettxoutsetinfo("none")
         assert_equal((coins, total), (info["txouts"], int(info["total_amount"] * COIN)))
 
+    def check_power_now(self, node):
+        """The present computing power also falls if no block comes."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("server", os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py"))
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        now = next(getattr(c, "power_now") for c in vars(server).values() if hasattr(c, "power_now"))
+        blocks = [(1000 - 20 * i, 1_000_000 - 2000 * i) for i in range(31)] # every 20 seconds 2000 attempts
+        assert_equal(now(blocks, 1000), (100, False))
+        assert_equal(now(blocks, 1020), (60000 / 620, False))
+        assert_equal(now(blocks, 1600), (10, True)) # ten minutes nothing: at most 3 * 2000 / 600
+        assert_equal(now(blocks, 990)[1], False) # a clock that is behind
+        assert_equal(now(blocks[:1], 1000), (0, False))
+        assert_equal(now([], 1000), (0, False))
+        status = self.ask("/api/status")
+        assert status["hashrate"] > 0
+        assert_equal(type(status["hashrate_at_most"]), bool)
+
     def check_stats(self, node):
+        self.check_power_now(node)
         stats = self.ask("/api/stats")
         tip = node.getblockcount()
         assert_equal([b["height"] for b in stats["intervals"]], list(range(tip - 59, tip + 1)))

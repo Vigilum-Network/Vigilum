@@ -76,6 +76,13 @@ const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && price(pool,
 const forOne = (pool, token) => { const many = 1 / price(pool, token.decimals); return `${many >= 1000 ? number(many) : digits(many)} ${token.symbol}`; };
 const priceText = (pool, token) => `1 VGLM = ${forOne(pool, token)}`;
 const priceFact = x => [t("Voor 1 VGLM", "For 1 VGLM"), forOne(x.pool, x)];
+const power = rate => {
+  let unit = 0;
+  while (rate >= 1000 && unit < 5) { rate /= 1000; ++unit; }
+  return `${number(rate, unit && rate < 100 ? 1 : 0)} ${["H/s", "kH/s", "MH/s", "GH/s", "TH/s", "PH/s"][unit]}`;
+};
+// Right now, as the server estimates it. Long without a block, only an upper limit is known.
+const powerNow = s => (s.hashrate_at_most ? t("minder dan ", "under ") : "") + power(s.hashrate);
 const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v, more]) => el("div", {}, el("dt", {}, k), el("dd", {}, v), more ? el("dd", { className: "more" }, more) : null)));
 // Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });

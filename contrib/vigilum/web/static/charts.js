@@ -16,11 +16,6 @@
     if (s < 3600) return `${Math.floor(s / 60)} min` + (s % 60 ? ` ${s % 60} s` : "");
     return `${number(Math.floor(s / 3600))} ${h}` + (Math.floor(s % 3600 / 60) ? ` ${Math.floor(s % 3600 / 60)} min` : "");
   };
-  const power = rate => {
-    let unit = 0;
-    while (rate >= 1000 && unit < 5) { rate /= 1000; ++unit; }
-    return `${number(rate, unit && rate < 100 ? 1 : 0)} ${["H/s", "kH/s", "MH/s", "GH/s", "TH/s", "PH/s"][unit]}`;
-  };
   /** Ahead of the schedule, or behind it. */
   const lead = seconds => {
     const s = Math.abs(Math.round(seconds)), days = Math.floor(s / 86400), long = days >= 2 ? `${number(days)} ${t("dagen", "days")}` + (Math.floor(s % 86400 / 3600) ? ` ${Math.floor(s % 86400 / 3600)} ${t("u", "h")}` : "") : time(s);

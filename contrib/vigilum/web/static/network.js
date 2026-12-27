@@ -4,11 +4,12 @@
   const show = async () => {
     try {
       const s = await api("status");
+      set("power-now", powerNow(s));
       set("height", number(s.height));
       set("total", number(s.transactions));
       set("waiting", number(s.mempool));
       set("peers", number(s.peers));
-    } catch { for (const id of ["height", "total", "waiting", "peers"]) set(id, "–"); }
+    } catch { for (const id of ["power-now", "height", "total", "waiting", "peers"]) set(id, "–"); }
   };
   show();
   setInterval(show, 15000);

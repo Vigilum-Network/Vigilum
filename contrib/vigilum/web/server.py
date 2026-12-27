@@ -396,13 +396,15 @@ class Explorer:
         db = self.connect(QUERY_TIME)
         try:
             transactions = db.execute("SELECT SUM(payments) AS n FROM stats").fetchone()["n"]
+            recent = db.execute("SELECT time, work FROM blocks JOIN stats USING (height) WHERE height > 0 ORDER BY height DESC LIMIT 31").fetchall()
         finally:
             db.close()
-        chain, mining = self.rpc("getblockchaininfo"), self.rpc("getmininginfo")
+        chain = self.rpc("getblockchaininfo")
+        rate, at_most = self.power_now([(row["time"], int(row["work"], 16)) for row in recent], time.time())
         answer = {
             "network": self.network_name(),
             "height": supply["height"], "time": chain["time"], "syncing": chain["initialblockdownload"],
-            "hashrate": float(mining["networkhashps"]), "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool), "transactions": transactions or 0,
+            "hashrate": rate, "hashrate_at_most": at_most, "peers": self.rpc("getconnectioncount"), "mempool": len(self.mempool), "transactions": transactions or 0,
             "year": supply["year"], "min_fee_rate": 10, "token_fee": units(self.votes["token_fee"]),
             "vote": self.votes["vote"]["number"] if self.votes["phase"] in ("voting", "holding") else None, # coins that vote in this one must not move
             "questions": [q["id"] for q in self.questions(supply)["questions"] if q["phase"] in ("voting", "holding")], # the same for these
@@ -410,6 +412,18 @@ class Explorer:
         }
         self.status_cache = (time.time(), supply, answer)
         return answer
+
+    @staticmethod
+    def power_now(blocks, now):
+        """An estimate of the attempts per second right now, and whether it is only an upper limit. `blocks` has the time and
+        the work of the whole chain at the latest blocks, newest first. The node only looks at the time between blocks, so its number stays the
+        same when miners leave. Here the time since the last block counts too. If three times the work of a block did not give
+        one, the power is almost certainly (95%) lower than that."""
+        if len(blocks) < 2:
+            return 0.0, False
+        average = (blocks[0][1] - blocks[-1][1]) / max(1, now - blocks[-1][0])
+        limit = 3 * (blocks[0][1] - blocks[1][1]) / max(1, now - blocks[0][0])
+        return (limit, True) if limit < average else (average, False)
 
     @staticmethod
     def schedule(db):

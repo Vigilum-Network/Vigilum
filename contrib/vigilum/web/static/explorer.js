@@ -50,7 +50,7 @@
       [t("Laatste blok", "Latest block"), number(s.height), list.blocks[0]?.height ? ago(list.blocks[0].time) : null],
       [t("Transacties", "Transactions"), number(s.transactions), t(`${number(o.day_transactions)} in de laatste 24 uur`, `${number(o.day_transactions)} in the last 24 hours`)],
       [t("Tijd per blok", "Time per block"), o.seconds === null ? "–" : o.seconds < 120 ? number(o.seconds, 1) + " s" : o.seconds < 7200 ? number(o.seconds / 60) + " min" : number(o.seconds / 3600, 1) + t(" u", " h"), t(`laatste ${number(o.measured)} blokken; het doel is ${o.target} s`, `last ${number(o.measured)} blocks; the target is ${o.target} s`)],
-      [t("Rekenkracht", "Computing power"), number(s.hashrate, s.hashrate < 100 ? 1 : 0) + " H/s", t(`${number(o.day_blocks)} blokken in 24 uur`, `${number(o.day_blocks)} blocks in 24 hours`)],
+      [t("Rekenkracht nu", "Computing power now"), powerNow(s), t(`${number(o.day_blocks)} blokken in 24 uur`, `${number(o.day_blocks)} blocks in 24 hours`)],
       [t("Uitgegeven", "Issued"), coins(s.issued, true), t(`${number(s.issued / s.max_supply * 100, 2)}% van ${coins(s.max_supply, true)}`, `${number(s.issued / s.max_supply * 100, 2)}% of ${coins(s.max_supply, true)}`)],
       ["Fee pot", coins(s.pot, true), t(`volgend blok geeft ${coins(s.next_reward)}`, `the next block gives ${coins(s.next_reward)}`)],
       ["Tokens", number(o.tokens), t(`${number(o.pools)} met een pool`, `${number(o.pools)} with a pool`)],

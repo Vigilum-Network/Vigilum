@@ -7,6 +7,7 @@
 # until the window is closed, or until "testnet.sh stop".
 # "testnet.sh give" asks for an address and sends test coins to it.
 # "testnet.sh miner" asks for the address that gets the rewards, for example of your extension.
+# "testnet.sh mine" starts only the miner, if it was off, and stops it when the testnet stops.
 # Settings: VIGILUM_LOCAL_DIR, VIGILUM_THREADS (0: no miner), VIGILUM_OPEN (command that opens the website).
 export LC_ALL=C
 set -uo pipefail
@@ -46,7 +47,20 @@ case "${1:-run}" in
     if [ -n "$address" ] && ! [[ "$address" =~ ^tvglm1[0-9a-z]{59}$ ]]; then echo "This is not a Vigilum testnet address."; exit 1; fi
     echo "$address" > "$DIR/miner-address"
     echo "Saved. It counts from the next time that you start Vigilum."; exit 0 ;;
-  *) echo "Usage: $0 [run | stop | give | miner]"; exit 1 ;;
+  mine)
+    if ! running; then echo "Vigilum is not running. Start it first."; exit 1; fi
+    if pgrep -f "vigilum-miner .*-datadir=$DIR/node0 " >/dev/null; then echo "This computer is already mining."; exit 0; fi
+    address="$(cat "$DIR/miner-address" 2>/dev/null)"
+    if [ -z "$address" ]; then echo "The address for the rewards is missing. Wait until the website is open, and try again."; exit 1; fi
+    echo "Only the miner starts. To stop it: close this window, or press Ctrl+C. The network goes on."
+    "$BIN/vigilum-miner" -testnet4 -datadir="$DIR/node0" -rpcport=15470 -threads="${VIGILUM_THREADS:-2}" -address="$address" &
+    miner=$!
+    trap 'kill -TERM "$miner" 2>/dev/null' INT TERM HUP EXIT
+    while kill -0 "$miner" 2>/dev/null && running; do sleep 1; done
+    kill -TERM "$miner" 2>/dev/null
+    wait "$miner"
+    echo "Mining on this computer has stopped."; exit 0 ;;
+  *) echo "Usage: $0 [run | stop | give | miner | mine]"; exit 1 ;;
 esac
 
 exec 9>"$DIR/lock"

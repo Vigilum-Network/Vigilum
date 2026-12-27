@@ -74,9 +74,13 @@ export class Wallet {
       for (const { token, units } of tokens) payment.tokens.set(token, (payment.tokens.get(token) || 0n) + BigInt(units));
       payments.set(txid, { ...payment, height, change: payment.change + change });
     };
-    let balance = 0, waiting = 0, moved = false;
+    let balance = 0, waiting = 0, young = 0, youngUntil = null, moved = false;
     for (const item of found) {
       balance += item.balance;
+      if (item.young > 0) { // mined less than 720 blocks ago. An older server does not tell this.
+        young += item.young;
+        youngUntil = Math.min(youngUntil ?? Infinity, item.young_until);
+      }
       for (const p of item.pending) { waiting += p.change; add(p, null); }
       for (const p of item.transactions) add(p, p.height);
       for (const { token, units } of item.tokens || []) tokens.set(token, (tokens.get(token) || 0n) + BigInt(units));
@@ -90,7 +94,9 @@ export class Wallet {
     const list = [...payments.values()].sort((a, b) => (b.height ?? Infinity) - (a.height ?? Infinity) || 0);
     this.funded = found.filter(item => item.balance > 0 || item.pending.length || item.tokens?.length);
     this.height = status.height;
-    return { balance: BigInt(balance), waiting: BigInt(waiting), payments: list, tokens, orders, voting, advice, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
+    const held = [voting, ...Object.values(advice)].flatMap(Object.values).reduce((sum, value) => sum + value, 0n);
+    const left = BigInt(balance) - BigInt(young) - held + (waiting < 0 ? BigInt(waiting) : 0n);
+    return { balance: BigInt(balance), ready: left > 0n ? left : 0n, young: BigInt(young), youngUntil, waiting: BigInt(waiting), payments: list, tokens, orders, voting, advice, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
   }
 
   /** A new address each time. null if the stock is empty: then the password is needed once. */

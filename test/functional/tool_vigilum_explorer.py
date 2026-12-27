@@ -365,6 +365,9 @@ class ExplorerTest(BitcoinTestFramework):
         self.log.info("A payment, before and after its block")
         target = w.getnewaddress()
         before = self.ask(f"/api/address/{address}")
+        # Of the miner: what was mined less than 720 blocks ago cannot be spent, and the next part is ready at the block that is told.
+        assert_equal(before["young"], before["balance"] if node.getblockcount() < 720 else 0)
+        assert_equal(before["young_until"], 720 if node.getblockcount() < 720 else None)
         assert_equal(before["balance"], sum(int(node.getblock(node.getblockhash(h), 2)["tx"][0]["vout"][0]["value"] * COIN) for h in (1, 2, 3)))
         assert_equal(len(self.ask(f"/api/address/{address}/coins")["coins"]), 3)
         raw = w.signrawtransactionwithwallet(w.fundrawtransaction(w.createrawtransaction([], [{target: 1.5}]))["hex"])["hex"]

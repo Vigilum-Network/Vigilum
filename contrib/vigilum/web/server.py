@@ -904,6 +904,8 @@ class Explorer:
                     lock["units"] += row["units"]
                     lock["coins"].append({"txid": row["txid"], "n": row["n"], "value": row["value"], "units": str(row["units"])})
             until = self.locked_until(db, address, True)
+            ripe = (db.execute("SELECT MAX(height) FROM blocks").fetchone()[0] or 0) + 1 - MATURITY # mined up to this block can be spent in the next one
+            young, first = db.execute("SELECT COALESCE(SUM(value), 0), MIN(height) FROM coins WHERE coinbase = 1 AND address = ? AND height > ?", (address, ripe)).fetchone()
             def change(txid, kind, token, amount, value):
                 entry = waiting.setdefault(txid, {"txid": txid, "change": 0, "tokens": {}})
                 if kind in (PLAIN, BALLOT):
@@ -926,7 +928,7 @@ class Explorer:
         finally:
             db.close()
         text = lambda tokens: [{"token": token, "units": str(amount)} for token, amount in tokens.items() if amount]
-        return {"address": address, "balance": confirmed, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
+        return {"address": address, "balance": confirmed, "young": young, "young_until": first and first + MATURITY - 1, "received": received, "used": count > 0 or bool(waiting) or bool(orders), "tokens": text({t["token"]: t["units"] for t in tokens}),
                 "ballots": [{**ballot(number), "value": value} for number, value in ballots], "advice": [{"question": question, "answer": answer, "value": value} for question, answer, value in advice], "orders": orders, "until": until, "locks": [{**lock, "units": str(lock["units"])} for lock in locks.values()], "pending": [{**entry, "tokens": text(entry["tokens"])} for entry in waiting.values()], "transactions": list(transactions.values()), **({"named": named} if named else {})}
 
     @staticmethod

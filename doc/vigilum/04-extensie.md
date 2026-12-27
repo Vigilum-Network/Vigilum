@@ -55,6 +55,12 @@ Je kiest eerst de prijs, bijvoorbeeld 1 VGLM = 1 000 stuks. Daarna vul je één 
 
 Je kunt je aandelen vastzetten tot een datum. Het scherm toont meteen hoeveel tokens en hoeveel VGLM dat nu zijn. Dat verschuift bij elke ruil; je aandelen niet. Niemand kan het slot vroeger openen. Doe je het niet, dan krijgt je token een waarschuwing. Zie [09-rugpulls.md](09-rugpulls.md).
 
+### Wat je nu kunt gebruiken
+
+Gemijnde munten kun je pas na 720 blokken uitgeven. Ze tellen wel al mee in je saldo. Heb je zulke munten, dan toont de wallet sinds 0.11.1 onder je saldo hoeveel je nu kunt gebruiken, hoeveel nog moet wachten en bij welk blok het volgende deel klaar is. Munten waarmee je stemt, tellen niet mee bij wat je nu kunt gebruiken.
+
+In één betaling passen hoogstens 25 ontvangsten. Wil je na het minen een groter bedrag uitgeven, voeg dan eerst kleine bedragen samen bij Settings.
+
 ### Je saldo
 
 Onder elk vak waar je een bedrag typt, staat hoeveel je hebt. Bij tokens vult "Alles" het hele aantal in.

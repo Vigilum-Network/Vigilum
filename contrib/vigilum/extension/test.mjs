@@ -325,3 +325,23 @@ test("a wallet that is too fast for the server waits and asks again, and stops a
   await assert.rejects(wallet.ask("status"), /too many requests/);
   assert.equal(asked, 11);
 });
+
+test("what can be used now: not what was mined just now, not what votes, and an older server still works", async t => {
+  const { Wallet } = await import(pathToFileURL(path.join(folder, "wallet.js"))), real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const empty = { balance: 0, pending: [], transactions: [], used: false };
+  const ask = async first => {
+    const wallet = new Wallet({ get: async () => null, set: async () => {} });
+    wallet.state = { server: "http://localhost:1", addresses: [["a", "b"], []], next: [2, 0] };
+    globalThis.fetch = async url => Response.json(url.endsWith("/status") ? { network: "testnet", height: 800, vote: 3, questions: [] } : { ...empty, ...first[url.split("/").pop()] });
+    return wallet.refresh();
+  };
+  const both = await ask({ a: { balance: 1000, young: 600, young_until: 900 }, b: { balance: 50, young: 50, young_until: 850 } });
+  assert.deepEqual([both.balance, both.ready, both.young, both.youngUntil], [1050n, 400n, 650n, 850]);
+  const votes = await ask({ a: { balance: 1000, young: 600, young_until: 900, ballots: [{ vote: 3, answer: "keep", value: 100 }, { vote: 2, answer: "keep", value: 7 }] } });
+  assert.equal(votes.ready, 300n); // a vote of before is an ordinary coin again
+  assert.equal((await ask({ a: { balance: 1000, young: 600, young_until: 900, pending: [{ txid: "x", change: -150 }] } })).ready, 250n);
+  assert.equal((await ask({ a: { balance: 1000, young: 9999, young_until: 900 } })).ready, 0n); // never below zero, whatever a server says
+  const old = await ask({ a: { balance: 1000 } });
+  assert.deepEqual([old.ready, old.young, old.youngUntil], [1000n, 0n, null]);
+});

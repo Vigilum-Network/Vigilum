@@ -75,14 +75,14 @@ function restore() {
 
 // --- Daily use ---
 function home() {
-  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
+  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), ready = el("p", { className: "soft", id: "ready" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
   const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
     if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
     await wallets.use(which.value);
     start(root.classList.contains("tab") ? "#tab" : "");
   } });
   wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
-  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, waiting, votes,
+  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
     el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Stemmen", "Vote"), () => voteScreen()), button(t("Instellingen", "Settings"), settings)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
@@ -93,6 +93,8 @@ function home() {
       balance.textContent = coins(data.balance);
       waiting.textContent = data.waiting ? t("Nog niet in een blok: ", "Not in a block yet: ") + coins(data.waiting) : "";
       votes.textContent = voteLine(data);
+      ready.replaceChildren(...data.young ? [el("strong", {}, t("Nu te gebruiken: ", "You can use now: ") + coins(data.ready)), el("br"),
+        t("Gemined, nog niet klaar: ", "Mined, not ready yet: ") + coins(data.young) + t(`. Het volgende deel is klaar bij blok ${data.youngUntil}, het is nu blok ${data.height}.`, `. The next part is ready at block ${data.youngUntil}, it is block ${data.height} now.`)] : []);
       error.textContent = "";
       list.replaceChildren(...data.payments.slice(0, 20).map(p => el("li", {},
         el("a", { href: `${wallet.server}/explorer#/tx/${p.txid}`, target: "_blank", rel: "noreferrer" }, p.height === null ? t("wacht op een blok", "waiting for a block") : t("blok ", "block ") + p.height),

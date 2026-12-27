@@ -251,7 +251,8 @@
     if (!last || !width) return;
 
     let high = Math.max(...seen.map(c => c.high)), low = Math.min(...seen.map(c => c.low));
-    const room = (high - low) * .08 || high * .1;
+    // The pool rounds in whole units, so a price can move by almost nothing. That is no change, and no reason to zoom in.
+    const same = (a, b) => Math.abs(a - b) <= b * 1e-6, room = Math.max((high - low) * .08, high * .005);
     high += room;
     low = Math.max(0, low - room);
     const rough = (high - low) / 5, ten = 10 ** Math.floor(Math.log10(rough)), every = [1, 2, 5, 10].map(n => n * ten).find(s => s >= rough), places = Math.max(0, -Math.floor(Math.log10(every) + 1e-9));
@@ -276,7 +277,7 @@
     const wide = Math.min(16, Math.max(1.5, slot * .68)), middle = i => (i + .5) * slot;
     list.forEach((c, i) => {
       if (!c) return;
-      const kind = !c.changed || c.open === c.close && c.high === c.low ? "flat" : c.close >= c.open ? "up" : "down", top = y(Math.max(c.open, c.close)), tall = Math.max(1.5, y(Math.min(c.open, c.close)) - top);
+      const kind = !c.changed || same(c.open, c.close) && same(c.high, c.low) ? "flat" : c.close >= c.open ? "up" : "down", top = y(Math.max(c.open, c.close)), tall = Math.max(1.5, y(Math.min(c.open, c.close)) - top);
       if (kind !== "flat") node("line", { x1: middle(i), x2: middle(i), y1: y(c.high), y2: y(c.low), class: "wick " + kind }, svg);
       node("rect", { x: middle(i) - wide / 2, y: kind === "flat" ? top - .75 : top, width: wide, height: kind === "flat" ? 1.5 : tall, class: "candle " + kind }, svg);
     });

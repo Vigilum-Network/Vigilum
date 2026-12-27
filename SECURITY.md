@@ -1,20 +1,12 @@
 # Security Policy
 
-## Supported Versions
+Vigilum has not been audited. Only the testnet is live, and its coins have no value.
 
-See our website for versions of Bitcoin Core that are currently supported with
-security updates: https://bitcoincore.org/en/lifecycle/#schedule
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Send an email to contact@vigilum.network with "security" in the subject. Please do not open a public issue for
+something that others can abuse, and give us time to repair it first. We never ask for recovery words, passwords or keys.
 
-To report security issues send an email to security@bitcoincore.org (not for support).
+There is no paid reward for reports.
 
-The following keys may be used to communicate sensitive information to developers:
-
-| Name | Fingerprint |
-|------|-------------|
-| Michael Ford | E777 299F C265 DD04 7930  70EB 944D 35F9 AC3D B76A |
-| Ava Chow | 1528 1230 0785 C964 44D3  334D 1756 5732 E08E 5E41 |
-| Niklas Gögge | 2CBB F208 E594 BF43 9B5F 276C 7465 CFFF 6793 242E |
-
-You can import a key by running the following command with that individual’s fingerprint: `gpg --keyserver hkps://keys.openpgp.org --recv-keys "<fingerprint>"` Ensure that you put quotes around fingerprints containing spaces.
+If the problem is also in Bitcoin Core, which this code is based on, report it there too: see https://bitcoincore.org/en/contact/.

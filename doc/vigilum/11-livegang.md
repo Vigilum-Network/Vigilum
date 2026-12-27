@@ -87,6 +87,8 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 
 **Terugdraaien kan:** de poorten dicht en Caddy uit, dan is de site weg. Wat mensen al hebben gedownload, haal je niet terug.
 
+**Uitgevoerd op 27 december 2026.** De eigenaar gaf de startzin om 21.16 uur. De site ging om 21.28 uur online en blok 1 kwam om 21.36 uur. Eerste blok: `2792a14a3bd0654ea87307b377756e17f5ceba431eac865d46e76fa94b341f99`. De moeilijkheid begint laag, dus het begin gaat veel sneller dan 20 seconden per blok: 500 blokken in de eerste 2 minuten, allemaal van de enige miner. ASERT stuurt bij in de uren daarna. Voor het hoofdnet moet het begin hoger liggen; dat is nog een open keuze.
+
 ## 5b. De oefening van 27 december 2026
 
 De hele dag is geoefend met een proefketen op beide servers. De poorten 80, 443 en 15454 bleven dicht. Een nieuwe deelnemer gebruikte de echte download, en bereikte de servers via de beheerverbinding.

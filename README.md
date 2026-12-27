@@ -11,18 +11,22 @@ its own genesis block. No Bitcoin balances are carried over and there is no prem
 Status
 ------
 
-Phases 1 to 6 are done, and a DEX is being built on top. Ready: own network, issuance, fee pot, RandomX mining, quantum-safe signatures and wallets for the command line and the browser, and tokens. Tested with many nodes, full blocks, fuzzing and attacks, on local networks only.
+The public testnet started on 27 December 2026. It has its own network, issuance, fee pot, RandomX mining, quantum-safe signatures, a wallet for the command line and one for the browser, tokens, pools with swaps, and binding votes. It was tested with many nodes, full blocks, fuzzing and attacks on closed networks. The testnet can be restarted; its coins have no value.
+
+- Website, explorer and downloads: https://vigilum.network
+- Swap site: https://arcticowl.vigilum.network
+- The downloads are signed. The fingerprint of the key is `SHA256:uEPZ6tCkRhvdPsyP21HBzl7TmvvKSEyI1CX4cwZNF2g`; the page to join says how to check it.
 
 | Part | Now | Planned |
 |---|---|---|
-| Mining | RandomX v2 on CPUs, with Vigilum's own configuration (**v2 has no known independent audit**) | simple miner, phase 6 |
+| Mining | RandomX v2 on CPUs, with Vigilum's own configuration (**v2 has no known independent audit**) | 64-bit phones |
 | Difficulty | ASERT, adjusted at every block, 3 hours half-life | done |
-| Attacks | At most 180 blocks reorg, 720 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | public testnet, phase 6 |
+| Attacks | At most 180 blocks reorg, 720 blocks maturity, 10 minutes clock tolerance. **A small chain stays vulnerable to 51% attacks** | the public testnet shows how it goes |
 | Simple miner | `vigilum-miner`, see [03-minen.md](doc/vigilum/03-minen.md) | signed Windows version |
 | Browser extension | see [04-extensie.md](doc/vigilum/04-extensie.md), tested in Chrome, Edge and Firefox | in browser stores |
-| Website and explorer | [contrib/vigilum/web](contrib/vigilum/web), on this computer only | public, phase 6 |
-| Blocks | One every 20 seconds on average, at most 1.33 MB | test on the real internet |
-| Tokens | Anyone can launch a token with a fixed supply; see [05-dex.md](doc/vigilum/05-dex.md) | pools and swaps in the chain |
+| Website and explorer | [contrib/vigilum/web](contrib/vigilum/web), on https://vigilum.network | done |
+| Blocks | One every 20 seconds on average, at most 1.33 MB | the public testnet shows how it goes |
+| Tokens | Anyone can launch a token with a fixed supply; see [05-dex.md](doc/vigilum/05-dex.md) | done, with pools and swaps in the chain |
 | Issuance | Exactly 54,000,000 VGLM over 54 years, 4% less each year | done |
 | Fees | Mandatory minimum locked in the fee pot, tip to the miner; paid out in years 55-108 | done |
 | Airdrop | Claims in years 55-59, with `claimairdrop` in the wallet | done |

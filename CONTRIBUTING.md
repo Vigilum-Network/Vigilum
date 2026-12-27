@@ -1,3 +1,6 @@
+> This guide comes from Bitcoin Core, and its links go there. For Vigilum, use the issues and pull requests of this
+> repository, and [SECURITY.md](SECURITY.md) for security problems.
+
 Contributing to Bitcoin Core
 ============================
 

@@ -19,6 +19,7 @@ button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c659
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
 .id{font-family:Consolas,ui-monospace,monospace;overflow-wrap:anywhere}
 .box{background:#07182f;border-radius:8px;padding:12px;margin:0 0 14px}
+.logos{display:flex;align-items:center;gap:16px;margin:0 0 14px}.logos canvas{border-radius:50%;background:#0d2a46}.logos .little{width:44px;height:44px}
 .words{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px;padding-left:0;list-style-position:inside;font-size:15px}
 .error{color:#ffb4a8;font-weight:600}.good{color:#6ff0cf}.strong{font-weight:700}.right{text-align:right}
 button.token{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border-color:#1c3a5c;margin:0 0 8px;overflow-wrap:anywhere}button.token small{display:block;color:#a9c4dc;font-weight:400}button.token span{min-width:0}

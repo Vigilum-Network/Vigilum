@@ -67,6 +67,8 @@ function flake(id) {
   if (at(7) > 5) draw("circle", { r: 3 + at(7) / 2, fill: at(6) & 2 ? `hsl(${hue} 85% 82%)` : "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3 });
   return svg;
 }
+/** The picture of a token. A logo is chosen by its maker and can be a copy, so the snowflake of the id stays with it. */
+const badge = x => x.logo ? el("span", { className: "badge" }, el("img", { src: `/logo/${x.id}/${x.logo}`, alt: "", width: 128, height: 128 }), flake(x.id)) : flake(x.id);
 const percent = (part, whole) => BigInt(whole) ? number(Number(BigInt(part) * 1000000n / BigInt(whole)) / 10000, 2) + "%" : "–";
 // Prices: how many tokens there are for 1 VGLM. The chart shows the opposite, so that it goes up when the token gets more expensive;
 // a token can be worth very little, and then the chart is about a thousand or a million of them.
@@ -112,7 +114,7 @@ function riskBox(x) {
   return el("section", { className: "risks" }, good ? el("p", { className: "safe" }, lock) : null, list.length ? el("div", { className: "alert" }, el("h2", {}, t("Let op bij dit token", "Mind this with this token")), el("ul", {}, ...list.map(text => el("li", {}, text)))) : null,
     el("p", { className: "mute" }, t("Dit zijn feiten uit de keten, geen oordeel. Ook een token met een vaste pool kan alles van zijn waarde verliezen.", "These are facts from the chain, not a judgement. A token with a locked pool can lose all of its value too.")));
 }
-const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. The snowflake is drawn from the id, but two flakes can look alike."));
+const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. Een logo kan nagemaakt zijn. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. A logo can be a copy. The snowflake is drawn from the id, but two flakes can look alike."));
 // The price is asked apart, for the period that the reader chose.
 const PERIODS = { hour: ["1 uur", "1 hour"], day: ["24 uur", "24 hours"], week: ["7 dagen", "7 days"], month: ["30 dagen", "30 days"], all: ["Alles", "All"] };
 let priceRange = "day", priceToken = null;

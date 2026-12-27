@@ -178,6 +178,15 @@ export async function signBio(seed, token, address, time, text) {
   return { token, time, text, public_key: toHex(key), signature: toHex(sign(seed, await bioHash(token, address, time, text), true)) };
 }
 
+export const LOGO_SIZE = 128; // pixels, both ways
+export const logoHash = async (token, address, time, image) => tagged("Vigilum/logo", txidBytes(token), prefixed(encoder.encode(address)), little(time, 8), await sha256(image));
+/** image: a PNG, or nothing to take the logo away. seed: as in signBio(). */
+export async function signLogo(seed, token, address, time, image) {
+  const key = publicKey(seed);
+  if (encodeAddress(await sha256(lockScript(key))) !== address) throw new Error("not-founder");
+  return { token, time, image: btoa(Array.from(image, byte => String.fromCharCode(byte)).join("")), public_key: toHex(key), signature: toHex(sign(seed, await logoHash(token, address, time, image), true)) };
+}
+
 /** A site can ask at most 1%: also a consensus rule. rate: in hundredths of a percent. */
 export const validSite = ({ address, rate }) => Boolean(decodeAddress(address)) && Number.isInteger(rate) && rate >= 1 && rate <= 100;
 /** What a site asks for a launch: a fixed amount, and never more than the chain asks. */

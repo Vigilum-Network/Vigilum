@@ -232,7 +232,7 @@ export class Wallet {
     try { facts = await this.ask("token/" + id); } catch (e) { throw e.message === "not found" ? new Error("bad-token") : e; }
     if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8 || !/^[1-9][0-9]{0,18}$/.test(facts.supply))) throw new Error("no-server");
     const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
-    return { id, bio: typeof facts.bio === "string" ? facts.bio : "", founder: facts.founder, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+    return { id, bio: typeof facts.bio === "string" ? facts.bio : "", logo: Boolean(facts.logo), founder: facts.founder, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
       // Without an answer about locks, holders or the age, the wallet warns.
       locks: (facts.locks || []).filter(l => Number.isInteger(l.until) && /^[0-9]{1,19}$/.test(l.units)).map(l => ({ until: l.until, units: BigInt(l.units) })),
       largest: BigInt((facts.holders || []).find(h => !(h.until >= Date.now() / 1000 + core.SOON))?.units || 0), time: Number.isInteger(facts.time) ? facts.time : null,
@@ -248,11 +248,22 @@ export class Wallet {
   }
   /** Write the text about a token. Only who launched it can do this: the server checks the signature. */
   async setBio(id, text, password) {
-    const line = core.cleanBio(text), { founder } = await this.token(id);
+    const line = core.cleanBio(text);
+    await this.asMaker(id, password, (founder, seed) => this.sendBio(id, founder, line, seed));
+  }
+  /** The logo of a token. The site shows it after somebody approved it. image: a PNG, or nothing to take it away. */
+  async setLogo(id, image, password) {
+    await this.asMaker(id, password, async (founder, seed) => {
+      const { change, index } = this.place(founder);
+      await this.ask("logo", JSON.stringify(await core.signLogo(await core.deriveSeed(seed, change === 1, index), id, founder, Math.floor(Date.now() / 1000), image)));
+    });
+  }
+  async asMaker(id, password, work) {
+    const { founder } = await this.token(id);
     if (typeof founder !== "string" || !this.place(founder)) throw new Error("not-founder");
     const seed = await core.unlock(this.state.vault, password);
     if (!seed) throw new Error("wrong-password");
-    try { await this.sendBio(id, founder, line, seed); } finally { seed.fill(0); }
+    try { await work(founder, seed); } finally { seed.fill(0); }
   }
   async sendBio(id, address, text, seed) {
     const { change, index } = this.place(address);

@@ -62,13 +62,21 @@
   const vglm = value => decimal(value, 8, 2) + " VGLM";
   /** The form to swap. get: gives the token as it is now, or null. */
   function trade(get, ...above) {
-    const kind = el("select"), amount = el("input", { inputMode: "decimal", autocomplete: "off", placeholder: "0" }), result = el("div"), go = ASK(t("Bekijk in je wallet", "Review in your wallet"), "", true);
+    const kind = el("select"), pair = el("div", { className: "pair" }), amount = el("input", { inputMode: "decimal", autocomplete: "off", placeholder: "0" }), result = el("div"), go = ASK(t("Bekijk in je wallet", "Review in your wallet"), "", true);
     const label = (text, input) => el("label", {}, text, input);
     kind.append(el("option", { value: "buy" }, t("Kopen met VGLM", "Buy with VGLM")), el("option", { value: "sell" }, t("Verkopen voor VGLM", "Sell for VGLM")));
     const give = label("", amount);
     result.setAttribute("aria-live", "polite");
+    let drawn = null; // the pictures only change with the token and the direction
+    const draw = (x, buys) => {
+      if (drawn === (drawn = `${x?.id} ${x?.logo} ${buys}`)) return;
+      const sides = [el("span", {}, el("img", { src: "/icon.png", alt: "", width: 44, height: 44 }), el("b", {}, "VGLM")), el("span", {}, x ? badge(x) : null, el("b", {}, x ? x.symbol : ""))];
+      pair.replaceChildren(...buys ? sides : sides.reverse());
+      if (x) pair.children[0].after(el("i", { ariaHidden: "true" }, "→"));
+    };
     const calculate = () => {
       const x = get(), buys = kind.value === "buy", units = x ? parse(amount.value, buys ? 8 : x.decimals) : 0n;
+      draw(x, buys);
       give.firstChild.textContent = t("Je geeft, in ", "You give, in ") + (buys || !x ? "VGLM" : x.symbol);
       go.disabled = !x?.pool;
       if (!x?.pool) return result.replaceChildren(el("p", { className: "mute" }, t("Kies een token met een pool.", "Choose a token with a pool.")));
@@ -84,11 +92,11 @@
         el("p", { className: "mute" }, (waiting ? t(`Wachtende ruilen zijn meegeteld (${waiting}). `, `Waiting swaps are included (${waiting}). `) : "") + t("De netwerkkost komt er nog bij. Je wallet rekent alles na en toont het minimum dat je krijgt.", "The network fee is added to this. Your wallet calculates everything again and shows the least that you get.")));
     };
     kind.oninput = amount.oninput = calculate;
-    return { calculate, box: el("section", { className: "calc" }, el("form", { onsubmit: e => e.preventDefault() }, ...above, label(t("Wat wil je doen?", "What do you want to do?"), kind), give), result, go) };
+    return { calculate, box: el("section", { className: "calc" }, el("form", { onsubmit: e => e.preventDefault() }, ...above, label(t("Wat wil je doen?", "What do you want to do?"), kind), pair, give), result, go) };
   }
 
   const band = (...parts) => el("section", { className: "band" }, el("div", { className: "in" }, ...parts));
-  const cell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
+  const cell = x => el("span", { className: "token" }, badge(x), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
   async function list(text, page, first) {
     const { tokens } = await api(`tokens?page=${page}&q=${encodeURIComponent(text)}`);
     const input = el("input", { maxLength: 64, value: text, autocomplete: "off", spellcheck: false, placeholder: t("Symbool of kenmerk", "Symbol or id") });
@@ -126,10 +134,11 @@
     if (x.shares_of) { location.replace("#/token/" + x.shares_of); return null; }
     const about = el("div", { className: "about-token" }), live = el("div"), below = el("div"), card = trade(() => x), calculate = card.calculate;
     const change = () => { const b = ASK(t("Ben jij de maker? Pas de tekst aan", "Are you the maker? Change the text"), "ask=bio&token=" + id); b.className = "link"; return b; };
+    const logo = () => { const b = ASK(t("Pas het logo aan", "Change the logo"), "ask=logo&token=" + id); b.className = "link"; return b; };
     const fill = () => {
       const supply = x.supply;
       const row = (h, whole) => [el("span", {}, el("a", { href: explorer("address/" + h.address), className: "id" }, shortId(h.address)), " ", untilTag(h.until)), percent(h.units, whole)];
-      about.replaceChildren(...x.bio ? [el("p", { className: "bio" }, x.bio), el("p", { className: "mute" }, t(`Geschreven door de maker van dit token. ${site.name} heeft dit niet gecontroleerd. `, `Written by the maker of this token. ${site.name} did not check this. `), change())] : [el("p", { className: "mute" }, t("De maker heeft niets over dit token geschreven. ", "The maker wrote nothing about this token. "), change())]);
+      about.replaceChildren(...x.bio ? [el("p", { className: "bio" }, x.bio), el("p", { className: "mute" }, t(`Geschreven door de maker van dit token. ${site.name} heeft dit niet gecontroleerd. `, `Written by the maker of this token. ${site.name} did not check this. `), change(), " · ", logo())] : [el("p", { className: "mute" }, t("De maker heeft niets over dit token geschreven. ", "The maker wrote nothing about this token. "), change(), " · ", logo())]);
       live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], [t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")]])
         : el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price.")));
       const owned = [t("Eigenaar", "Owner")], part = [t("Deel", "Part"), "num"], shares = x.pool ? BigInt(x.pool.shares) : 0n;
@@ -144,7 +153,7 @@
     const pooling = [el("h2", { className: "gap" }, t("Liquiditeit", "Liquidity")), el("p", {}, t("Wie VGLM en tokens in de pool legt, deelt in de 0,30% die elke ruil kost. Je kunt hiermee verlies maken: verandert de prijs, dan kan je deel minder waard zijn dan wat je erin legde.", "Whoever puts VGLM and tokens in the pool gets a part of the 0.30% that every swap costs. You can lose money with this: if the price changes, your part can be worth less than what you put in.")),
       el("div", { className: "row" }, ASK(x.pool ? t("Toevoegen", "Add") : t("Pool starten", "Start the pool"), `ask=add&token=${id}`), x.pool ? ASK(t("Opnemen", "Remove"), `ask=remove&token=${id}`) : null, x.pool ? ASK(t("Pool vastzetten", "Lock the pool"), `ask=lock&token=${id}`) : null),
       x.pool ? el("p", {}, t("Vastzetten is niet verplicht. Zet je minstens 80% van de pool 30 dagen of langer vast, dan verdwijnt de waarschuwing dat de pool leeggehaald kan worden. Niemand kan het slot vroeger openen, ook jij niet.", "Locking is not required. If you lock at least 80% of the pool for 30 days or longer, the warning that the pool can be emptied goes away. Nobody can open the lock earlier, not even you.")) : null];
-    return { fill, parts: [band(el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, flake(id), el("span", {}, x.symbol + " ", el("small", {}, x.name))), about, info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Gestart in", "Launched in"), el("a", { href: explorer("tx/" + x.txid) }, t("blok ", "block ") + number(x.height))]]), sameName(), live, needWallet(),
+    return { fill, parts: [band(el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, badge(x), el("span", {}, x.symbol + " ", el("small", {}, x.name))), about, info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Gestart in", "Launched in"), el("a", { href: explorer("tx/" + x.txid) }, t("blok ", "block ") + number(x.height))]]), sameName(), live, needWallet(),
       x.pool ? el("div", { className: "trade" }, priceBox(), card.box) : null, below, ...pooling)] };
   }
 

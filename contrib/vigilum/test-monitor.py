@@ -110,6 +110,20 @@ with tempfile.TemporaryDirectory() as folder:
     expect("without an address only the log", look() + look())
     expect("a test message needs an address", look("--test", ok=1))
 
+    status = {}
+    (T / "notify").write_text(f"{base}/secret-topic")
+    (T / "state").unlink()
+    status = {"body": b'{"waiting": 0, "height": 7, "time": 9999999999, "peers": 3}'}
+    expect("no logos", look("--logos", base) + look("--logos", base))
+    status = {"body": b'{"waiting": 2, "height": 7, "time": 9999999999, "peers": 3}'}
+    look("--logos", base)
+    got = look("--logos", base)
+    expect("logos wait", got, "Er wachten 2 logo's op je goedkeuring.")
+    assert "Probleem" not in got[0], got
+    status = {"body": b'{"waiting": 0, "height": 7, "time": 9999999999, "peers": 3}'}
+    expect("and nothing when that is done", look("--logos", base))
+    status = {}
+
     # Time, without waiting for it.
     messages, state = monitor.step({}, {"a": "x"}, 0)
     messages, state = monitor.step(state, {"a": "x"}, 60)

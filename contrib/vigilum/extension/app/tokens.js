@@ -71,7 +71,9 @@ async function tokenScreen(id, value) {
   }
   show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
     el("div", { className: "row" }, facts.pool ? button(t("Ruilen", "Swap"), () => swap(id, false), true) : null, button(t("Versturen", "Send"), () => sendTokens(facts)),
-      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null, button(t("Terug", "Back"), go.home)));
+      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null,
+        // Choosing a file closes the small window of the button of the browser, so this gets a window of its own.
+        wallet.place(facts.founder) ? button("Logo", () => location.hash.startsWith("#ask=") ? changeLogo(id) : chrome.windows.create({ url: chrome.runtime.getURL("popup.html#ask=logo&token=" + id), type: "popup", width: 420, height: 760 })) : null, button(t("Terug", "Back"), go.home)));
 }
 
 // --- Locks ---
@@ -350,6 +352,46 @@ async function changeBio(id) {
   }, go.home));
 }
 
+/** Make the picture small, without anything else that was in the file, such as the place where a photo was taken. */
+async function shrink(file, canvas) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 10_000_000) throw new Error("bad-logo");
+  const picture = await createImageBitmap(file).catch(() => { throw new Error("bad-logo"); }), side = Math.min(picture.width, picture.height), pen = canvas.getContext("2d");
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  picture.close();
+}
+async function changeLogo(id) {
+  const facts = await loading(() => wallet.token(id));
+  if (!facts) return;
+  if (!wallet.place(facts.founder)) return show(el("h1", {}, facts.symbol), el("p", { className: "error" }, explain(new Error("not-founder"))), button(t("Terug", "Back"), go.home));
+  const canvases = ["", "little"].map(className => el("canvas", { className, width: core.LOGO_SIZE, height: core.LOGO_SIZE })), preview = el("div", { className: "logos", hidden: true }, ...canvases), error = el("p", { className: "error" });
+  const file = field(t("Plaatje (PNG, JPG of WebP)", "Picture (PNG, JPG or WebP)"), { type: "file", accept: "image/png,image/jpeg,image/webp" }), secret = password(t("Wachtwoord", "Password"));
+  let chosen = false;
+  file.label.append(el("span", { className: "hint" }, t("Het midden wordt een rond logo van 128 bij 128 pixels. Gebruik geen logo van iemand anders.", "The middle becomes a round logo of 128 by 128 pixels. Do not use the logo of somebody else.")));
+  file.input.onchange = async () => {
+    chosen = false;
+    for (const old of document.querySelectorAll("form .error")) old.textContent = "";
+    try {
+      for (const canvas of canvases) await shrink(file.input.files[0], canvas);
+      chosen = true;
+    } catch { error.textContent = explain(new Error("bad-logo")); }
+    preview.hidden = !chosen;
+  };
+  const save = async image => {
+    await wallet.setLogo(id, image, secret.input.value);
+    show(el("h1", { className: "good" }, image.length ? t("Ontvangen", "Received") : t("Weggehaald", "Removed")), el("p", {}, image.length ? t("Je logo is zichtbaar zodra de site het goedkeurt. Tot dan blijft alles zoals het was.", "Your logo is visible once the site approves it. Until then everything stays as it was.") : t("Je token heeft geen logo meer.", "Your token has no logo any more.")), button(t("Klaar", "Done"), go.done, true));
+  };
+  const remove = el("input", { type: "checkbox" });
+  show(el("h1", {}, t("Logo van je token", "Logo of your token")), box(identity(facts)), form([file.label, preview, error, facts.logo ? el("label", { className: "line" }, remove, el("span", {}, t("Haal het logo weg", "Take the logo away"))) : null,
+    el("p", {}, t("Dit kost niets. Je ondertekent met de sleutel waarmee je dit token gestart hebt.", "This costs nothing. You sign with the key that launched this token.")), secret.label].filter(Boolean), t("Ondertekenen", "Sign"), async () => {
+    if (remove.checked) return save(new Uint8Array());
+    if (!chosen) throw new Error("bad-logo");
+    const blob = await new Promise(done => canvases[0].toBlob(done, "image/png"));
+    await save(new Uint8Array(await blob.arrayBuffer()));
+  }, go.home));
+}
+
 // --- A new token ---
 /** site: {address, fee, from} if a website asks something for a launch. */
 async function launch(site = null) {
@@ -378,7 +420,7 @@ export function openRequest(request) {
   const token = request.get("token"), typed = request.get("amount") || "";
   const from = request.get("from"), site = request.get("site") && { address: request.get("site"), rate: Number(request.get("rate")), from };
   const start = () => launch(site && { address: site.address, fee: BigInt(request.get("fee")), from });
-  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), lock: async () => lockTokens(await core.shareId(token)), launch: start, bio: () => changeBio(token), swap: () => pickToken() }[request.get("ask")];
+  const open = { buy: () => swap(token, true, typed, site), sell: () => swap(token, false, typed, site), add: () => addLiquidity(token, typed), remove: () => removeLiquidity(token), lock: async () => lockTokens(await core.shareId(token)), launch: start, bio: () => changeBio(token), logo: () => changeLogo(token), swap: () => pickToken() }[request.get("ask")];
   if (!open) return false;
   Promise.resolve().then(open).catch(e => show(el("p", { className: "error" }, explain(e)), button(t("Terug", "Back"), go.home)));
   return true;

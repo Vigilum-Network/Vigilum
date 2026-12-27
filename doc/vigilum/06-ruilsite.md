@@ -125,8 +125,18 @@ De site toont de tekst als gewone tekst: geen opmaak en geen links. Eronder staa
 - `--swap-url` is het adres waar bezoekers de ruilsite vinden, als dat anders is dan in die lijst. Zo verwijst je eigen testnet naar je eigen pc.
 - `--treasury-notes` is het bestand met de uitleg bij betalingen.
 - `--bios` is het bestand met de teksten over tokens. Zonder deze keuze staat het naast de index, met `-bios` erachter.
-- `--hidden-bios` is een bestand met de kenmerken van tokens waarvan deze site de tekst niet toont. Eén per regel, zonder herstart.
+- `--hidden-bios` is een bestand met de kenmerken van tokens waarvan deze site de tekst niet toont. Eén per regel, zonder herstart. Hun logo is dan ook weg.
+- `--review-port` opent een pagina om logo's goed te keuren, alleen op die computer zelf. Zonder deze keuze is er nooit een logo zichtbaar.
 - De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
+
+### Logo's van tokens
+
+- Alleen wie het token gestart heeft, kan een logo sturen, met dezelfde sleutel als voor de tekst. Het staat niet op de keten.
+- De extensie maakt er een PNG van 128 bij 128 pixels van. De server controleert het bestand en maakt het opnieuw uit alleen de pixels, zodat er niets anders in kan zitten. Links en SVG kunnen niet.
+- Een logo is pas zichtbaar als de eigenaar van de site het goedkeurt (keuze van de eigenaar, 27 december 2026). Tot dan blijft het vorige staan. De maker kan zijn logo altijd zelf weghalen.
+- Bij een logo staat altijd klein de sneeuwvlok van het kenmerk, want een logo kan nagemaakt zijn.
+- De goedkeurpagina luistert alleen op de computer zelf (`127.0.0.1`). Voor een server is een tunnel nodig: `ssh -L 8057:127.0.0.1:8056 ...`, en dan `http://localhost:8057`. Andere websites in dezelfde browser kunnen er niets op doen.
+- De bewaking (`monitor.py --logos`) stuurt een bericht als er een logo wacht.
 
 ### Getest
 

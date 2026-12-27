@@ -80,6 +80,15 @@ def disk(path, percent):
     return {f"disk {path}": f"De schijf is bijna vol: nog {free:.0f}% vrij."} if free < percent else {}
 
 
+def logos(base):
+    """Not a problem, but somebody must look at it."""
+    try:
+        count = int(answer_of(f"{base}/waiting")["waiting"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {f"site {base}": "De pagina om logo's goed te keuren antwoordt niet."}
+    return {"logos": "Er wacht een logo op je goedkeuring." if count == 1 else f"Er wachten {count} logo's op je goedkeuring."} if count else {}
+
+
 def send(address, text):
     """Whether the message went out."""
     if not address:
@@ -100,10 +109,10 @@ def step(state, found, now):
         old = state.get(name)
         after[name] = {"text": text, "since": old["since"] if old else now, "told": old["told"] if old else 0}
         if old and (not old["told"] or now - old["told"] >= REMIND):
-            messages.append(("Nog steeds: " if old["told"] else "Probleem: ") + text)
+            messages.append(("" if name == "logos" else "Nog steeds: " if old["told"] else "Probleem: ") + text)
             after[name]["told"] = now
     for name, old in state.items():
-        if name not in found and old["told"]:
+        if name not in found and old["told"] and name != "logos":
             minutes = max(1, round((now - old["since"]) / 60))
             messages.append(f"Opgelost na {minutes} {'minuut' if minutes == 1 else 'minuten'}: {old['text']}")
     return messages, after
@@ -114,6 +123,7 @@ def main():
     parser.add_argument("--site", action="append", default=[], help="a website to look at, such as https://vigilum.network")
     parser.add_argument("--node", action="append", default=[], help="host:port of a node that others must be able to reach")
     parser.add_argument("--disk", action="append", default=[], help="a folder on a disk that must not get full")
+    parser.add_argument("--logos", help="the page to approve logos of a website on this computer")
     parser.add_argument("--max-age", type=int, default=900, help="seconds without a new block that are too many, or 0 to not look")
     parser.add_argument("--min-peers", type=int, default=1, help="how many connections the node behind a site must have")
     parser.add_argument("--min-free", type=int, default=10, help="percent of the disk")
@@ -136,6 +146,8 @@ def main():
         found |= site(base.rstrip("/"), args.max_age, args.min_peers) | certificate(base, args.min_days)
     for place in args.node:
         found |= node(place)
+    if args.logos:
+        found |= logos(args.logos)
     for path in args.disk:
         found |= disk(path, args.min_free)
     try:

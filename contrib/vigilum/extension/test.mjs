@@ -197,6 +197,10 @@ test("the text about a token: one line, no invisible characters, and only signed
   const signed = await core.signBio(key, id, own, 1800000000, "Ice");
   assert.deepEqual([signed.public_key.length, signed.signature.length, signed.text], [2624, 4840, "Ice"]);
   await assert.rejects(core.signBio(seed, id, own, 1800000000, "Ice"), /not-founder/);
+  const image = new Uint8Array(70000).fill(200), logo = await core.signLogo(key, id, own, 1800000000, image); // larger than what String.fromCharCode() takes at once
+  assert.deepEqual([atob(logo.image).length, atob(logo.image).charCodeAt(9)], [70000, 200]);
+  await assert.rejects(core.signLogo(seed, id, own, 1800000000, image), /not-founder/);
+  assert.notEqual(core.toHex(await core.logoHash(id, own, 1, new Uint8Array())), core.toHex(await core.bioHash(id, own, 1, "")));
   const hashes = await Promise.all([[id, own, 1, "a"], [id, own, 2, "a"], [id, own, 1, "b"], ["cd".repeat(32), own, 1, "a"], [id, own + "q", 1, "a"]].map(x => core.bioHash(...x)));
   assert.equal(new Set(hashes.map(core.toHex)).size, 5);
 });

@@ -19,3 +19,4 @@ h1 small{font-size:.42em;font-weight:400;color:var(--mist);letter-spacing:0}h1{f
 #home{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 16px 6px 12px;border:1px solid var(--aurora);border-radius:99px;font-weight:600;font-size:15px}#home:hover{background:var(--aurora);color:#021c2b}
 @media(max-width:560px){#home{padding:6px 12px 6px 9px;font-size:14px}}
 @media(max-width:360px){#home img{display:none}#home{padding-left:12px}.brand{font-size:19px;gap:8px}header .in{column-gap:8px}}
+.pair{display:flex;align-items:center;gap:16px;min-height:52px}.pair span:not(.badge){display:flex;align-items:center;gap:10px;min-width:0}.pair i{font-style:normal;font-size:24px;color:var(--mist)}.pair b{overflow-wrap:anywhere}

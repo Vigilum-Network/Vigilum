@@ -20,7 +20,9 @@
     document.getElementById("sums").replaceChildren(...about.downloads.flatMap(f => [el("dt", {}, f.name), el("dd", { className: "id" }, f.sha256)]));
     document.getElementById("signed").hidden = !about.signed;
     document.getElementById("unsigned").hidden = about.signed;
-    gets.hidden = false;
+    for (const link of document.querySelectorAll("[data-for]")) link.hidden = !about.downloads.some(f => f.name === link.dataset.for);
+    gets.hidden = document.getElementById("choose").hidden = false;
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView(); // it was hidden until now
     document.getElementById("none").hidden = true;
   };
   show();

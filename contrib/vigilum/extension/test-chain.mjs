@@ -117,6 +117,66 @@ test("the text about a token: only its maker can write it", async () => {
   assert.ok(spent.some(part => part.length === 4840));
   await mine();
 });
+test("the logo of a token: only from its maker, and visible after somebody approved it", async t => {
+  const review = process.env.REVIEW;
+  if (!review) return t.skip("no page to approve logos");
+  const { deflateSync, crc32 } = await import("node:zlib");
+  const number = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; }, part = (name, data) => Buffer.concat([number(data.length), Buffer.from(name), data, number(crc32(Buffer.concat([Buffer.from(name), data])))]);
+  const picture = ({ size = 128, color = 90, more = [], raw = Buffer.concat(Array.from({ length: size }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(size * 4, color)]))) } = {}) =>
+    new Uint8Array(Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", Buffer.concat([number(size), number(size), Buffer.from([8, 6, 0, 0, 0])])), ...more, part("IDAT", deflateSync(raw)), part("IEND", Buffer.alloc(0))]));
+  const { founder } = await wallet.token(id), { change, index } = wallet.place(founder), key = await core.deriveSeed(await core.unlock(wallet.state.vault, PASSWORD), change === 1, index);
+  let at = Math.floor(Date.now() / 1000);
+  const send = async (image, more = {}) => { const r = await fetch(server + "/api/logo", { method: "POST", body: JSON.stringify({ ...await core.signLogo(key, id, founder, ++at, image), ...more }) }); return r.status; };
+  const shown = async () => (await (await fetch(server + "/api/token/" + id)).json()).logo, listed = async () => (await (await fetch(server + "/api/tokens?q=" + id)).json()).tokens[0].logo;
+  const page = async () => (await fetch(review)).text(), waiting = async () => (await (await fetch(review + "/waiting")).json()).waiting;
+  const decide = async (action, { origin = review, ticket, name, n = 0 } = {}) => {
+    const text = await page(), found = [...text.matchAll(/name="ticket" value="(\w+)".*?name="token" value="(\w+)".*?name="name" value="(\w+)"><button name="action" value="(\w+)"/g)].filter(m => m[2] === id && m[4] === action)[n];
+    return (await fetch(review + "/decide", { method: "POST", redirect: "manual", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ticket: ticket || found[1], token: id, name: name || found[3], action }) })).status;
+  };
+  // What is not a picture of the right size, or not signed by the maker.
+  const bomb = picture({ raw: Buffer.alloc(50_000_000) }), broken = picture();
+  broken[60] ^= 1;
+  for (const bad of [picture({ size: 64 }), picture({ raw: Buffer.alloc(100) }), bomb, broken, picture().slice(0, 60), new Uint8Array([1, 2, 3]), new TextEncoder().encode("<svg/>"), picture({ more: [part("PLTE", Buffer.alloc(3))] })]) assert.equal(await send(bad), 400);
+  assert.equal(await send(picture(), { image: "!!" }), 400);
+  assert.equal(await send(picture(), { image: Buffer.from(picture({ color: 91 })).toString("base64") }), 400);
+  assert.equal(await send(picture(), { token: "00".repeat(32) }), 404);
+  await assert.rejects((await make(crypto.getRandomValues(new Uint8Array(32)))).setLogo(id, picture(), PASSWORD), /not-founder/);
+  assert.equal(await waiting(), 0);
+  // It waits. Other text in the file is gone.
+  assert.equal(await send(picture({ more: [part("tEXt", Buffer.from("secret place"))] })), 200);
+  assert.deepEqual([await shown(), await listed(), await waiting()], [null, null, 1]);
+  // Only the page itself can decide.
+  assert.equal(await decide("approve", { origin: "http://evil.example" }), 403);
+  assert.equal(await decide("approve", { ticket: "00" }), 403);
+  assert.equal(await decide("approve", { name: "00" }), 409);
+  assert.equal(await shown(), null);
+  assert.equal(await decide("approve"), 303);
+  const first = await shown();
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal(await listed(), first);
+  const response = await fetch(`${server}/logo/${id}/${first}`), bytes = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual([response.status, response.headers.get("content-type"), response.headers.get("x-content-type-options"), bytes.includes("secret place"), bytes.readUInt32BE(16)], [200, "image/png", "nosniff", false, 128]);
+  // Another one waits while the first stays. Refused: nothing changes.
+  assert.equal(await send(picture({ color: 7 })), 200);
+  assert.deepEqual([await shown(), await waiting()], [first, 1]);
+  assert.equal(await decide("refuse"), 303);
+  assert.deepEqual([await shown(), await waiting()], [first, 0]);
+  assert.equal(await send(picture({ color: 7 })), 200);
+  assert.equal(await decide("approve"), 303);
+  const second = await shown();
+  assert.notEqual(second, first);
+  assert.equal((await fetch(`${server}/logo/${id}/${first}`)).status, 404);
+  assert.equal(await decide("hide"), 303);
+  assert.equal(await shown(), null);
+  // An old one cannot come back, and the maker can take it away without approval.
+  const old = await core.signLogo(key, id, founder, at - 1, picture());
+  assert.equal((await fetch(server + "/api/logo", { method: "POST", body: JSON.stringify(old) })).status, 400);
+  assert.equal(await send(picture()), 200);
+  assert.equal(await decide("approve"), 303);
+  assert.equal(await shown(), first);
+  assert.equal(await send(new Uint8Array()), 200);
+  assert.deepEqual([await shown(), await waiting()], [null, 0]);
+});
 test("sending tokens: to the node and back", async () => {
   const [to] = [cli("getnewaddress")], plan = await wallet.prepareTokens(to, id, 1_000_000_000n);
   await assert.rejects(wallet.pay(plan, "wrong password"), /wrong-password/);

@@ -12,12 +12,14 @@ import argparse
 import base64
 import contextlib
 import hashlib
+import html
 import http.client
 import ipaddress
 import json
 import math
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -25,6 +27,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import zlib
 from collections import OrderedDict
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -105,6 +108,8 @@ LOCK_RECORD = "6a0a" + b"VGLML1".hex() # OP_RETURN, the name, and 4 bytes with t
 BIO_LENGTH = 280
 BIO_HIDDEN = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\ud800-\udfff]") # these can make a text look different from what it is
 MAX_BIO = 12_000 # bytes of a request with a text and its signature
+LOGO_SIZE = 128 # pixels, both ways
+MAX_LOGO = 100_000 # bytes of a request with a logo and its signature
 BIO_LATE = 600 # seconds that the clock of a visitor can be wrong
 LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
 LOCK_TO = 0x7fffffff
@@ -132,13 +137,61 @@ def bio_hash(token, address, when, text):
     return hashlib.sha256(start + start + bytes.fromhex(token)[::-1] + bytes([len(address)]) + address.encode("ascii") + when.to_bytes(8, "little") + text.encode()).hexdigest()
 
 
+def logo_hash(token, address, when, image):
+    """The same for a logo, as in logoHash() of the extension."""
+    start = hashlib.sha256(b"Vigilum/logo").digest()
+    return hashlib.sha256(start + start + bytes.fromhex(token)[::-1] + bytes([len(address)]) + address.encode("ascii") + when.to_bytes(8, "little") + hashlib.sha256(image).digest()).hexdigest()
+
+
+def png(kind, raw):
+    chunk = lambda name, data: len(data).to_bytes(4, "big") + name + data + zlib.crc32(name + data).to_bytes(4, "big")
+    head = LOGO_SIZE.to_bytes(4, "big") * 2 + bytes([8, kind, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def clean_logo(image):
+    """The same picture, made again from only its pixels: so nothing else can hide in the file. ValueError if it is not a PNG of the right size."""
+    if image[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("logo")
+    at, kind, packed, name = 8, None, b"", None
+    while name != b"IEND":
+        size, name = int.from_bytes(image[at:at + 4], "big"), image[at + 4:at + 8]
+        data, check = image[at + 8:at + 8 + size], image[at + 8 + size:at + 12 + size]
+        if len(name) != 4 or len(data) != size or check != zlib.crc32(name + data).to_bytes(4, "big") or (kind is None) != (name == b"IHDR"):
+            raise ValueError("logo")
+        if name == b"IHDR":
+            kind = data[9] if size == 13 and data[:9] == LOGO_SIZE.to_bytes(4, "big") * 2 + b"\x08" and data[9] in (2, 6) and data[10:] == bytes(3) else -1
+            if kind < 0:
+                raise ValueError("logo")
+        elif name == b"IDAT":
+            packed += data
+        elif name != b"IEND" and not name[0] & 32: # a part that a viewer may not skip
+            raise ValueError("logo")
+        at += 12 + size
+    line = 1 + LOGO_SIZE * (3 if kind == 2 else 4)
+    try:
+        unpack = zlib.decompressobj()
+        raw = unpack.decompress(packed, line * LOGO_SIZE + 1) # never more, whatever the file says
+    except zlib.error as e:
+        raise ValueError("logo") from e
+    if len(raw) != line * LOGO_SIZE or not unpack.eof or any(raw[y * line] > 4 for y in range(LOGO_SIZE)):
+        raise ValueError("logo")
+    return png(kind, raw)
+
+
+def logo_name(image):
+    return hashlib.sha256(image).hexdigest()[:16]
+
+
 class Bios:
-    """What the makers of tokens wrote about them. This is not on the chain, so it has a file of its own: the index can be made again, this cannot."""
+    """What the makers of tokens wrote about them, and their logos. This is not on the chain, so it has a file of its own: the index can be made again, this cannot."""
 
     def __init__(self, file, hidden=None):
         self.file, self.hidden, self.lock = file, hidden, threading.Lock()
         with self.open() as db:
             db.execute("CREATE TABLE IF NOT EXISTS bios (token TEXT PRIMARY KEY, time INTEGER NOT NULL, text TEXT NOT NULL, public_key TEXT NOT NULL, signature TEXT NOT NULL)")
+            # A logo waits until whoever runs this site approves it. Until then the old one stays.
+            db.execute("CREATE TABLE IF NOT EXISTS logos (token TEXT PRIMARY KEY, time INTEGER NOT NULL, waiting BLOB, shown BLOB)")
 
     @contextlib.contextmanager
     def open(self):
@@ -149,12 +202,16 @@ class Bios:
         finally:
             db.close()
 
-    def get(self, token):
+    def is_hidden(self, token):
+        """Whether whoever runs this site does not want to show it."""
         try:
-            if self.hidden and token in self.hidden.read_text(encoding="ascii", errors="replace").split():
-                return "" # whoever runs this site does not want to show it
+            return bool(self.hidden) and token in self.hidden.read_text(encoding="ascii", errors="replace").split()
         except OSError:
-            pass
+            return False
+
+    def get(self, token):
+        if self.is_hidden(token):
+            return ""
         with self.open() as db:
             row = db.execute("SELECT text FROM bios WHERE token = ?", (token,)).fetchone()
         return row[0] if row else ""
@@ -166,6 +223,41 @@ class Bios:
             if old and old[0] >= when:
                 raise ValueError("older")
             db.execute("REPLACE INTO bios VALUES (?, ?, ?, ?, ?)", (token, when, text, public_key, signature))
+
+    def put_logo(self, token, when, image):
+        """A new logo waits. Without a picture, the maker takes the logo away, and that needs no approval."""
+        with self.lock, self.open() as db:
+            old = db.execute("SELECT time, shown FROM logos WHERE token = ?", (token,)).fetchone()
+            if old and old[0] >= when:
+                raise ValueError("older")
+            db.execute("REPLACE INTO logos VALUES (?, ?, ?, ?)", (token, when, image or None, old[1] if old and image else None))
+
+    def logo(self, token):
+        """The approved logo, or None."""
+        if self.is_hidden(token):
+            return None
+        with self.open() as db:
+            row = db.execute("SELECT shown FROM logos WHERE token = ?", (token,)).fetchone()
+        return row[0] if row else None
+
+    def logo_names(self, tokens):
+        """For each token: the name of its approved logo, or None. The name changes with the picture."""
+        return {token: logo_name(image) if image else None for token in tokens for image in [self.logo(token)]}
+
+    def all_logos(self):
+        with self.open() as db:
+            return db.execute("SELECT token, waiting, shown FROM logos WHERE waiting IS NOT NULL OR shown IS NOT NULL ORDER BY time DESC").fetchall()
+
+    def decide(self, token, name, action):
+        """name: of the picture that was looked at. If the maker sent another one meanwhile, nothing happens. Returns whether it is done."""
+        with self.lock, self.open() as db:
+            row = db.execute("SELECT waiting, shown FROM logos WHERE token = ?", (token,)).fetchone()
+            image = row and row[action == "hide"]
+            if not image or logo_name(image) != name:
+                return False
+            change = {"approve": "shown = waiting, waiting = NULL", "refuse": "waiting = NULL", "hide": "shown = NULL"}[action]
+            db.execute(f"UPDATE logos SET {change} WHERE token = ?", (token,))
+        return True
 
 
 def pool_places(tx):
@@ -971,7 +1063,8 @@ class Explorer:
         try:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
-            return {"tokens": [{**self.token_facts(row), "holder_count": self.count_holders(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
+            logos = self.bios.logo_names([row["id"] for row in rows])
+            return {"tokens": [{**self.token_facts(row), "logo": logos[row["id"]], "holder_count": self.count_holders(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
         finally:
             db.close()
 
@@ -1027,6 +1120,7 @@ class Explorer:
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
                 result["bio"], result["founder"] = self.bios.get(token), self.founder(db, token)
+                result["logo"] = self.bios.logo_names([token])[token]
                 result["share"] = tagged_hash(b"Vigilum/share", token)
                 result["share_holders"] = holders(result["share"])
                 orders = [out["order"] for outs in unconfirmed[0].values() for out in outs if out["kind"] == ORDER and out["token"] == token
@@ -1108,19 +1202,24 @@ class Explorer:
                 return describe(before["vout"][first["vout"]])[1] if before else None
         return None
 
-    def write_bio(self, raw):
-        """Keep the text about a token, if who launched it signed that. The node checks the signature."""
+    @staticmethod
+    def from_maker(raw, what):
+        """The fields of a request from the maker of a token. what: the name of the field that is not always there."""
         try:
             asked = json.loads(raw)
         except RecursionError as e:
-            raise ValueError("bio") from e
-        if not isinstance(asked, dict) or set(asked) != {"token", "time", "text", "public_key", "signature"}:
-            raise ValueError("bio")
-        token, when, text = asked["token"], asked["time"], asked["text"]
-        if not all(isinstance(asked[key], str) for key in ("token", "text", "public_key", "signature")) or not HASH.fullmatch(token) or type(when) is not int:
-            raise ValueError("bio")
-        if len(text) > BIO_LENGTH or BIO_HIDDEN.search(text) or text != " ".join(text.split()) or not 0 < when <= time.time() + BIO_LATE:
-            raise ValueError("text")
+            raise ValueError("request") from e
+        if not isinstance(asked, dict) or set(asked) != {"token", "time", what, "public_key", "signature"}:
+            raise ValueError("request")
+        if not all(isinstance(asked[key], str) for key in ("token", what, "public_key", "signature")) or not HASH.fullmatch(asked["token"]) or type(asked["time"]) is not int:
+            raise ValueError("request")
+        if not 0 < asked["time"] <= time.time() + BIO_LATE:
+            raise ValueError("time")
+        return asked
+
+    def check_maker(self, asked, signed):
+        """Whether who launched the token signed this. The node checks the signature. signed: makes the hash from the address of the maker."""
+        token = asked["token"]
         db = self.connect(QUERY_TIME)
         try:
             address = self.founder(db, token)
@@ -1128,10 +1227,35 @@ class Explorer:
             db.close()
         if not address:
             raise NotFound("token")
-        if self.rpc("verifymldsa", address, asked["public_key"], asked["signature"], bio_hash(token, address, when, text)) is not True:
+        if self.rpc("verifymldsa", address, asked["public_key"], asked["signature"], signed(address)) is not True:
             raise ValueError("signature")
+
+    def write_bio(self, raw):
+        """Keep the text about a token."""
+        asked = self.from_maker(raw, "text")
+        token, when, text = asked["token"], asked["time"], asked["text"]
+        if len(text) > BIO_LENGTH or BIO_HIDDEN.search(text) or text != " ".join(text.split()):
+            raise ValueError("text")
+        self.check_maker(asked, lambda address: bio_hash(token, address, when, text))
         self.bios.put(token, when, text, asked["public_key"], asked["signature"])
         return {"saved": True}
+
+    def write_logo(self, raw):
+        """Keep the logo of a token until somebody approves it. An empty one takes it away."""
+        asked = self.from_maker(raw, "image")
+        token, when = asked["token"], asked["time"]
+        image = base64.b64decode(asked["image"], validate=True) # its error is a ValueError
+        clean = clean_logo(image) if image else b""
+        self.check_maker(asked, lambda address: logo_hash(token, address, when, image))
+        self.bios.put_logo(token, when, clean)
+        return {"saved": True}
+
+    def symbols(self, tokens):
+        db = self.connect(QUERY_TIME)
+        try:
+            return {token: row for token in tokens for row in db.execute("SELECT symbol, name FROM tokens WHERE id = ?", (token,))}
+        finally:
+            db.close()
 
     def send(self, raw):
         txid = self.rpc("sendrawtransaction", raw)
@@ -1379,6 +1503,12 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
                 return self.reply_json(200, {"downloads": downloads(folder), "signed": signed(folder), "contact": contact})
             if url.path.startswith("/download/") and not site:
                 return self.download(url.path[len("/download/"):])
+            logo = re.fullmatch("/logo/([0-9a-f]{64})/([0-9a-f]{16})", url.path)
+            if logo:
+                image = explorer.bios.logo(logo[1])
+                if not image or logo_name(image) != logo[2]:
+                    return self.reply(404, b"Not found", "text/plain")
+                return self.reply(200, image, "image/png", "max-age=300")
             name = pages.get(url.path, url.path[1:])
             file = STATIC / name
             # Only files directly in the folder, by exact name.
@@ -1394,12 +1524,12 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
 
         def do_POST(self):
             size = self.headers.get_all("Content-Length", [])
-            most = {"/api/tx": MAX_TX_HEX, "/api/bio": MAX_BIO}.get(self.path, -1)
+            most = {"/api/tx": MAX_TX_HEX, "/api/bio": MAX_BIO, "/api/logo": MAX_LOGO}.get(self.path, -1)
             if "Transfer-Encoding" in self.headers or len(size) != 1 or not re.fullmatch("[0-9]{1,7}", size[0]) or int(size[0]) > most:
                 return self.refuse()
-            if self.path == "/api/bio":
-                body = self.rfile.read(int(size[0]))
-                return self.handle_api(lambda: explorer.write_bio(body), limits.sends)
+            if self.path in ("/api/bio", "/api/logo"):
+                body, write = self.rfile.read(int(size[0])), explorer.write_bio if self.path == "/api/bio" else explorer.write_logo
+                return self.handle_api(lambda: write(body), limits.sends)
             raw = self.rfile.read(int(size[0])).decode("ascii", "replace").strip()
             if not re.fullmatch(r"([0-9a-f]{2})+", raw):
                 return self.reply_json(400, {"error": "bad request"})
@@ -1409,6 +1539,74 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
             pass # no logs of visitors
 
     return Handler
+
+
+REVIEW = """<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vigilum logo's</title><style>
+:root{color-scheme:dark}body{margin:0 auto;max-width:900px;padding:24px;background:#030b1a;color:#e9f6ff;font:17px/1.5 "Segoe UI",system-ui,sans-serif}
+article{display:flex;flex-wrap:wrap;gap:20px;align-items:center;background:#07182f;border-radius:12px;padding:18px;margin:0 0 14px}img{width:128px;height:128px;background:#0d2a46}
+img.small{width:44px;height:44px;border-radius:50%%}article div{flex:1 1 320px;min-width:0}small{display:block;color:#a9c4dc;overflow-wrap:anywhere}form{display:inline}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;margin:10px 10px 0 0;border-radius:8px;border:1px solid #4fd2ff;background:none;color:inherit;cursor:pointer}button.main{background:#4fd2ff;color:#02101f}
+</style></head><body><h1>Logo's van tokens</h1>%s</body></html>"""
+
+
+def make_review(explorer):
+    """A page to approve logos, for whoever runs this site. It only listens on this computer: from elsewhere it needs a tunnel, such as ssh -L."""
+    ticket = secrets.token_hex(16) # another website that is open in the same browser does not know it
+
+    class Review(BaseHTTPRequestHandler):
+        timeout = 20
+        server_version = "Vigilum"
+        sys_version = ""
+
+        def reply(self, code, body, kind="text/plain; charset=utf-8", *more):
+            self.send_response(code)
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin"),
+                                ("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"), *more):
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def here(self):
+            """The name in the address bar. Any other name is a website that points to this computer."""
+            return re.fullmatch(r"(localhost|127\.0\.0\.1)(:[0-9]{1,5})?", self.headers.get("Host", "")) is not None
+
+        def do_GET(self):
+            if not self.here() or self.path not in ("/", "/waiting"):
+                return self.reply(404, b"Not found")
+            rows = explorer.bios.all_logos()
+            if self.path == "/waiting":
+                return self.reply(200, json.dumps({"waiting": sum(row[1] is not None for row in rows)}).encode(), "application/json")
+            names = explorer.symbols([row[0] for row in rows])
+
+            def card(token, image, *buttons):
+                symbol, name = names.get(token) or ("?", "nog niet in een blok")
+                source = "data:image/png;base64," + base64.b64encode(image).decode()
+                forms = "".join(f'<form method="post" action="/decide"><input type="hidden" name="ticket" value="{ticket}"><input type="hidden" name="token" value="{token}"><input type="hidden" name="name" value="{logo_name(image)}">'
+                                f'<button name="action" value="{action}"{" class=main" if action == "approve" else ""}>{text}</button></form>' for action, text in buttons)
+                return f'<article><img src="{source}" alt=""><img class="small" src="{source}" alt=""><div><strong>{html.escape(symbol)}</strong> {html.escape(name)}<small>{token}</small>{forms}</div></article>'
+
+            waiting = [card(token, new, ("approve", "Goedkeuren"), ("refuse", "Weigeren")) for token, new, _ in rows if new]
+            shown = [card(token, old, ("hide", "Weghalen")) for token, _, old in rows if old]
+            page = "<h2>Wacht op jou</h2>" + ("".join(waiting) or "<p>Er wacht niets.</p>") + "<p>Lijkt een logo op dat van een bekend merk of token, of is het grof of verboden? Weiger het.</p><h2>Nu zichtbaar</h2>" + ("".join(shown) or "<p>Nog geen.</p>")
+            self.reply(200, (REVIEW % page).encode(), "text/html; charset=utf-8")
+
+        def do_POST(self):
+            size = self.headers.get("Content-Length", "")
+            if not self.here() or self.path != "/decide" or self.headers.get("Origin") != "http://" + self.headers["Host"] or not re.fullmatch("[0-9]{1,3}", size):
+                return self.reply(403, b"Not allowed")
+            asked = {key: value[0] for key, value in parse_qs(self.rfile.read(int(size)).decode("ascii", "replace")).items()}
+            if not secrets.compare_digest(asked.get("ticket", "").encode(), ticket.encode()):
+                return self.reply(403, "Deze pagina is verouderd. Ga terug en herlaad ze.".encode())
+            if asked.get("action") not in ("approve", "refuse", "hide") or not HASH.fullmatch(asked.get("token", "")):
+                return self.reply(400, b"Bad request")
+            if not explorer.bios.decide(asked["token"], asked.get("name"), asked["action"]):
+                return self.reply(409, "Dit logo is intussen veranderd. Ga terug en herlaad de pagina.".encode())
+            self.reply(303, b"", "text/plain", ("Location", "/"))
+
+        def log_message(self, *args):
+            pass
+
+    return Review
 
 
 def swap_site(parser, args):
@@ -1453,7 +1651,8 @@ def main():
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
     parser.add_argument("--questions", type=Path, help="a file with questions for advice: see doc/vigilum/08-stemmen.md")
     parser.add_argument("--bios", type=Path, help="where to keep what the makers of tokens wrote about them; next to the index by default. Make a backup of this file: it is not on the chain")
-    parser.add_argument("--hidden-bios", type=Path, help="a file with the ids of tokens whose text this site does not show, for example after a complaint")
+    parser.add_argument("--hidden-bios", type=Path, help="a file with the ids of tokens whose text this site does not show, for example after a complaint. This also hides their logos")
+    parser.add_argument("--review-port", type=int, help="a page to approve the logos of tokens, that only this computer can open. Without it, no logo is ever shown")
     parser.add_argument("--downloads", type=Path, help="a folder made by contrib/vigilum/downloads.sh, to offer on the page to join")
     parser.add_argument("--contact", help="the e-mail address on the page about privacy")
     parser.add_argument("--explorer-url", default="http://localhost:8054", help="where the swap site finds the explorer")
@@ -1477,6 +1676,8 @@ def main():
         swap = Server((args.listen, args.swap_port), make_handler(explorer, SWAP_PAGES, site, limits))
         threading.Thread(target=swap.serve_forever, daemon=True).start()
         print(f"{site['name']}: http://{args.listen}:{args.swap_port}", flush=True)
+    if args.review_port:
+        threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", args.review_port), make_review(explorer)).serve_forever, daemon=True).start()
     print(f"http://{args.listen}:{args.port}", flush=True)
     Server((args.listen, args.port), make_handler(explorer, PAGES, limits=limits, folder=args.downloads, contact=args.contact)).serve_forever()
 

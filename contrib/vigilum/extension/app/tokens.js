@@ -162,7 +162,7 @@ async function sendTokens(facts) {
 // --- Pools ---
 const percent = value => amount(BigInt(Math.round(value * 100)), 2, 2) + "%";
 const OUTCOME = () => t("De uitkomst komt in hetzelfde blok, gemiddeld na 20 seconden. Kan het niet binnen jouw grens, dan krijg je alles terug, behalve de netwerkkost.", "The result comes in the same block, after 20 seconds on average. If it is not possible within your limit, you get everything back except the network fee.");
-const ordered = plan => [[t("Netwerkkost", "Network fee"), coins(plan.fee)], [t("Gaat mee en komt terug", "Goes along and comes back"), coins(2n * core.DUST)]];
+const ordered = plan => [...speedLine(plan), [t("Netwerkkost", "Network fee"), coins(plan.fee)], [t("Gaat mee en komt terug", "Goes along and comes back"), coins(2n * core.DUST)]];
 /** Which website asks for this, and what it wants for it. */
 const asks = site => site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${percent(site.rate / 100)} van de VGLM in de ruil, alleen als de ruil lukt.`, `. This site asks ${percent(site.rate / 100)} of the VGLM in the swap, only if it succeeds.`));
 export const choice = (text, options) => {
@@ -227,7 +227,7 @@ async function swap(id, buys, typed = "", site = null) {
   const { facts, data } = loaded;
   const direction = choice(t("Wat wil je doen?", "What do you want to do?"), [["buy", t(`${facts.symbol} kopen met VGLM`, `Buy ${facts.symbol} with VGLM`)], ["sell", t(`${facts.symbol} verkopen voor VGLM`, `Sell ${facts.symbol} for VGLM`)]]);
   direction.input.value = buys ? "buy" : "sell";
-  const many = field("", { type: "text", inputMode: "decimal", value: typed }), text = el("span"), limit = slippage();
+  const many = field("", { type: "text", inputMode: "decimal", value: typed }), text = el("span"), limit = slippage(), pace = speed();
   many.label.prepend(text);
   const have = owned(many.input, () => direction.input.value === "buy" ? haveCoins(data) : haveUnits(data, facts));
   direction.input.onchange = () => {
@@ -255,14 +255,14 @@ async function swap(id, buys, typed = "", site = null) {
     return [...market, [t("Je krijgt ongeveer", "You get about"), got(expected), "strong"], [t("Je krijgt minstens", "You get at least"), got(minimum)], [t("Prijs verschuift", "Price moves by"), percent(impact)],
       [t("Kost van de pool (0,30%)", "Fee of the pool (0.30%)"), (buying ? coins(give - core.withoutFee(give)) : units(give - core.withoutFee(give), facts)) + t(", al verrekend", ", already included")], ...site ? [[t(`Kost van deze site (${percent(site.rate / 100)})`, `Fee of this site (${percent(site.rate / 100)})`), coins(fee)]] : []];
   });
-  show(el("h1", {}, t("Ruilen", "Swap")), asks(site), box(identity(facts)), facts.pool ? riskBox(facts) : null, form([direction.label, many.label, have, limit.label, calculation], t("Verder", "Next"), async () => {
+  show(el("h1", {}, t("Ruilen", "Swap")), asks(site), box(identity(facts)), facts.pool ? riskBox(facts) : null, form([direction.label, many.label, have, limit.label, pace.label, calculation], t("Verder", "Next"), async () => {
     const { buying, give } = typedNow();
     if (!give) throw new Error(buying ? "bad-amount" : "bad-units");
     const latest = await wallet.token(id), { pool, waiting } = latest; // as it is now
     if (!pool) throw new Error("no-pool");
     const { now, expected, minimum, impact, fee } = quote({ pool, waiting }, buying, give);
     if (!now) throw new Error("too-little");
-    const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum: buying ? minimum : core.beforeSiteFee(site, minimum), site });
+    const plan = await wallet.prepareOrder({ kind: buying ? "buy" : "sell", token: id, amount: give, second: 0n, minimum: buying ? minimum : core.beforeSiteFee(site, minimum), site }, pace.input.value === "faster");
     const asked = site ? [[t(`Kost van deze site (${percent(site.rate / 100)})`, `Fee of this site (${percent(site.rate / 100)})`), coins(fee) + (buying ? "" : t(", al afgetrokken", ", already taken off")), "strong"],
       ...buying ? [[t("Je betaalt samen", "You pay in total"), coins(give + fee)]] : []] : [];
     const paid = value => buying ? coins(value) : units(value, facts), got = value => buying ? units(value, facts) : coins(value);

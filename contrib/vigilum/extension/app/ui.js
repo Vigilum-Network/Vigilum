@@ -32,7 +32,7 @@ export const field = (text, props) => {
 };
 /** How much fee: the minimum, or twice that to go first when it is busy. */
 export const speed = () => {
-  const input = el("select", { id: "speed" }, el("option", { value: "normal" }, t("Normaal: de laagste kosten", "Normal: the lowest fee")), el("option", { value: "faster" }, t("Sneller: dubbele kosten", "Faster: twice the fee")));
+  const input = el("select", { id: "speed" }, el("option", { value: "normal" }, t("Normaal: de laagste kosten", "Normal: the lowest fee")), el("option", { value: "faster" }, t("Sneller: ongeveer dubbele kosten", "Faster: about twice the fee")));
   return { input, label: el("label", {}, t("Snelheid", "Speed"), input, el("span", { className: "hint" }, t("Sneller helpt alleen als er veel betalingen wachten. Het extra deel is voor de miner.", "Faster only helps when many payments are waiting. The extra part goes to the miner."))) };
 };
 export const speedLine = plan => plan.faster ? [[t("Snelheid", "Speed"), t("Sneller", "Faster")]] : [];

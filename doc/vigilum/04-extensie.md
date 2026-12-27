@@ -15,7 +15,7 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 
 - Je seed staat versleuteld op je eigen toestel (AES-256-GCM; de sleutel komt uit je wachtwoord met PBKDF2-SHA256 en 1.000.000 rondes).
 - Je wachtwoord is nodig voor elke betaling. De extensie bewaart het niet.
-- Bij het versturen kies je **Normal** (de minimumkost) of **Faster** (het dubbele). Miners nemen eerst wat het meest per byte betaalt. Dat helpt alleen als er veel betalingen wachten; het extra deel is voor de miner. Bij ruilen, stemmen en een token starten betaal je altijd het minimum.
+- Bij het versturen en bij kopen en verkopen kies je **Normal** (de minimumkost) of **Faster** (het dubbele). Miners nemen eerst wat het meest per byte betaalt. Dat helpt alleen als er veel betalingen wachten; het extra deel is voor de miner. De prijs van een ruil verandert er niet door: alle ruilen in een blok krijgen dezelfde. Bij liquiditeit, stemmen en een token starten betaal je altijd het minimum.
 - De handtekeningen komen van dezelfde ongewijzigde bibliotheek als in de node (mldsa-native), omgezet naar WebAssembly. De rest van de cryptografie doet de browser zelf.
 - De 24 woorden zijn dezelfde als die van de node-wallet. Je kunt dus overstappen.
 - Een oneerlijke server kan je saldo verbergen of fout tonen, maar je munten niet uitgeven. Liegt hij over een bedrag, dan is de handtekening ongeldig.

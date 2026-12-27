@@ -50,9 +50,9 @@ await mine();
 let id;
 
 /** Sign and send an order, and compare the outcome with what was expected. */
-async function carryOut(order, expected) {
+async function carryOut(order, expected, faster = false) {
   const share = await core.shareId(order.token), before = await wallet.refresh();
-  const plan = await wallet.prepareOrder(order);
+  const plan = await wallet.prepareOrder(order, faster);
   await wallet.pay(plan, PASSWORD);
   assert.equal((await wallet.refresh()).orders.length, 1);
   await mine();
@@ -204,6 +204,15 @@ test("a pool: start, buy, sell, add and remove give exactly what was calculated"
   }
   quote = core.quoteAdd(await pool(), 2n * core.COIN, 300_000_000n);
   await carryOut({ kind: "add", token: id, amount: 300_000_000n, second: 2n * core.COIN, minimum: quote.shares }, { coins: -quote.coins, units: -quote.units, shares: quote.shares });
+  // Twice the fee for the bytes, the fixed part of an order once, and the same price.
+  for (const [kind, amount] of [["buy", core.COIN / 10n], ["sell", 1_000_000n]]) {
+    const got = core.quoteSwap(await pool(), kind === "buy", amount), order = { kind, token: id, amount, second: 0n, minimum: got };
+    const slow = await wallet.prepareOrder(order), fast = await wallet.prepareOrder(order, true);
+    assert.deepEqual([slow.faster, fast.faster, fast.chosen.length], [false, true, slow.chosen.length]);
+    assert.equal(fast.fee, 2n * slow.fee - core.ORDER_FEE);
+    assert.deepEqual(fast.outputs, slow.outputs);
+    await carryOut(order, kind === "buy" ? { coins: -amount, units: got } : { coins: got, units: -amount }, true);
+  }
   const back = core.quoteRemove(await pool(), quote.shares);
   await carryOut({ kind: "remove", token: id, amount: quote.shares, second: back.coins, minimum: back.units }, { ...back, shares: -quote.shares });
 });

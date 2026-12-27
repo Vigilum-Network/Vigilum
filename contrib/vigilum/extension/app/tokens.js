@@ -278,18 +278,24 @@ async function addLiquidity(id, typed = "") {
   if (!loaded) return;
   const { facts, data } = loaded;
   const paid = field("VGLM", { type: "text", inputMode: "decimal", value: typed }), many = field(facts.symbol, { type: "text", inputMode: "decimal" });
-  // To start a pool you first set the price, and then one of the two amounts. The other one follows.
+  // To start a pool you first set the price. Then, or if there is a pool, you type one of the two amounts and the other one follows.
   const price = field(t(`Eerste prijs: hoeveel ${facts.symbol} voor 1 VGLM?`, `First price: how many ${facts.symbol} for 1 VGLM?`), { type: "text", inputMode: "decimal" });
   let leading = paid.input;
+  const inRatio = (pool, second) => (second * pool.units + pool.coins - 1n) / pool.coins;
   const follow = () => {
+    if (facts.pool) {
+      const { pool } = facts, second = core.parseAmount(paid.input.value), give = core.parseUnits(many.input.value, facts.decimals);
+      if (leading === paid.input) many.input.value = second ? typeable(inRatio(pool, second), facts.decimals) : "";
+      else paid.input.value = give ? typeable(give * pool.coins / pool.units, 8) : "";
+      return;
+    }
     const rate = core.parseUnits(price.input.value, 8);
     if (!rate) return;
     const second = core.parseAmount(paid.input.value), give = core.parseUnits(many.input.value, facts.decimals);
     if (leading === paid.input) many.input.value = second ? typeable(core.unitsAt(rate, second, facts.decimals), facts.decimals) : "";
     else paid.input.value = give ? typeable(core.coinsAt(rate, give, facts.decimals), 8) : "";
   };
-  for (const { input } of facts.pool ? [] : [price, paid, many]) input.addEventListener("input", () => { if (input !== price.input) leading = input; follow(); });
-  const inRatio = (pool, second) => (second * pool.units + pool.coins - 1n) / pool.coins;
+  for (const { input } of [price, paid, many]) input.addEventListener("input", () => { if (input !== price.input) leading = input; follow(); });
   const calculation = preview([price.input, paid.input, many.input], () => {
     const second = core.parseAmount(paid.input.value), { pool } = facts;
     if (pool && !second) return prices(pool, facts);
@@ -301,9 +307,9 @@ async function addLiquidity(id, typed = "") {
       ...[1n, 10n].map(n => [t(`Iemand koopt voor ${n} VGLM`, `Somebody buys for ${n} VGLM`), t(`krijgt ${rough(core.quoteSwap(start, true, n * core.COIN), facts.decimals)} ${facts.symbol}, ${percent(core.priceImpact(start, true, n * core.COIN))} slechter dan de prijs hierboven`, `gets ${rough(core.quoteSwap(start, true, n * core.COIN), facts.decimals)} ${facts.symbol}, ${percent(core.priceImpact(start, true, n * core.COIN))} worse than the price above`)])];
   });
   show(el("h1", {}, facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool")), box(identity(facts)),
-    el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, in de verhouding van nu. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, in the ratio of now. You get shares, and a part of the 0.30% that every swap costs.")
+    el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, volgens de prijs van nu. Vul één bedrag in: het andere volgt vanzelf. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, at the price of now. Enter one amount: the other one follows. You get shares, and a part of the 0.30% that every swap costs.")
       : t("Dit token heeft nog geen pool. Kies eerst de prijs. Vul daarna één bedrag in: het andere volgt vanzelf.", "This token has no pool yet. First choose the price. Then enter one amount: the other one follows.")),
-    form([facts.pool ? null : price.label, paid.label, owned(paid.input, () => haveCoins(data)), facts.pool ? el("p", { className: "owned" }, t("Je hebt ", "You have ") + haveUnits(data, facts)[0]) : many.label, facts.pool ? null : owned(many.input, () => haveUnits(data, facts)), calculation].filter(Boolean), t("Verder", "Next"), async () => {
+    form([facts.pool ? null : price.label, paid.label, owned(paid.input, () => haveCoins(data)), many.label, owned(many.input, () => haveUnits(data, facts)), calculation].filter(Boolean), t("Verder", "Next"), async () => {
       const second = core.parseAmount(paid.input.value);
       if (!second) throw new Error("bad-amount");
       const { pool } = await wallet.token(id);

@@ -1424,6 +1424,8 @@ def swap_site(parser, args):
     paid = site["rate"] or site["launch"]
     if paid and not ADDRESS.fullmatch(args.swap_address or ""):
         parser.error("--swap-address must be the address that gets the fee")
+    if args.swap_url and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/", args.swap_url):
+        parser.error("--swap-url must look like https://swap.example.org/")
     return {"name": site["name"], "rate": site["rate"], "launch": site["launch"], "address": args.swap_address if paid else None, "explorer": args.explorer_url.rstrip("/")}
 
 
@@ -1466,8 +1468,6 @@ def main():
     explorer.bios = Bios(args.bios or args.database + "-bios", args.hidden_bios)
     explorer.miners_file, explorer.names_file, explorer.questions_file = args.miner_addresses, args.miner_names, args.questions
     if site and args.swap_url:
-        if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/", args.swap_url):
-            parser.error("--swap-url must look like https://swap.example.org/")
         sites = json.loads((STATIC / "swap-sites.json").read_text(encoding="utf-8"))
         explorer.swap_list = json.dumps([{**s, "url": args.swap_url} if s["name"] == site["name"] else s for s in sites]).encode()
     if site and site["address"]:

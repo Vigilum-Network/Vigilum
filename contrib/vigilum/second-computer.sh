@@ -80,7 +80,7 @@ if [ "${VIGILUM_LIGHT:-}" = 1 ] || [ "$(awk '/MemAvailable/{print int($2/1024)}'
   options+=(-light); echo "There is little free memory: the miner uses its light mode, which is slow."
 fi
 echo "Connecting to $first..."
-missing=0 shown=0 empty=0
+missing=0 shown=0 empty=0 checking=0
 while true; do
   if [ "$(cli getconnectioncount || true)" -gt 0 ] 2>/dev/null; then
     missing=0
@@ -90,7 +90,9 @@ while true; do
       read -r blocks headers top < <(echo "$(cli getblockcount) $(cli getblockchaininfo | awk -F'[:,]' '/"headers"/{print $2+0}') $(cli getpeerinfo | awk -F'[:,]' '/"synced_headers"/{if ($2+0>m) m=$2+0} END{print m+0}')")
       # On the day that a chain starts, nobody has a block yet and somebody must make the first one. Only on that day, and only
       # if no other node showed a block for half a minute. Later that would make a chain of its own.
-      if [ "${top:-0}" = 0 ] && [ "${blocks:-x}${headers:-x}" = 00 ] && [ $(( $(date +%s) - $(cli getblockheader "$(cli getblockhash 0)" | awk -F'[:,]' '/"time"/{print $2+0}') )) -lt 86400 ]; then
+      # A slow device needs minutes to check the first blocks. Until then it does not count them, but it did receive them.
+      received="$(cli getpeerinfo | awk -F'[:,]' '/"headers":/{if ($2+0>m) m=$2+0} END{print m+0}')"
+      if [ "${received:-0}" -lt 200 ] && [ "${top:-0}" = 0 ] && [ "${blocks:-x}${headers:-x}" = 00 ] && [ $(( $(date +%s) - $(cli getblockheader "$(cli getblockhash 0)" | awk -F'[:,]' '/"time"/{print $2+0}') )) -lt 86400 ]; then
         empty=$((empty + 1))
         if [ "$empty" = 1 ]; then echo "Connected. Nobody has a block yet. Waiting a moment to be sure..."; fi
       else empty=0; fi
@@ -99,7 +101,8 @@ while true; do
         empty=0
         "$BIN/vigilum-miner" -testnet4 -datadir="$DIR/node" -rpcport="$RPC" "${options[@]}" -address="$reward" 9>&- &
         miner=$!
-      elif [ "${headers:-0}" -gt 0 ] && (( shown++ % 5 == 0 )); then echo "Fetching blocks: ${blocks:-0} of $headers"; fi
+      elif [ "${headers:-0}" -gt 0 ] && (( shown++ % 5 == 0 )); then echo "Fetching blocks: ${blocks:-0} of $headers"
+      elif [ "${headers:-0}" = 0 ] && [ "${received:-0}" -ge 200 ] && (( ++checking == 5 )); then echo "Connected. Checking the first blocks. On a slow device this takes some minutes."; fi
     fi
   else
     missing=$((missing + 1)) empty=0

@@ -2899,7 +2899,18 @@ bool PeerManagerImpl::CheckHeadersPoW(const std::vector<CBlockHeader>& headers, 
     }
 
     // Do these headers have proof-of-work matching what's claimed?
-    if (!HasValidProofOfWork(headers, m_chainparams.GetConsensus())) {
+    const auto start{SteadyClock::now()};
+    const bool valid{HasValidProofOfWork(headers, m_chainparams.GetConsensus())};
+    // Vigilum: with RandomX this can take minutes on a slow device. Blocks that peers sent in the meantime are still
+    // waiting for us, so this time does not count for the timeouts of their downloads.
+    if (const auto spent{std::chrono::duration_cast<std::chrono::microseconds>(SteadyClock::now() - start)}; spent > 1s) {
+        LOCK(cs_main);
+        for (auto& [_, state] : m_node_states) {
+            if (!state.vBlocksInFlight.empty()) state.m_downloading_since += spent;
+            if (state.m_stalling_since != 0us) state.m_stalling_since += spent;
+        }
+    }
+    if (!valid) {
         Misbehaving(peer, "header with invalid proof of work");
         return false;
     }

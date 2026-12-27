@@ -45,6 +45,7 @@ Voor 32-bits Android 11 of nieuwer, in de app Termux van f-droid.org. De node en
 - **Traag.** Een Samsung Galaxy A13 (32-bits, 2,7 GB) haalde in een korte test 5,64 pogingen per seconde met 8 kernen en 3,45 met 4. RandomX heeft geen snelle stand voor 32-bits ARM.
 - Standaard werkt de helft van de kernen, tegen de warmte. Leg de telefoon open op een harde ondergrond. Stop als de batterij bol staat.
 - De telefoon controleert alles zelf. Een lange keten ophalen duurt dus lang.
+- 2.000 blokken controleren duurt op de A13 ongeveer 6 minuten. Vroeger verbrak de node daarna de verbinding, omdat gevraagde blokken langer dan een minuut wegbleven. Sinds 27 december 2026 telt de tijd van het controleren niet mee. Test: `feature_vigilum_slow_device.py`.
 - Zakt de rekenkracht plots, omdat de pc's uitgaan, dan duurt het uren voor een telefoon de keten vlot kan laten lopen.
 
 ## Een tweede computer laten meeminen

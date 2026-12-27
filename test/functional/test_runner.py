@@ -131,6 +131,7 @@ BASE_SCRIPTS = [
     'feature_vigilum_network.py',
     'feature_vigilum_pow.py',
     'feature_vigilum_randomx_dos.py',
+    'feature_vigilum_slow_device.py',
     'wallet_vigilum.py',
     'mempool_updatefromblock.py',
     'mempool_persist.py',

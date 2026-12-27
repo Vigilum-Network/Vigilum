@@ -73,7 +73,7 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 **De dag zelf, na "zet het testnet live"**
 
 1. **Nieuw eerste blok.** `contrib/vigilum/new-genesis.sh "tekst met een nieuwskop van vandaag"`. Dit past de broncode en de tests aan. Doe dit pas op de dag zelf: een lege keten kan alleen op haar eerste dag beginnen (zie deel 5b).
-2. **Bouwen** voor beide soorten servers (Arm en x86) en voor de downloads. Daarna alle tests, ook `contrib/vigilum/test-downloads.sh`.
+2. **Bouwen** voor beide soorten servers (Arm en x86) en voor de downloads, telkens in een **lege map**. In een oude map kan een stuk van een andere keten achterblijven. Dan start de node niet, met de melding "Incorrect or no genesis block found" (gebeurd op 27 december 2026). Daarna alle tests, ook `contrib/vigilum/test-downloads.sh`.
 3. **Servers.** Op elke server: `systemctl stop vigilum-site vigilum-node`, de map `/var/lib/vigilum/testnet4` weg, en `contrib/vigilum/server/install.sh <map met programma's>`. De explorer maakt zijn eigen lijst vanzelf opnieuw. Controleer op beide `getblockhash 0`: dat moet het nieuwe eerste blok zijn.
 4. **Eigenaar ondertekent de downloads** met `knoppen/ondertekenen.cmd`. Daarna in `/opt/vigilum/downloads` op beide servers.
 5. **Verbinden.** Regel `connect=` weg uit `/etc/vigilum/vigilum.conf`, node herstarten, en poort 15454 open voor iedereen.

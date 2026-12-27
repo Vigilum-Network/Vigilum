@@ -135,6 +135,8 @@ class ExplorerTest(BitcoinTestFramework):
         with open(os.path.join(folder, "server", "vigilum.conf"), encoding="utf-8") as f:
             allowed = set(re.search(r"^rpcwhitelist=__cookie__:(.*)$", f.read(), re.M)[1].split(","))
         assert_equal(asked, allowed)
+        with open(os.path.join(folder, "server", "vigilum-site.service"), encoding="utf-8") as f:
+            assert "--miner-" not in f.read() # the public site shows miners only by their address
 
     def check_swap_settings(self, server):
         self.log.info("A swap site does not start with a wrong address or name")

@@ -81,7 +81,7 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 7. **Website.** Poorten 80 en 443 open, dan `systemctl enable --now caddy`.
    Vooraf maakt de eigenaar op zijn pc het adres voor de kost van ArcticOwl (`treasury.py address`, met de node van het nieuwe net). Dat komt in `SWAP=` in `/etc/vigilum/site.conf`.
 8. **Eerste miner.** De pc van de eigenaar start met de download van de site. Na een halve minuut maakt hij blok 1.
-9. **Van buiten testen:** site, extensie, betaling, en een node van iemand anders.
+9. **Van buiten testen:** bij de miners staan alleen adressen, geen namen (keuze van de eigenaar, 27 december 2026); verder site, extensie, betaling, en een node van iemand anders.
 10. **Bewaking** op beide servers, die ook naar elkaar kijken: `WATCH=--site http://127.0.0.1:8054 --site https://vigilum.network --node <andere server>:15454 --disk /var/lib`, dan `systemctl enable --now vigilum-monitor.timer`.
 11. Broncode op GitHub, het controlegetal van de sleutel ook op GitHub en X. **Pas daarna aankondigen.**
 

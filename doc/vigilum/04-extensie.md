@@ -99,7 +99,7 @@ gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een
 
 `contrib/vigilum/extension/test-advice.mjs` doet dat voor adviesvragen. Vijf tests: voor de start, antwoorden en intrekken, drie stemmingen tegelijk, een server die een andere vraag toont dan je tekent, en na de telling.
 
-Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde computer:
+Uitgevoerd op 25 december 2026 en aangevuld op 27 december (Edge 159), met echte browsers en een node op dezelfde computer:
 
 | Wat | Chrome | Edge | Firefox 162 |
 |---|---|---|---|
@@ -116,8 +116,9 @@ Uitgevoerd op 25 december 2026, met echte browsers en een node op dezelfde compu
 | Kopen uit een losse pool vraagt een vinkje | ja | ja | nee |
 | Saldo onder elk vak, en "Alles" | ja | ja | nee |
 | Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
-| Stemmen, vervangen, intrekken en de uitslag (26 december) | ja | nee | nee |
-| Adviesvraag beantwoorden, vervangen, intrekken en de uitslag (26 december) | ja | nee | nee |
+| Stemmen, vervangen, intrekken en de uitslag (26 december) | ja | ja | nee |
+| Adviesvraag beantwoorden, vervangen, intrekken en de uitslag (26 december) | ja | ja | nee |
+| Kleine bedragen samenvoegen | ja | ja | nee |
 
 De test in Firefox vond een echte fout: Firefox geeft een extensie toegang tot heel `localhost`, ook als ze maar één pagina vraagt. Daarom telt een site nu pas mee als ze in je eigen lijst staat én de browser toestemming heeft.
 
@@ -126,4 +127,4 @@ Voor de sitekost zijn er drie fouten ingebouwd: de kost niet meebetalen, scripts
 Als eerdere proef zijn er twee fouten ingebouwd: scripts laten klikken, en het minimum uit de wachtrij halen. De tests vonden ze allebei. Bij de tweede
 zakte het minimum door een nepopdracht van 434 naar 18 tokens. Daarom volgt het nu alleen uit het laatste blok.
 
-**Nog niet getest:** Brave, en een server op het echte internet.
+**Nog niet getest:** Brave, en een server op het echte internet. De tests openen het scherm van de extensie in een tabblad, in een browser zonder venster.

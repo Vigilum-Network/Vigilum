@@ -14,6 +14,57 @@ const core = await import(pathToFileURL(path.join(folder, "core.js")));
 await core.loadLibrary(await readFile(path.join(folder, "mldsa.wasm")));
 const zero = new Uint8Array(32);
 
+test("several wallets: each in its own place, and the old one is not touched", async () => {
+  const { Wallets } = await import(pathToFileURL(path.join(folder, "wallets.js"))), { Wallet } = await import(pathToFileURL(path.join(folder, "wallet.js")));
+  const box = {}, area = { // like chrome.storage.local: what goes in and out is a copy
+    get: async keys => structuredClone(Object.fromEntries([keys].flat().filter(k => k in box).map(k => [k, box[k]]))),
+    set: async items => { Object.assign(box, structuredClone(items)); }, remove: async keys => { for (const k of [keys].flat()) delete box[k]; } };
+  const open = async () => { const wallets = new Wallets(area), wallet = new Wallet(wallets); await wallets.open(); return { wallets, wallet, there: await wallet.load() }; };
+  const seed = n => new Uint8Array(32).fill(n), names = async w => (await w.wallets.list()).map(x => x.name);
+  await new Wallet({ get: async () => box.wallet, set: async state => { box.wallet = structuredClone(state); } }).create(seed(1), "password one"); // made by an older version
+  const old = JSON.stringify(box.wallet), first = await open();
+  assert.ok(first.there); assert.deepEqual(Object.keys(box), ["wallet"]); assert.deepEqual(await names(first), ["Wallet 1"]);
+  const second = await open();
+  await second.wallets.add(second.wallet, () => second.wallet.create(seed(2), "password two"));
+  assert.deepEqual(await names(second), ["Wallet 1", "Wallet 2"]);
+  assert.equal(JSON.stringify(box.wallet), old);
+  // Two windows with another wallet each: a new address is written in the right place.
+  const address = second.wallet.state.addresses[0][0];
+  assert.equal(await second.wallet.newAddress(), address);
+  assert.equal(JSON.stringify(box.wallet), old);
+  await first.wallet.newAddress();
+  assert.deepEqual([box.wallet.next[0], box[second.wallets.mine.key].next[0]], [1, 1]);
+  assert.notEqual(box.wallet.addresses[0][0], address);
+  assert.equal(await core.unlock(box.wallet.vault, "password two"), null);
+  assert.deepEqual(await core.unlock(box.wallet.vault, "password one"), seed(1));
+  assert.deepEqual(await core.unlock(box[second.wallets.mine.key].vault, "password two"), seed(2));
+  assert.equal((await open()).wallet.state.addresses[0][0], address); // the newest is open, and the choice stays
+  await second.wallets.use("wallet");
+  assert.equal((await open()).wallets.mine.name, "Wallet 1");
+  assert.equal(second.wallets.mine.name, "Wallet 2");
+  // What fails or is there already changes nothing.
+  const before = JSON.stringify(box), state = second.wallet.state;
+  await assert.rejects(second.wallets.add(second.wallet, () => second.wallet.create(seed(1), "password three")), /have-wallet/);
+  await assert.rejects(second.wallets.add(second.wallet, async () => { await second.wallet.create(seed(3), "password three"); throw new Error("no-server"); }), /no-server/);
+  assert.equal(JSON.stringify(box), before); assert.equal(second.wallet.state, state); assert.equal(second.wallets.mine.name, "Wallet 2");
+  for (const bad of ["", "  ", "Wallet 1", "x".repeat(25), "\u202e"]) await assert.rejects(second.wallets.rename(bad), /bad-name/);
+  await second.wallets.rename("  Mining\n money ");
+  assert.deepEqual(await names(second), ["Wallet 1", "Mining money"]);
+  // Two windows that add at the same moment.
+  const [a, b] = [await open(), await open()];
+  await a.wallets.add(a.wallet, async () => { await a.wallet.create(seed(4), "password four"); await b.wallets.add(b.wallet, () => b.wallet.create(seed(5), "password five")); });
+  assert.equal((await names(a)).length, 4);
+  for (const w of [a, b, second, await open()]) assert.ok(await core.unlock(box[w.wallets.mine.key].vault, w === a ? "password four" : w === b ? "password five" : w === second ? "password two" : "password four"));
+  // Remove: only that one goes away.
+  assert.equal(await second.wallets.remove(), 3);
+  assert.ok(!(second.wallets.mine.key in box) && box.wallet);
+  assert.equal(await a.wallets.remove(), 2); assert.equal(await b.wallets.remove(), 1);
+  const last = await open();
+  assert.equal(last.wallet.state.addresses[0][0], JSON.parse(old).addresses[0][0]);
+  assert.equal(await last.wallets.remove(), 0);
+  assert.deepEqual(box, {});
+  assert.equal((await open()).there, false);
+});
 test("the most that fits in a pool: everything of what is scarce, and never more than there is", () => {
   let seed = 7;
   const some = n => { seed = (seed * 48271) % 2147483647; return BigInt(seed % n + 1); }, seen = { units: 0, coins: 0 };

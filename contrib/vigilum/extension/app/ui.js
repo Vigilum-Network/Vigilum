@@ -5,14 +5,13 @@
 // The parts of all screens. Text from outside is only shown as text, never as HTML.
 import * as core from "./core.js";
 import { Wallet } from "./wallet.js";
+import { NAME_LENGTH, Wallets } from "./wallets.js";
 
 export const root = document.documentElement;
 export const view = document.getElementById("view");
 export const area = chrome.storage.local;
-export const wallet = new Wallet({
-  get: async () => (await area.get("wallet")).wallet,
-  set: state => area.set({ wallet: state }),
-});
+export const wallets = new Wallets(area);
+export const wallet = new Wallet(wallets);
 let timer = 0;
 let screen = 0;
 export const current = () => screen; // changes with every screen
@@ -76,6 +75,8 @@ const ERRORS = {
   "nothing-to-combine": ["Samenvoegen is nu niet nodig: alles wat je hebt en in een blok staat, past al in één betaling.", "There is no need to combine now: everything you have that is in a block already fits in one payment."],
   "part-combined": ["Een deel is samengevoegd, maar niet alles. Er is niets kwijt. Wacht op een blok en probeer het opnieuw.", "A part was combined, but not everything. Nothing is lost. Wait for a block and try again."],
   "wait-block": ["Je munten zijn nog onderweg van een vorige transactie. Wacht op een blok (gemiddeld 20 seconden) en probeer het opnieuw.", "Your coins are still on their way from an earlier transaction. Wait for a block (20 seconds on average) and try again."],
+  "have-wallet": ["Een wallet met deze 24 woorden staat al op dit toestel.", "A wallet with these 24 words is already on this device."],
+  "bad-name": [`Kies een naam van hooguit ${NAME_LENGTH} tekens, die je nog niet gebruikt.`, `Choose a name of at most ${NAME_LENGTH} characters that you do not use yet.`],
   "wrong-password": ["Dit wachtwoord klopt niet.", "This password is not right."],
   "short-password": [`Kies een wachtwoord van minstens ${core.PASSWORD_LENGTH} tekens.`, `Choose a password of at least ${core.PASSWORD_LENGTH} characters.`],
   "other-password": ["De twee wachtwoorden zijn niet gelijk.", "The two passwords are not the same."],
@@ -107,6 +108,7 @@ export function form(parts, text, action, back) {
 /** Show a plan. Nothing happens before the password. lines: [[name, value, class]], after: what to say when it is sent */
 export function review(plan, lines, notes, after, back) {
   const secret = password(t("Wachtwoord", "Password"));
+  if (document.getElementById("which").textContent) lines = [[t("Uit wallet", "From wallet"), wallets.mine.name], ...lines];
   show(el("h1", {}, t("Klopt dit?", "Is this right?")), el("dl", { className: "box" }, ...lines.flatMap(([name, value, cls]) => [el("dt", {}, name), el("dd", { className: cls || "" }, value)])),
     form([...notes, secret.label], t("Ondertekenen", "Sign"), async say => {
       const txid = await wallet.pay(plan, secret.input.value, (part, all) => { if (all > 1) say(t(`Deel ${part} van ${all}…`, `Part ${part} of ${all}…`)); });

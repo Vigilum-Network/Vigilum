@@ -4,7 +4,8 @@
 
 // The screens of the wallet itself.
 import * as core from "./core.js";
-import { area, button, coins, current, el, explain, field, form, go, later, password, review, root, show, speed, speedLine, t, wallet } from "./ui.js";
+import { button, coins, current, el, explain, field, form, go, later, password, review, root, show, speed, speedLine, t, wallet, wallets } from "./ui.js";
+import { NAME_LENGTH } from "./wallets.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
 import { questionScreen, voteLine, voteScreen } from "./vote.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
@@ -19,13 +20,28 @@ function welcome() {
   show(el("h1", {}, t("Welkom", "Welcome")), el("p", {}, t("Gebruik deze wallet alleen voor testmunten.", "Use this wallet for test coins only.")),
     el("div", { className: "row" }, button(t("Nieuwe wallet", "New wallet"), newWords, true), button(t("Herstellen met 24 woorden", "Restore with 24 words"), restore)));
 }
+/** Another wallet, in a tab: a popup closes when you click next to it. */
+function another() {
+  show(el("h1", {}, t("Nog een wallet", "Another wallet")), el("p", {}, t("Elke wallet heeft een eigen saldo, eigen 24 woorden en een eigen wachtwoord. Je andere wallets blijven zoals ze zijn.", "Each wallet has its own balance, its own 24 words and its own password. Your other wallets stay as they are.")),
+    el("div", { className: "row" }, button(t("Nieuwe wallet", "New wallet"), newWords, true), button(t("Herstellen met 24 woorden", "Restore with 24 words"), restore)),
+    button(t("Terug", "Back"), () => start("#tab")));
+}
+/** Load this window again. Work of the wallet that was open before cannot get into another one then. */
+function start(hash) {
+  history.replaceState(null, "", location.pathname + hash);
+  location.reload();
+}
+const addWallet = () => { if (root.classList.contains("tab")) return start("#tab=add"); chrome.tabs.create({ url: chrome.runtime.getURL("popup.html#tab=add") }); window.close(); };
+const first = () => adding ? another() : welcome();
+/** The name on top of each screen, if there is more than one wallet. */
+async function showName() { document.getElementById("which").textContent = (await wallets.list()).length > 1 ? wallets.mine.name : ""; }
 async function newWords() {
   const seed = crypto.getRandomValues(new Uint8Array(32));
   const words = (await core.seedToWords(seed)).split(" ");
   const write = () => show(el("h1", {}, t("Schrijf deze 24 woorden op", "Write down these 24 words")),
     el("p", {}, t("Doe dat op papier, in deze volgorde. Wie deze woorden heeft, heeft je munten. Zonder deze woorden kan niemand je wallet herstellen. Maak er geen foto van en typ ze nooit op een website.", "On paper, in this order. Whoever has these words has your coins. Without them nobody can restore your wallet. Do not take a photo, and never type them on a website.")),
     el("ol", { className: "words box" }, ...words.map(word => el("li", {}, word))),
-    el("div", { className: "row" }, button(t("Ik heb ze opgeschreven", "I have written them down"), check, true), button(t("Terug", "Back"), welcome)));
+    el("div", { className: "row" }, button(t("Ik heb ze opgeschreven", "I have written them down"), check, true), button(t("Terug", "Back"), first)));
   const check = () => {
     const asked = [0, 1, 2].map(part => part * 8 + crypto.getRandomValues(new Uint8Array(1))[0] % 8);
     const inputs = asked.map(index => field(t("Woord ", "Word ") + (index + 1), { type: "text" }));
@@ -42,7 +58,9 @@ function choosePassword(use, back) {
     form([first.label, second.label], t("Wallet maken", "Make wallet"), async say => {
       if (first.input.value.length < core.PASSWORD_LENGTH) throw new Error("short-password");
       if (first.input.value !== second.input.value) throw new Error("other-password");
-      await use(first.input.value, say);
+      await wallets.add(wallet, () => use(first.input.value, say));
+      await showName();
+      history.replaceState(null, "", "#tab");
       home();
     }, back));
 }
@@ -52,13 +70,19 @@ function restore() {
     const seed = await core.wordsToSeed(words.input.value);
     if (!seed) throw new Error("bad-words");
     choosePassword((value, say) => wallet.restore(seed, value, index => say(t(`Adres ${index + 1} bekijken…`, `Looking at address ${index + 1}…`))), restore);
-  }, welcome));
+  }, first));
 }
 
 // --- Daily use ---
 function home() {
   const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
-  show(el("div", { className: "soft" }, t("Saldo", "Balance")), balance, waiting, votes,
+  const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
+    if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
+    await wallets.use(which.value);
+    start(root.classList.contains("tab") ? "#tab" : "");
+  } });
+  wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
+  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, waiting, votes,
     el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Stemmen", "Vote"), () => voteScreen()), button(t("Instellingen", "Settings"), settings)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
@@ -125,7 +149,7 @@ function confirm(plan) {
     [plan.left ? el("p", { className: "error" }, t(`Dit is niet alles: ${plan.left} andere ontvangsten passen er niet bij. Verstuur ze daarna, of voeg eerst kleine bedragen samen.`, `This is not everything: ${plan.left} other receipts do not fit. Send them afterwards, or combine small amounts first.`)) : null, el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden.", "A payment cannot be undone."))].filter(Boolean), t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds."), send);
 }
 function settings() {
-  const server = field(t("Adres van de server", "Address of the server"), { type: "url", value: wallet.server });
+  const server = field(t("Adres van de server", "Address of the server"), { type: "url", value: wallet.server }), name = field(t("Naam, alleen op dit toestel", "Name, only on this device"), { type: "text", maxLength: NAME_LENGTH, value: wallets.mine.name });
   show(el("h1", {}, t("Instellingen", "Settings")), el("p", {}, t("De server zoekt je munten op. Hij ziet je adressen, maar nooit je sleutels. Gebruik voor de meeste privacy je eigen node.", "The server looks up your coins. It sees your addresses, but never your keys. For the most privacy, use your own node.")),
     form([server.label], t("Bewaren", "Save"), async () => {
       let url;
@@ -135,6 +159,8 @@ function settings() {
       await wallet.save();
       home();
     }, home),
+    el("h2", {}, t("Deze wallet", "This wallet")), form([name.label], t("Naam bewaren", "Save name"), async () => { await wallets.rename(name.input.value); await showName(); home(); }),
+    el("h2", {}, t("Meer wallets", "More wallets")), button(t("Nog een wallet", "Add a wallet"), addWallet),
     el("h2", {}, t("Ruilsites", "Swap sites")), button(t("Toegestane sites", "Allowed sites"), sites),
     el("h2", {}, t("Je 24 woorden", "Your 24 words")), button(t("Woorden tonen", "Show words"), showWords),
     el("h2", {}, t("Wallet verwijderen", "Remove wallet")), button(t("Verwijderen van dit toestel", "Remove from this device"), remove));
@@ -172,14 +198,13 @@ function showWords() {
 }
 function remove() {
   const secret = password(t("Wachtwoord", "Password")), sure = el("input", { type: "checkbox", required: true });
-  show(el("h1", {}, t("Wallet verwijderen", "Remove wallet")), el("p", { className: "error" }, t("Zonder je 24 woorden ben je je munten daarna voorgoed kwijt.", "Without your 24 words your coins are then lost forever.")),
+  show(el("h1", {}, t("Wallet verwijderen", "Remove wallet")), el("p", {}, t("Deze wallet: ", "This wallet: "), el("strong", {}, wallets.mine.name)), el("p", { className: "error" }, t("Zonder je 24 woorden ben je je munten daarna voorgoed kwijt.", "Without your 24 words your coins are then lost forever.")),
     form([el("label", { className: "line" }, sure, t("Ik heb mijn 24 woorden op papier", "I have my 24 words on paper")), secret.label], t("Verwijderen", "Remove"), async () => {
       const seed = await core.unlock(wallet.state.vault, secret.input.value);
       if (!seed) throw new Error("wrong-password");
       seed.fill(0);
-      await area.remove("wallet");
-      wallet.state = undefined;
-      welcome();
+      await wallets.remove();
+      start(root.classList.contains("tab") ? "#tab" : "");
     }, settings));
 }
 
@@ -187,7 +212,8 @@ function remove() {
 // For now everybody sees English. The Dutch texts are still in the code.
 root.lang = "en";
 document.getElementById("warn").textContent = t("Niet geauditeerd. Alleen voor testmunten zonder waarde.", "Not audited. Only for test coins without value.");
-root.classList.toggle("tab", location.hash === "#tab");
+root.classList.toggle("tab", /^#tab(=add)?$/.test(location.hash));
+let adding = location.hash === "#tab=add";
 go.home = go.done = home;
 if (location.hash.startsWith("#ask=")) {
   // A site opened this window. It closes when you are done, or when you click on a button of a site again. Never while it is signing or sending.
@@ -195,7 +221,9 @@ if (location.hash.startsWith("#ask=")) {
   chrome.runtime.onMessage.addListener((message, sender) => { if (message === "another" && sender.id === chrome.runtime.id && !sender.tab && !go.busy) go.done(); });
 }
 await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
-if (!await wallet.load()) welcome(); else {
+await wallets.open();
+await showName();
+if (!await wallet.load()) { adding = false; welcome(); } else if (adding) another(); else {
   const request = new URLSearchParams(location.hash.slice(1));
   if (request.get("ask") === "vote" && request.get("question")) questionScreen(request.get("question"), request.get("from"));
   else if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();

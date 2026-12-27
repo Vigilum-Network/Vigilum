@@ -23,6 +23,16 @@ De extensie heeft een explorerserver nodig (`contrib/vigilum/web/server.py`). St
 - De extensie werkt alleen op ruilsites die jij toelaat, ook op je eigen computer. Op andere websites doet ze niets.
 - Haar rechten: `storage` (de versleutelde wallet bewaren), `scripting` (actief worden op een toegelaten ruilsite) en `activeTab` (het adres invullen van de site waar je de wallet opent). Toegang tot een website vraagt je browser pas als jij die site toevoegt.
 
+## Meer wallets
+
+Sinds 0.11.0 kun je meer wallets op één toestel hebben. Kies bovenaan het beginscherm een andere wallet, of "Add a wallet". Elke wallet heeft een eigen saldo, eigen 24 woorden en een eigen wachtwoord. Een naam geef je bij Settings; die staat alleen op dit toestel.
+
+- Bij meer dan één wallet staat de naam bovenaan elk scherm, en ook op het scherm waar je ondertekent.
+- Een venster houdt de wallet waarmee het openging, ook als je in een ander venster wisselt.
+- Een wallet van een oudere versie blijft staan waar ze stond. Elke nieuwe krijgt een eigen plaats in de opslag. Mislukt het maken of herstellen, dan blijft alles zoals het was.
+- Dezelfde 24 woorden twee keer toevoegen kan niet.
+- De server ziet dat de vragen over je wallets van dezelfde internetverbinding komen. Wil je dat niet, gebruik dan je eigen node.
+
 ## Tokens en ruilen
 
 De extensie toont je tokens, verstuurt ze, start nieuwe tokens, ruilt via pools, en voegt liquiditeit toe of haalt ze op.

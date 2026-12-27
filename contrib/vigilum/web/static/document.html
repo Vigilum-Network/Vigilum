@@ -47,7 +47,10 @@
 <h2>5. Signatures and wallets</h2>
 <p>Vigilum accepts only ML-DSA-44 signatures for coins. The older ones of Bitcoin are refused from the first block. The new signatures have a price: they are large. An ordinary payment is about 3.9 kB, some fifteen times larger than with classic signatures. This is why Vigilum handles about 9 to 17 payments per second and not thousands. In a test on our own computers, 25,000 transactions went through in one hour.</p>
 <p>Your keys stay on your own device. The wallet makes a new address each time you receive something, and you can restore it with 24 words. <strong>Whoever knows those words can take your coins. If you lose both the words and your wallet, nobody can help you.</strong> We never ask for them.</p>
-<p>Two limits: the connection between nodes still uses ordinary encryption, which is not safe against quantum computers. That does not put coins at risk. And payments are public: everyone can see addresses and amounts.</p>
+<p>One limit: the connection between nodes still uses ordinary encryption, which is not safe against quantum computers. That does not put coins at risk.</p>
+<h3>What others can see</h3>
+<p>Every payment is public, forever: the amount, the time and the addresses. Names are not on the chain. The wallet uses a different address each time you receive something, and also for the change of each payment. So there is no single address that shows your whole balance and history.</p>
+<p><strong>This makes it harder to follow you, not impossible.</strong> A payment that combines coins from several addresses shows that they probably belong to one person. Whoever pays you, or gets paid by you, knows that address is yours. And the website that your wallet asks for your balance can see which addresses are asked for together. If you do not want to rely on that, run your own node and website. Vigilum is not an anonymous coin.</p>
 
 <h2>6. Tokens, swaps and voting</h2>
 <h3>Tokens</h3>

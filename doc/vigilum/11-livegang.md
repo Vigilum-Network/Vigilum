@@ -68,14 +68,42 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 
 **De dag zelf, na "zet het testnet live"**
 
-1. Nieuw eerste blok maken, programma's bouwen, alle tests draaien.
-2. Proefblokken van de server wissen en de nieuwe versie op beide servers zetten.
-3. DNS instellen bij Porkbun: `vigilum.network`, `www`, `seed` en `x9.seed`.
-4. Poorten 80, 443 en 15454 openen, en Caddy aanzetten voor HTTPS.
-5. Van buiten testen: site, extensie, en een node van iemand anders.
-6. Downloads laten ondertekenen door de eigenaar. Broncode en downloads online zetten, en het controlegetal van de sleutel ook op GitHub en X. Pas daarna aankondigen.
+1. **Nieuw eerste blok.** `contrib/vigilum/new-genesis.sh "tekst met een nieuwskop van vandaag"`. Dit past de broncode en de tests aan. Doe dit pas op de dag zelf: een lege keten kan alleen op haar eerste dag beginnen (zie deel 5b).
+2. **Bouwen** voor beide soorten servers (Arm en x86) en voor de downloads. Daarna alle tests, ook `contrib/vigilum/test-downloads.sh`.
+3. **Servers.** Op elke server: `systemctl stop vigilum-site vigilum-node`, de map `/var/lib/vigilum/testnet4` weg, en `contrib/vigilum/server/install.sh <map met programma's>`. De explorer maakt zijn eigen lijst vanzelf opnieuw. Controleer op beide `getblockhash 0`: dat moet het nieuwe eerste blok zijn.
+4. **Eigenaar ondertekent de downloads** met `knoppen/ondertekenen.cmd`. Daarna in `/opt/vigilum/downloads` op beide servers.
+5. **Verbinden.** Regel `connect=` weg uit `/etc/vigilum/vigilum.conf`, node herstarten, en poort 15454 open voor iedereen.
+6. **DNS bij Porkbun:** `vigilum.network` en `www` naar de eerste server, `seed` en `x9.seed` naar beide.
+7. **Website.** Poorten 80 en 443 open, dan `systemctl enable --now caddy`.
+8. **Eerste miner.** De pc van de eigenaar start met de download van de site. Na een halve minuut maakt hij blok 1.
+9. **Van buiten testen:** site, extensie, betaling, en een node van iemand anders.
+10. **Bewaking** op beide servers, die ook naar elkaar kijken: `WATCH=--site http://127.0.0.1:8054 --site https://vigilum.network --node <andere server>:15454 --disk /var/lib`, dan `systemctl enable --now vigilum-monitor.timer`.
+11. Broncode op GitHub, het controlegetal van de sleutel ook op GitHub en X. **Pas daarna aankondigen.**
 
 **Terugdraaien kan:** de poorten dicht en Caddy uit, dan is de site weg. Wat mensen al hebben gedownload, haal je niet terug.
+
+## 5b. De oefening van 27 december 2026
+
+De hele dag is geoefend met een proefketen op beide servers. De poorten 80, 443 en 15454 bleven dicht. Een nieuwe deelnemer gebruikte de echte download, en bereikte de servers via de beheerverbinding.
+
+**Gevonden en opgelost**
+
+- **Niemand kon het eerste blok maken.** De download wachtte op de blokken van anderen, en op een lege keten heeft niemand er een. Nu begint ze zelf, maar alleen op de eerste dag van de keten en als een halve minuut lang niemand een blok heeft. Later doet ze dat bewust niet: dan zou een nieuwe deelnemer een eigen keten beginnen.
+- **Een nieuw eerste blok was handwerk** in meerdere bestanden, en een test kende het oude blok nog. `new-genesis.sh` doet nu alles in één keer en weigert als het oude blok niet klopt.
+
+**Getest en goed**
+
+- Bouwen voor Arm en x86, installeren op beide servers, en wisselen naar een nieuwe keten.
+- De download verbindt met beide servers en mijnt blok 1. Beide servers en hun explorer volgen.
+- De website via HTTPS met Caddy, op de server zelf en met een eigen testcertificaat: pagina's, downloads (controlegetallen kloppen) en doorsturen van http.
+- De extensie uit de download, met de site op de servers: betaling ontvangen en versturen.
+- De bewaking: een node drie minuten uit gaf op beide servers een melding, en daarna "opgelost".
+- Beide servers tegelijk herstarten: alles kwam vanzelf terug en de miner ging verder.
+
+**Kan pas op de dag zelf**
+
+- DNS, echte certificaten, open poorten en deelnemers van buiten.
+- Een echte handtekening onder de downloads van de nieuwe keten.
 
 ## 6. Risico's die blijven
 

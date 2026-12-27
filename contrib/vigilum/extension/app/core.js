@@ -194,7 +194,8 @@ export const validLaunchSite = ({ address, fee }, cost = LAUNCH_FEE) => Boolean(
 const MIN_SITE_FEE = 40000n;
 export const ANSWERS = { halve: 1, keep: 2, double: 3 };
 export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
-export const validLaunch = ({ symbol, name, decimals, supply }) => /^[A-Z0-9]{1,10}$/.test(symbol) && /^[!-~]([ -~]{0,38}[!-~])?$/.test(name) &&
+const SYMBOL = /^[A-Z0-9]{1,10}$/, NAME = /^[!-~]([ -~]{0,38}[!-~])?$/;
+export const validLaunch = ({ symbol, name, decimals, supply }) => SYMBOL.test(symbol) && NAME.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
 export const text = value => typeof value === "string" && value.length > 0 && value.trim() === value && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(value) ? [...value].length : Infinity;
 /** The id of a question for advice, calculated from everything that is shown. The same as question_id() of the explorer.
@@ -352,6 +353,18 @@ export function parseUnits(text, decimals, max = MAX_UNITS) {
   if (!match || (match[2] || "").length > decimals) return null;
   const units = BigInt(match[1] + (match[2] || "").padEnd(decimals, "0"));
   return units > 0n && units <= max ? units : null;
+}
+/** What is wrong with a new token, or null. typed: the number of tokens as it was typed.
+ *  code: the first thing that is wrong. For many-tokens also what is possible: most tokens with these decimals, and most decimals with this number (-1: none). */
+export function launchProblem({ symbol, name, decimals }, typed) {
+  if (!SYMBOL.test(symbol)) return { code: "bad-symbol" };
+  if (!NAME.test(name)) return { code: "bad-token-name" };
+  if (parseUnits(typed, decimals)) return null;
+  const [, whole, part = ""] = /^(\d+)(?:[.,](\d{1,8}))?$/.exec(typed.trim()) || [], units = n => BigInt(whole + part.padEnd(n, "0"));
+  if (!whole || part.length > decimals || units(decimals) <= MAX_UNITS) return { code: "bad-supply" };
+  let most = decimals - 1;
+  while (most >= part.length && units(most) > MAX_UNITS) --most;
+  return { code: "many-tokens", tokens: MAX_UNITS / 10n ** BigInt(decimals), decimals: most < part.length ? -1 : most };
 }
 export const parseAmount = text => parseUnits(text, 8, MAX_SUPPLY);
 

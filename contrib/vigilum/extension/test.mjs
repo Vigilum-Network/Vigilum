@@ -259,6 +259,33 @@ test("tokens: amounts, launches and choosing", () => {
   assert.throws(() => core.chooseTokens(coins, "a", 17n), /not-enough-tokens/);
   assert.throws(() => core.chooseTokens(coins, "a", 0n), /not-enough-tokens/);
 });
+test("a new token that is not right: say what is wrong and what is possible", () => {
+  const good = { symbol: "RHMXS", name: "Richard Maximus", decimals: 8 }, wrong = (change, typed = "1000") => core.launchProblem({ ...good, ...change }, typed);
+  assert.equal(wrong({}), null);
+  for (const symbol of ["", "ice", "A B", "ABCDEFGHIJK"]) assert.deepEqual(wrong({ symbol }), { code: "bad-symbol" });
+  for (const name of ["", "caf\u00e9", "x".repeat(41)]) assert.deepEqual(wrong({ name }), { code: "bad-token-name" });
+  for (const typed of ["", "0", "-1", "1e3", "1 000", "1.000.000", "0".repeat(30), "0".repeat(25) + "1"]) assert.deepEqual(wrong({}, typed), { code: "bad-supply" });
+  assert.deepEqual(wrong({ decimals: 2 }, "10.000"), { code: "bad-supply" });
+  assert.deepEqual(wrong({}, "545454545454"), { code: "many-tokens", tokens: 10n ** 10n, decimals: 6 });
+  assert.deepEqual(wrong({ decimals: 0 }, "1" + "0".repeat(17) + "01"), { code: "many-tokens", tokens: 10n ** 18n, decimals: -1 });
+  assert.deepEqual(wrong({}, "9".repeat(60)), { code: "many-tokens", tokens: 10n ** 10n, decimals: -1 });
+  // What the message advises always works, and one more never does.
+  for (let decimals = 0; decimals <= 8; ++decimals) for (const typed of ["1", "10000000000", "10000000001", "545454545454", "999999999999999999", "1000000000000000000", "1000000000000000001"]) {
+    const problem = wrong({ decimals }, typed);
+    assert.equal(problem === null, core.validLaunch({ ...good, decimals, supply: BigInt(typed) * 10n ** BigInt(decimals) }));
+    if (!problem) continue;
+    assert.equal(wrong({ decimals }, String(problem.tokens)), null);
+    assert.equal(wrong({ decimals }, String(problem.tokens + 1n)).code, "many-tokens");
+    if (problem.decimals >= 0) assert.equal(wrong({ decimals: problem.decimals }, typed), null);
+    assert.equal(wrong({ decimals: problem.decimals + 1 }, typed)?.code, "many-tokens");
+  }
+});
+test("messages: no code is used twice, and every problem with a new token has one", async () => {
+  const codes = [...(await readFile(path.join(folder, "ui.js"), "utf8")).matchAll(/^  "([a-z-]+)": \[/gm)].map(match => match[1]);
+  assert.ok(codes.length > 30);
+  assert.deepEqual(codes.filter((code, n) => codes.indexOf(code) !== n), []);
+  for (const code of ["bad-symbol", "bad-token-name", "bad-supply"]) assert.ok(codes.includes(code), code);
+});
 test("the text about a token: one line, no invisible characters, and only signed by its maker", async () => {
   assert.equal(core.cleanBio("  Ice\n and   snow \u{1F9CA} "), "Ice and snow \u{1F9CA}");
   assert.equal(core.cleanBio("\u{1F9CA}".repeat(280)).length, 560);

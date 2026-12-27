@@ -426,6 +426,8 @@ async function launch(site = null) {
     el("p", {}, t(`Een start kost ${coins(votes.cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Het aantal en de naam kunnen nooit meer veranderen.`, `A launch costs ${coins(votes.cost)} for the chain. All tokens are made at once and are yours. The number and the name can never change.`)),
     form([symbol.label, long.label, supply.label, decimals.label, about.label], t("Verder", "Next"), async () => {
       const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
+      const problem = core.launchProblem(facts, supply.input.value);
+      if (problem) throw Object.assign(new Error(problem.code), { problem, chosen: facts.decimals });
       const plan = await wallet.prepareLaunch(facts, site, about.input.value);
       review(plan, [...identity({ ...facts, id: plan.token }), [t("Aantal", "Supply"), units(facts.supply, facts)], ...plan.bio ? [[t("Tekst", "Text"), plan.bio]] : [], [site ? t("Keten en netwerk", "Chain and network") : t("Kosten, met de start", "Fee, with the launch"), coins(plan.fee)],
         ...site ? [[t("Kost van deze site", "Fee of this site"), coins(site.fee), "strong"], [t("Je betaalt samen", "You pay in total"), coins(plan.fee + site.fee)], [t("De kost gaat naar", "The fee goes to"), site.address, "id"]] : []],

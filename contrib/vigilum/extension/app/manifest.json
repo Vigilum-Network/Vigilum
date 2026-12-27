@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vigilum wallet (testnet, not audited)",
   "short_name": "Vigilum",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "description": "Wallet for the Vigilum testnet. Your keys stay encrypted on your own device. Vigilum has not been audited.",
   "icons": { "16": "logo16.png", "32": "logo32.png", "48": "logo48.png", "128": "logo128.png" },
   "action": { "default_popup": "popup.html", "default_icon": { "16": "logo16.png", "32": "logo32.png" } },

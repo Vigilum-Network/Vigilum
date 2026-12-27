@@ -61,6 +61,9 @@ const ERRORS = {
   "bad-token": ["Dit token bestaat niet op deze keten. Een kenmerk heeft 64 tekens.", "This token does not exist on this chain. An id has 64 characters."],
   "bad-units": ["Vul een aantal in. Let op het aantal cijfers na de komma.", "Enter an amount. Mind the number of decimals."],
   "bad-launch": ["Symbool: 1 tot 10 hoofdletters of cijfers. Naam: 1 tot 40 gewone tekens. Aantal: hooguit 10^18 kleinste eenheden.", "Symbol: 1 to 10 capital letters or digits. Name: 1 to 40 ordinary characters. Supply: at most 10^18 smallest units."],
+  "bad-symbol": ["Het symbool klopt niet. Gebruik 1 tot 10 hoofdletters of cijfers, zonder spaties.", "The symbol is not right. Use 1 to 10 capital letters or digits, without spaces."],
+  "bad-token-name": ["De naam klopt niet. Gebruik 1 tot 40 gewone letters, cijfers of leestekens, zonder accenten of emoji.", "The name is not right. Use 1 to 40 plain letters, digits or punctuation marks, without accents or emoji."],
+  "bad-supply": ["Het aantal tokens klopt niet. Typ alleen cijfers, zonder punten of spaties, bijvoorbeeld 1000000.", "The number of tokens is not right. Type digits only, without dots, commas or spaces, for example 1000000."],
   "bad-bio": [`Gebruik hooguit ${core.BIO_LENGTH} gewone tekens.`, `Use at most ${core.BIO_LENGTH} ordinary characters.`],
   "bad-logo": ["Kies een plaatje: PNG, JPG of WebP, hooguit 10 MB.", "Choose a picture: PNG, JPG or WebP, at most 10 MB."],
   "not-founder": ["Alleen wie dit token gestart heeft, kan de tekst en het logo veranderen. Dat is niet deze wallet.", "Only who launched this token can change its text and logo. That is not this wallet."],
@@ -83,7 +86,12 @@ const ERRORS = {
   "bad-words": ["Deze 24 woorden kloppen niet. Controleer de spelling en de volgorde.", "These 24 words are not right. Check the spelling and the order."],
   "check-words": ["Eén of meer woorden kloppen niet. Kijk op je papier.", "One or more words are not right. Look at your paper."],
 };
-export const explain = e => e.message === "not-enough" && wallet.voting ? t(...ERRORS["held-by-vote"]) : ERRORS[e.message] ? t(...ERRORS[e.message]) : t("Er ging iets mis: ", "Something went wrong: ") + e.message;
+/** Too many tokens: say what is possible. */
+function tooMany({ tokens, decimals }, chosen) {
+  const most = amount(tokens, 0), places = n => t(n === 1 ? "1 cijfer na de komma" : `${n} cijfers na de komma`, n === 1 ? "1 decimal" : `${n} decimals`);
+  return t(`Te veel tokens voor ${places(chosen)}. Kies hooguit ${most} tokens`, `Too many tokens for ${places(chosen)}. Choose at most ${most} tokens`) + (decimals < 0 ? "." : t(`, of hooguit ${places(decimals)}.`, `, or at most ${places(decimals)}.`));
+}
+export const explain = e => e.message === "many-tokens" ? tooMany(e.problem, e.chosen) : e.message === "not-enough" && wallet.voting ? t(...ERRORS["held-by-vote"]) : ERRORS[e.message] ? t(...ERRORS[e.message]) : t("Er ging iets mis: ", "Something went wrong: ") + e.message;
 /** A form with a place for errors, that cannot be sent twice. */
 export function form(parts, text, action, back) {
   const error = el("p", { className: "error" });

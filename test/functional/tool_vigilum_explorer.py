@@ -6,6 +6,7 @@
 import http.client
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -144,6 +145,24 @@ class ExplorerTest(BitcoinTestFramework):
             result = subprocess.run([sys.executable, server, "--rpc-port", "1", "--cookie", "x", "--database", "x", "--swap-port", "1", *extra], capture_output=True, text=True)
             assert_equal((result.returncode, error in result.stderr), (2, True))
 
+    def block_volume(self, node, token, height):
+        """The coins that swaps moved in this block: from what the settlement paid, not calculated like the explorer does."""
+        block = node.getblock(node.getblockhash(height), 2)
+        orders = [(tx["txid"], out["n"], out["order"]) for tx in block["tx"][1:] for out in tx["vout"] if out.get("order", {}).get("token") == token]
+        swaps = [order for order in orders if order[2]["kind"] in ("buy", "sell")]
+        if not swaps:
+            return 0
+        assert_equal(len(swaps), len(orders)) # then each order has one payment
+        settlement, before = block["tx"][-1], None
+        while before is None: # the pool as an earlier block left it
+            height -= 1
+            before = next((out for out in node.getblock(node.getblockhash(height), 2)["tx"][-1]["vout"] if "pool" in out), None)
+        assert_equal([(i["txid"], i["vout"]) for i in settlement["vin"][1:]], [order[:2] for order in orders])
+        paid = settlement["vout"][1:]
+        bought = sum(int(order["amount"]) for (_, _, order), out in zip(orders, paid) if order["kind"] == "buy" and "token" in out)
+        # What went in and did not stay in the pool went to those who sold.
+        return bought + int(before["value"] * COIN) + bought - int(settlement["vout"][0]["value"] * COIN)
+
     def check_prices(self, node, token, heights):
         """The candles are those of the pool in the blocks with these heights. Calculated here in another way."""
         import sqlite3
@@ -153,7 +172,7 @@ class ExplorerTest(BitcoinTestFramework):
                 block = node.getblock(node.getblockhash(height))
                 pool = next(o["pool"] for o in self.ask("/api/tx/" + block["tx"][-1])["outputs"] if o["pool"])
                 value = next(o["value"] for o in self.ask("/api/tx/" + block["tx"][-1])["outputs"] if o["pool"])
-                found.append((height, times.get(height, block["time"]), value / int(pool["units"])))
+                found.append((height, times.get(height, block["time"]), value / int(pool["units"]), self.block_volume(node, token, height)))
             return found
 
         def check(name):
@@ -162,12 +181,13 @@ class ExplorerTest(BitcoinTestFramework):
             assert start % step == 0 and end - step <= time.time() + 1 and time.time() - 5 <= end
             assert answer["count"] <= 96
             last, expected = None, {}
-            for _, when, price in states():
+            for _, when, price, volume in states():
                 if when < start:
                     last = price
                     continue
                 slot = min((when - start) // step, answer["count"] - 1) * step + start
-                candle = expected.setdefault(slot, {"time": slot, "open": last or price, "high": last or price, "low": last or price})
+                candle = expected.setdefault(slot, {"time": slot, "open": last or price, "high": last or price, "low": last or price, "volume": 0})
+                candle["volume"] += volume
                 candle["high"], candle["low"], candle["close"] = max(candle["high"], price), min(candle["low"], price), price
                 last = price
             assert_equal(answer["candles"], list(expected.values()))
@@ -526,6 +546,39 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal(sum(m["blocks"] for m in named["miners"]), sum(m["blocks"] for m in answer["miners"]))
         assert_equal(self.ask("/api/miners?address=" + w.getnewaddress())["one"]["blocks"], 0)
         self.ask("/api/miners?address=%27x", code=400)
+
+        self.log.info("Volume: many swaps in one block, both ways, some with a limit that is not reached")
+        heights, refused = [h for h in range(start, node.getblockcount() + 1) if len(node.getblock(node.getblockhash(h))["tx"]) > 1 and any("pool" in out for out in node.getblock(node.getblockhash(h), 2)["tx"][-1]["vout"])], 0
+        for seed in range(6):
+            dice, pool = random.Random(seed), node.getpool(token)
+            coins, units = float(pool["coins"]), int(pool["units"])
+            for _ in range(8):
+                strict = dice.choice((.8, .97, .995, 1.02))
+                if dice.random() < .5:
+                    amount = round(dice.uniform(.01, coins / 12), 4)
+                    w.buytoken(token, amount, int(units * amount / (coins + amount) * strict), *dice.choice(((), (w.getnewaddress(), 100))))
+                else:
+                    amount = dice.randint(100, units // 12)
+                    w.selltoken(token, amount, round(coins * amount / (units + amount) * strict, 6))
+            self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+            heights.append(node.getblockcount())
+            block = node.getblock(node.getblockhash(heights[-1]), 2)
+            for order, out in zip([out["order"] for tx in block["tx"][1:] for out in tx["vout"] if "order" in out], block["tx"][-1]["vout"][1:]):
+                refused += (order["kind"] == "sell") == ("token" in out)
+        assert 5 <= refused <= 43, refused # so both happened
+        self.wait_for_tip()
+        self.check_prices(node, token, heights)
+        volume = lambda: sum(self.block_volume(node, token, h) for h in heights)
+        assert volume() > 0
+        for path in (f"/api/token/{token}", "/api/tokens"):
+            facts = self.ask(path)
+            assert_equal((facts["tokens"][0] if "tokens" in facts else facts)["volume"], volume())
+        # A block that is replaced by one without these swaps takes its volume along.
+        node.invalidateblock(node.getblockhash(heights.pop()))
+        for _ in range(2):
+            self.generateblock(node, output=f"raw(0020{'55' * 32})", transactions=[], sync_fun=self.no_op)
+        self.wait_for_tip()
+        assert_equal(self.ask(f"/api/token/{token}")["volume"], volume())
 
         self.log.info("Bad requests")
         for path in ("/api/token/" + "0" * 64, "/api/token/ICE", "/api/block/999999", "/api/tx/" + "0" * 64, "/api/search?q=hello", "/api/nothing", "/api/address/bc1qinvalid"):

@@ -232,16 +232,18 @@
     for (let i = 0; i < count; ++i) {
       const time = start + i * step, c = found.get(time);
       if (c) last = c.close;
-      list.push(last === null ? null : { time, changed: Boolean(c), ...Object.fromEntries(["open", "high", "low", "close"].map(k => [k, (c ? c[k] : last) * per])) });
+      list.push(last === null ? null : { time, changed: Boolean(c), volume: (c ? c.volume : 0) / 1e8, ...Object.fromEntries(["open", "high", "low", "close"].map(k => [k, (c ? c[k] : last) * per])) });
     }
     return list;
   };
   function drawCandles(id) {
     const chart = drawn[id], prices = data[id], box = document.getElementById(id), list = fill(prices, chart.per), seen = list.filter(Boolean), { start, step, count } = prices;
-    const plot = box.querySelector(".plot"), width = Math.floor(plot.clientWidth), height = width < 500 ? 270 : 340, bottom = height - BOTTOM, inner = width - RIGHT;
+    const plot = box.querySelector(".plot"), width = Math.floor(plot.clientWidth), VOLUME = 64, height = (width < 500 ? 270 : 340) + VOLUME, bottom = height - BOTTOM - VOLUME, inner = width - RIGHT;
     const first = seen[0], last = seen.at(-1), change = last ? (last.close / first.open - 1) * 100 : 0, signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + number(Math.abs(v), Math.abs(v) < 1000 ? 1 : 0) + "%";
     box.querySelector(".big").textContent = chart.big;
     box.querySelector(".small").textContent = last ? chart.small(chart.format(last.close), signed(change), time(step)) : "";
+    const most = Math.max(0, ...seen.map(c => c.volume)), much = v => v >= 100 || v === 0 ? number(v, 0) : v >= 1 ? number(v, 2) : chart.format(v);
+    box.querySelector(".volume").textContent = last ? chart.volume(much(seen.reduce((sum, c) => sum + c.volume, 0))) : "";
     plot.replaceChildren();
     if (!last || !width) return;
 
@@ -265,7 +267,7 @@
     const zone = -new Date(start * 1000).getTimezoneOffset() * 60, apart = TICKS.find(s => s / step * slot >= 74) || TICKS.at(-1);
     for (let when = Math.ceil((start + zone) / apart) * apart - zone; when < start + count * step; when += apart) {
       const px = x(when), midnight = (when + zone) % 86400 === 0;
-      node("line", { x1: px, x2: px, y1: TOP, y2: bottom, class: "grid" }, svg);
+      node("line", { x1: px, x2: px, y1: TOP, y2: height - BOTTOM, class: "grid" }, svg);
       if (px > 20 && px < inner - 16) node("text", { x: px, y: height - 6, "text-anchor": "middle", class: midnight && apart < 86400 ? "name" : "" }, svg, moment(when, midnight ? apart > 2592000 ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" }));
     }
 
@@ -276,15 +278,23 @@
       if (kind !== "flat") node("line", { x1: middle(i), x2: middle(i), y1: y(c.high), y2: y(c.low), class: "wick " + kind }, svg);
       node("rect", { x: middle(i) - wide / 2, y: kind === "flat" ? top - .75 : top, width: wide, height: kind === "flat" ? 1.5 : tall, class: "candle " + kind }, svg);
     });
+    // How much was swapped has a scale of its own, below the price.
+    const base = height - BOTTOM, room2 = VOLUME - 22;
+    node("line", { x1: 0, x2: inner, y1: base, y2: base, class: "axis" }, svg);
+    node("text", { x: 2, y: bottom + 16, class: "name" }, svg, t("Volume", "Volume"));
+    if (most) node("text", { x: inner + 9, y: base - room2 + 5 }, svg, much(most));
+    list.forEach((c, i) => {
+      if (c?.volume) { const tall = Math.max(2, c.volume / most * room2); node("rect", { x: middle(i) - wide / 2, y: base - tall, width: wide, height: tall, class: "volume" }, svg); }
+    });
     const side = last.close >= first.open ? "up" : "down";
     node("line", { x1: 0, x2: inner, y1: at, y2: at, class: "now " + side }, svg);
     node("rect", { x: inner + 2, y: at - 11, width: RIGHT - 2, height: 22, rx: 5, class: "candle " + side }, svg);
     node("text", { x: inner + 9, y: at + 4, class: "tag" }, svg, chart.format(last.close));
 
-    const hair = node("line", { y1: TOP, y2: bottom, class: "hair", visibility: "hidden" }, svg), tip = document.createElement("div"), main = document.createElement("b"), rest = document.createElement("span"), where = document.createElement("span");
+    const hair = node("line", { y1: TOP, y2: height - BOTTOM, class: "hair", visibility: "hidden" }, svg), tip = document.createElement("div"), main = document.createElement("b"), rest = document.createElement("span"), traded = document.createElement("span"), where = document.createElement("span");
     tip.className = "tip";
     tip.hidden = true;
-    tip.append(main, rest, where);
+    tip.append(main, rest, traded, where);
     plot.append(svg, tip);
     const from = list.indexOf(first);
     let picked = count - 1;
@@ -293,6 +303,7 @@
       const c = list[picked], f = chart.format;
       main.textContent = f(c.close) + " VGLM" + (c.changed ? ` (${signed((c.close / c.open - 1) * 100)})` : "");
       rest.textContent = c.changed ? `${t("Open", "Open")} ${f(c.open)} · ${t("Hoog", "High")} ${f(c.high)} · ${t("Laag", "Low")} ${f(c.low)}` : t("Geen verandering", "No change");
+      traded.textContent = `${t("Volume", "Volume")} ${much(c.volume)} VGLM`;
       where.textContent = moment(c.time, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + t(", tijdens ", ", during ") + time(step);
       tip.hidden = false;
       tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, middle(picked) - tip.offsetWidth / 2)) + "px";
@@ -312,8 +323,8 @@
     });
 
     const table = document.createElement("table"), row = (cells, kind) => { const tr = table.insertRow(); for (const text of cells) { const c = document.createElement(kind); c.textContent = text; tr.append(c); } };
-    row([t("Vanaf", "From"), t("Open", "Open"), t("Hoog", "High"), t("Laag", "Low"), t("Slot", "Close")], "th");
-    for (const c of seen.filter(c => c.changed).reverse()) row([moment(c.time, { dateStyle: "short", timeStyle: "short" }), ...["open", "high", "low", "close"].map(k => chart.format(c[k]))], "td");
+    row([t("Vanaf", "From"), t("Open", "Open"), t("Hoog", "High"), t("Laag", "Low"), t("Slot", "Close"), t("Volume, VGLM", "Volume, VGLM")], "th");
+    for (const c of seen.filter(c => c.changed).reverse()) row([moment(c.time, { dateStyle: "short", timeStyle: "short" }), ...["open", "high", "low", "close"].map(k => chart.format(c[k])), much(c.volume)], "td");
     box.querySelector(".scroll").replaceChildren(table);
   }
 

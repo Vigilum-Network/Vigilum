@@ -31,6 +31,7 @@ import zlib
 from collections import OrderedDict
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from fractions import Fraction
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -86,9 +87,11 @@ CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS advice (txid TEXT PRIMARY KEY, question TEXT NOT NULL, answer INTEGER NOT NULL, height INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS advice_question ON advice (question, height);
 CREATE INDEX IF NOT EXISTS advice_height ON advice (height);
+CREATE TABLE IF NOT EXISTS volumes (token TEXT NOT NULL, height INTEGER NOT NULL, coins INTEGER NOT NULL, PRIMARY KEY (token, height)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS volumes_height ON volumes (height);
 CREATE INDEX IF NOT EXISTS blocks_time ON blocks (time);
 """
-VERSION = 6 # an index of another version is made again
+VERSION = 7 # an index of another version is made again
 TARGET = 20 # seconds between blocks
 CHART_BLOCKS = 60
 MATURITY = 720 # a reward can be spent in this block after its own
@@ -281,6 +284,30 @@ def describe(out):
     return (PLAIN, script["address"], None, None) if "address" in script else (OTHER, script["hex"], None, None)
 
 
+def swapped_coins(coins, tokens, orders):
+    """How many coins the swaps of one block moved in one pool, both ways together, without the fee of a site.
+    orders: (buys, amount, minimum), as they are in the block. The same steps as SwapAll() in src/consensus/pool.cpp."""
+    net = [amount - amount // 10000 * 30 - (amount % 10000 * 30 + 9999) // 10000 for _, amount, _ in orders]
+    least = [max(1, minimum) for _, _, minimum in orders]
+    # The swaps with the widest limit get their turn first.
+    rank = lambda i: (-Fraction(net[i] * (tokens ** 2 if orders[i][0] else coins ** 2), least[i]), -orders[i][1], not orders[i][0], i)
+    waiting, accepted, tight, top, bottom, again = sorted((i for i in range(len(orders)) if net[i] > 0), key=rank), [], {}, coins, tokens, True
+    while again:
+        again, left = False, []
+        for i in waiting:
+            buys = orders[i][0]
+            new_top, new_bottom = top + (net[i] if buys else 0), bottom + (0 if buys else net[i])
+            other = tight.get(buys)
+            limits = {**tight, buys: i if other is None or least[i] * net[other] > least[other] * net[i] else other}
+            if any(net[j] * (new_bottom if way else new_top) < least[j] * (new_top if way else new_bottom) for way, j in limits.items()):
+                left.append(i)
+                continue
+            top, bottom, tight, again = new_top, new_bottom, limits, True
+            accepted.append(i)
+        waiting = left
+    return sum(orders[i][1] if orders[i][0] else net[i] * top // bottom for i in accepted)
+
+
 def ballot(number):
     return {"vote": number // 4, "answer": ANSWERS[number % 4]}
 
@@ -466,7 +493,7 @@ class Explorer:
     @staticmethod
     def disconnect(db, height):
         db.execute("UPDATE coins SET spent_txid = NULL, spent_height = NULL WHERE spent_height = ?", (height,))
-        for table in ("coins", "txs", "blocks", "stats", "tokens", "locks", "advice"):
+        for table in ("coins", "txs", "blocks", "stats", "tokens", "locks", "advice", "volumes"):
             db.execute(f"DELETE FROM {table} WHERE height = ?", (height,))
 
     @staticmethod
@@ -475,6 +502,15 @@ class Explorer:
         db.execute("INSERT INTO blocks VALUES (?, ?, ?, ?, ?)", (height, block["hash"], block["time"], block["nTx"], block["size"]))
         if height == 0:
             return # the genesis block has no coins that exist
+        swaps = {} # of each token, in the order of the block
+        for tx in block["tx"][1:]:
+            for out in tx["vout"]:
+                if (order := out.get("order")) and order["kind"] in ("buy", "sell"):
+                    swaps.setdefault(order["token"], []).append((order["kind"] == "buy", int(order["amount"]), int(order["minimum"])))
+        for token, orders in swaps.items():
+            # The transactions of this block are not in the index yet, so this is the pool as it was before.
+            if (pool := db.execute("SELECT value, units FROM coins WHERE token = ? AND kind = ? AND spent_txid IS NULL", (token, POOL)).fetchone()) and (volume := swapped_coins(pool["value"], pool["units"], orders)):
+                db.execute("INSERT INTO volumes VALUES (?, ?, ?)", (token, height, volume))
         for pos, tx in enumerate(block["tx"]):
             db.execute("INSERT INTO txs VALUES (?, ?, ?)", (tx["txid"], height, pos))
             pools = pool_places(tx)
@@ -1064,9 +1100,14 @@ class Explorer:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
             logos = self.bios.logo_names([row["id"] for row in rows])
-            return {"tokens": [{**self.token_facts(row), "logo": logos[row["id"]], "holder_count": self.count_holders(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
+            return {"tokens": [{**self.token_facts(row), "logo": logos[row["id"]], "holder_count": self.count_holders(db, row["id"]), "volume": self.day_volume(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
         finally:
             db.close()
+
+    @staticmethod
+    def day_volume(db, token):
+        """The coins in the swaps of the last 24 hours."""
+        return db.execute("SELECT COALESCE(SUM(coins), 0) FROM volumes JOIN blocks USING (height) WHERE token = ? AND time >= ?", (token, time.time() - 86400)).fetchone()[0]
 
     @staticmethod
     def count_holders(db, token):
@@ -1115,7 +1156,7 @@ class Explorer:
                 raise NotFound("token")
             holders = lambda which: [{"address": h["address"], "units": str(h["units"]), "until": self.locked_until(db, h["address"])} for h in db.execute(
                 "SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ?", (which, HOLDERS))]
-            result = {**self.token_facts(row), "holders": holders(token), "holder_count": self.count_holders(db, token),
+            result = {**self.token_facts(row), "holders": holders(token), "holder_count": self.count_holders(db, token), "volume": self.day_volume(db, token),
                       "time": db.execute("SELECT time FROM blocks WHERE height = ?", (row["height"],)).fetchone()["time"], "locks": self.pool_locks(db, token) if row["script"] and not row["shares_of"] else [],
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
@@ -1152,12 +1193,13 @@ class Explorer:
             at = lambda height: db.execute(f"SELECT value * 1.0 / units AS price {states} AND height = ?", (token, height)).fetchone()["price"]
             before, candles = old["price"] if old else None, []
             # The clock of a miner can be a little ahead: what is in the future belongs to the last candle.
-            rows = db.execute(f"""SELECT MIN((time - ?) / ?, ?) AS slot, MIN(value * 1.0 / units) AS low, MAX(value * 1.0 / units) AS high, MIN(height) AS first, MAX(height) AS last
+            rows = db.execute(f"""SELECT MIN((time - ?) / ?, ?) AS slot, MIN(value * 1.0 / units) AS low, MAX(value * 1.0 / units) AS high, MIN(height) AS first, MAX(height) AS last,
+                SUM(COALESCE((SELECT coins FROM volumes WHERE volumes.token = coins.token AND volumes.height = coins.height), 0)) AS volume
                 {states} AND height >= ? AND time >= ? GROUP BY slot ORDER BY slot""", (start, step, count - 1, token, begin, start)) if begin is not None else ()
             last = before
             for row in rows:
                 opened, last = at(row["first"]) if last is None else last, at(row["last"])
-                candles.append({"time": start + row["slot"] * step, "open": opened, "high": max(opened, row["high"]), "low": min(opened, row["low"]), "close": last})
+                candles.append({"time": start + row["slot"] * step, "open": opened, "high": max(opened, row["high"]), "low": min(opened, row["low"]), "close": last, "volume": row["volume"]})
         finally:
             db.close()
         return {"start": start, "step": step, "count": count, "before": before, "candles": candles}

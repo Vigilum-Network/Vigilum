@@ -85,6 +85,8 @@ const power = rate => {
 };
 // Right now, as the server estimates it. Long without a block, only an upper limit is known.
 const powerNow = s => (s.hashrate_at_most ? t("minder dan ", "under ") : "") + power(s.hashrate);
+/** Coins that were swapped: whole ones if there are many, and never 0 if there was a swap. */
+const swapped = units => number(units / 1e8, units >= 1e10 || !units ? 0 : units >= 1e6 ? 2 : 8) + " VGLM";
 const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v, more]) => el("div", {}, el("dt", {}, k), el("dd", {}, v), more ? el("dd", { className: "more" }, more) : null)));
 // Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });
@@ -118,19 +120,20 @@ const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een to
 // The price is asked apart, for the period that the reader chose.
 const PERIODS = { hour: ["1 uur", "1 hour"], day: ["24 uur", "24 hours"], week: ["7 dagen", "7 days"], month: ["30 dagen", "30 days"], all: ["Alles", "All"] };
 let priceRange = "day", priceToken = null;
-const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }),
+const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }), el("p", { className: "small volume" }),
   el("div", { className: "range", role: "group", ariaLabel: t("Periode", "Period") }, ...Object.entries(PERIODS).map(([name, text]) => el("button", { type: "button", ariaPressed: String(name === priceRange), onclick: event => {
     priceRange = name;
     for (const button of event.target.parentNode.children) button.ariaPressed = String(button === event.target);
     showPrice(priceToken, true);
   } }, t(...text)))), el("div", { className: "plot candles" }),
-  el("p", { className: "what" }, t("Groen: duurder dan aan het begin van die kaars. Rood: goedkoper. Een streepje: geen verandering. Een prijs van vroeger zegt niets over later.", "Green: more expensive than at the start of that candle. Red: cheaper. A dash: no change. A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
+  el("p", { className: "what" }, t("Groen: duurder dan aan het begin van die kaars. Rood: goedkoper. Een streepje: geen verandering. Volume: hoeveel VGLM er geruild is, kopen en verkopen samen. Iemand kan dat zelf hoog maken door met zichzelf te ruilen. Een prijs van vroeger zegt niets over later.", "Green: more expensive than at the start of that candle. Red: cheaper. A dash: no change. Volume: how much VGLM was swapped, buying and selling together. Somebody can make it high by swapping with themselves. A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
 async function showPrice(x, force = false) {
   priceToken = x;
   const range = priceRange, per = scale(x.pool, x.decimals), prices = await api(`token/${x.id}/prices?range=${range}`).catch(() => null);
   if (!prices || priceToken !== x || range !== priceRange || !document.getElementById("price")) return; // the reader is somewhere else by now
   showChart("price", {
     per: 10 ** x.decimals / 1e8 * per, format: digits, big: priceText(x.pool, x),
+    volume: much => t(`Volume: ${much} VGLM ${prices.before === null ? "sinds de start van de pool" : "in " + PERIODS[range][0]}.`, `Volume: ${much} VGLM ${prices.before === null ? "since the pool started" : "in " + PERIODS[range][1]}.`),
     small: (now, change, step) => t(`${number(per)} ${x.symbol} = ${now} VGLM, ${change} ${prices.before === null ? "sinds de start van de pool" : "in " + PERIODS[range][0]}. Elke kaars is ${step}.`, `${number(per)} ${x.symbol} = ${now} VGLM, ${change} ${prices.before === null ? "since the pool started" : "in " + PERIODS[range][1]}. Each candle is ${step}.`),
   }, prices, force);
 }

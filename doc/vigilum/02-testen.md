@@ -86,7 +86,7 @@ Staat het testnet een tijd uit, dan komen er in die tijd geen blokken bij. Na ee
 
 De explorer toont op de eerste pagina acht cijfers, de transacties per dag van de laatste 14 dagen, en de laatste blokken en transacties. Per blok staat er wie het maakte en wat die kreeg. Het tabblad Transacties toont alles, met van, naar, totaal en kost. `tool_vigilum_explorer.py` vergelijkt elke bladzijde met de node.
 
-De prijs van een token staat in een grafiek op tijd (`/api/token/<id>/prices?range=hour|day|week|month|all`). Elke kaars is een vast stuk tijd met begin, hoogste, laagste en einde. Zonder ruil blijft de prijs staan. De test rekent elke kaars op een andere manier na.
+De prijs van een token staat in een grafiek op tijd (`/api/token/<id>/prices?range=hour|day|week|month|all`). Elke kaars is een vast stuk tijd met begin, hoogste, laagste, einde en volume. Het volume is hoeveel VGLM er geruild is, kopen en verkopen samen, zonder de kost van de site. De explorer rekent dat na zoals `SwapAll()` in de node; de test leest het af uit wat de keten uitbetaalde, ook met 48 ruilen in beide richtingen waarvan een deel geweigerd is. Zonder ruil blijft de prijs staan. De test rekent elke kaars op een andere manier na.
 
 De startpagina toont drie grafieken uit `/api/stats`:
 

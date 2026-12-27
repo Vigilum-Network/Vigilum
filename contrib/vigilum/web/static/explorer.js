@@ -230,7 +230,7 @@
     if (other && !list.tokens.length) { location.replace(other[0]); return null; }
     const next = list.tokens.length === 25 ? `#/tokens/${page + 1}` + (text && "/" + text) : null;
     return [el("h1", {}, text ? t(`Tokens met symbool ${text}`, `Tokens with symbol ${text}`) : "Tokens"), lists("tokens"), other ? el("p", {}, t("Zocht je geen token, maar ", "Were you not looking for a token, but for "), el("a", { href: other[0] }, other[1]), "?") : null, sameName(),
-      list.tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Adressen", "Addresses"), "num"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], list.tokens.map(x => [tokenCell(x), x.pool ? priceText(x.pool, x) : t("geen pool", "no pool"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"])) : el("p", {}, t("Geen token gevonden.", "No token found.")),
+      list.tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Adressen", "Addresses"), "num"], [t("Volume 24 uur, VGLM", "Volume 24 hours, VGLM"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], list.tokens.map(x => [tokenCell(x), x.pool ? priceText(x.pool, x) : t("geen pool", "no pool"), number(x.holder_count), x.pool ? swapped(x.volume) : "–", x.pool ? coins(x.pool.coins, true) : "–"])) : el("p", {}, t("Geen token gevonden.", "No token found.")),
       el("p", {}, t("De volgorde is alleen hoeveel VGLM er in de pool zit. Dat zegt niet of een token te vertrouwen is.", "The order is only how much VGLM is in the pool. That does not say whether a token can be trusted.")), next ? more(t("Volgende", "Next"), next) : null];
   }
   /** One token, with three lists: who has it, what happened to it, and its pool. */

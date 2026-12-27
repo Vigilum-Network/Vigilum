@@ -14,6 +14,7 @@
     "default_port": 15454,
     "magic": "d7eac8f2",
     "dns_seeds": [
+      "seed.vigilum.network."
     ]
   },
   "addresses": {

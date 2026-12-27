@@ -552,8 +552,9 @@ class WalletSendTest(BitcoinTestFramework):
                                 wallet.send, outputs=[{wallet.getnewaddress(): 0.1 * 1471}])
 
         # 3) Pre-select some inputs and let the wallet fill-up the remaining amount
+        # Vigilum counts the chosen inputs before it selects the others, so it refuses earlier.
         inputs = inputs[0:1000]
-        assert_raises_rpc_error(-4, "The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs",
+        assert_raises_rpc_error(-4, "Maximum transaction weight is less than transaction weight without inputs",
                                 wallet.send, outputs=[{wallet.getnewaddress(): 0.1 * 1471}], options={"inputs": inputs, "add_inputs": True})
 
         self.nodes[1].unloadwallet("test_weight_limits")

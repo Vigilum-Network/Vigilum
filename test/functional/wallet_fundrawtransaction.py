@@ -1338,8 +1338,9 @@ class RawTransactionsTest(BitcoinTestFramework):
                                 wallet.fundrawtransaction, hexstring=rawtx)
 
         # 3) Pre-select some inputs and let the wallet fill-up the remaining amount
+        # Vigilum counts the chosen inputs before it selects the others, so it refuses earlier.
         inputs = input_weights[0:1000]
-        assert_raises_rpc_error(-4, "The combination of the pre-selected inputs and the wallet automatic inputs selection exceeds the transaction maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs",
+        assert_raises_rpc_error(-4, "The inputs size exceeds the maximum weight. Please try sending a smaller amount or manually consolidating your wallet's UTXOs",
                                 wallet.fundrawtransaction, hexstring=rawtx, input_weights=inputs)
 
         self.nodes[2].unloadwallet("test_weight_limits")

@@ -206,8 +206,9 @@ class ExplorerTest(BitcoinTestFramework):
                 db.execute("UPDATE blocks SET time = ? WHERE height = ?", (times[heights[0]], heights[0]))
                 db.commit()
                 hour, everything = check("hour"), check("all")
-                assert_equal((hour["before"], len(hour["candles"])), (states()[0][2], 1))
-                assert_equal((everything["before"], len(everything["candles"])), (None, 2))
+                # check() compared the candles themselves. Swaps on both sides of a whole minute give more than one.
+                assert_equal((hour["before"], everything["before"]), (states()[0][2], None))
+                assert 1 <= len(hour["candles"]) < len(heights) and 2 <= len(everything["candles"]) <= len(heights)
                 check("week")
             db.execute("UPDATE blocks SET time = ? WHERE height = ?", (real, heights[0]))
             db.commit()

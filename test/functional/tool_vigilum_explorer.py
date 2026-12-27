@@ -6,6 +6,7 @@
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -116,6 +117,7 @@ class ExplorerTest(BitcoinTestFramework):
         self.miner_names = node.datadir_path / "miner-names.txt"
         node.createwallet("w")
         self.site = node.get_wallet_rpc("w").getnewaddress() # of the swap site
+        self.check_allowed(server)
         self.check_swap_settings(server)
         self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--swap-url", "http://localhost:8055/", "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--miner-names", str(self.miner_names), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
@@ -124,6 +126,15 @@ class ExplorerTest(BitcoinTestFramework):
         finally:
             self.server.terminate()
             self.server.wait()
+
+    def check_allowed(self, server):
+        self.log.info("The node of the public server allows everything that the site asks, and nothing else")
+        folder = os.path.dirname(os.path.dirname(server))
+        with open(server, encoding="utf-8") as f:
+            asked = set(re.findall(r'\brpc\(\s*"([a-z]+)"', f.read()))
+        with open(os.path.join(folder, "server", "vigilum.conf"), encoding="utf-8") as f:
+            allowed = set(re.search(r"^rpcwhitelist=__cookie__:(.*)$", f.read(), re.M)[1].split(","))
+        assert_equal(asked, allowed)
 
     def check_swap_settings(self, server):
         self.log.info("A swap site does not start with a wrong address or name")

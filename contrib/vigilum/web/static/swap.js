@@ -7,6 +7,7 @@
   for (const node of document.querySelectorAll(".site")) node.textContent = site.name;
   document.title = site.name;
   document.getElementById("explorer").href = explorer("");
+  document.getElementById("home").href = near(site.explorer) + "/";
   const treasury = document.getElementById("treasury");
   if (site.address) treasury.href = explorer("address/" + site.address); else treasury.remove();
   const view = document.getElementById("view");

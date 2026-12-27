@@ -356,10 +356,10 @@ public:
         m_assumed_blockchain_size = 1;
         m_assumed_chain_state_size = 1;
 
-        genesis = CreateVigilumGenesisBlock("Vigilum testnet 25/Dec/2026 - blocks of 20 seconds and tokens", 1798153200, 28, 0x200fffff);
+        genesis = CreateVigilumGenesisBlock("NASA APOD 27/Dec/2026: Geminid Meteors over the Mangyu Waterfall", 1798397593, 2, 0x200fffff);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478"});
-        assert(genesis.hashMerkleRoot == uint256{"dc762530f73ec4bcd07b3cfbae0bab9627e7d73bfb2a0af98b32b7de38fad248"});
+        assert(consensus.hashGenesisBlock == uint256{"2792a14a3bd0654ea87307b377756e17f5ceba431eac865d46e76fa94b341f99"});
+        assert(genesis.hashMerkleRoot == uint256{"8c2ca3a79ac999a0c76b3b276848428c57e86b719407d343b25a018243e72faa"});
 
         vFixedSeeds.clear();
         vSeeds.clear();

@@ -14,7 +14,7 @@ from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than
 
-GENESIS = "4d6a40cef9f82c48a5c9b7b5d89e9b951813e5633f54e8e3931e4402fc9e9478"
+GENESIS = "2792a14a3bd0654ea87307b377756e17f5ceba431eac865d46e76fa94b341f99"
 
 
 class VigilumNetworkTest(BitcoinTestFramework):

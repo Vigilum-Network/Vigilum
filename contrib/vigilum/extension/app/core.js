@@ -394,6 +394,27 @@ export function quoteAdd(pool, coins, units) {
   const up = part => (shares * part + pool.shares - 1n) / pool.shares;
   return shares > 0n ? { coins: up(pool.coins), units: up(pool.units), shares } : null;
 }
+/** The units that go with these coins in a pool, rounded up. */
+export const unitsFor = (pool, coins) => (coins * pool.units + pool.coins - 1n) / pool.coins;
+/** The transaction for an order. The result can have two outputs with tokens: the coins for those come back with them. */
+export function chooseOrder(plain, tokens, id, units, coins, order, faster = false) {
+  const { chosen, left } = id ? chooseTokens(tokens, id, units) : { chosen: [], left: 0n };
+  const outputs = [{ value: coins + 2n * DUST, order }, ...left ? [{ value: DUST, token: { id, units: left } }] : []];
+  return { outputs, faster, ...fund(plain, chosen, outputs, faster) };
+}
+/** The most that this wallet can add to a pool, with the network fee. scarce: what there is too little of for more. */
+export function mostToAdd(pool, plain, tokens, id) {
+  const units = sum(tokens.filter(c => c.token.id === id).map(c => c.token), "units"), all = sum(plain, "value");
+  const fits = coins => { try { return Boolean(chooseOrder(plain, tokens, id, unitsFor(pool, coins), coins, { kind: "add" })); } catch { return false; } };
+  let low = 0n, high = units * pool.coins / pool.units;
+  if (high > all) high = all;
+  while (low < high) {
+    const middle = (low + high + 1n) / 2n;
+    if (fits(middle)) low = middle; else high = middle - 1n;
+  }
+  if (!low) throw new Error(units ? "not-enough" : "not-enough-tokens");
+  return { coins: low, units: unitsFor(pool, low), scarce: unitsFor(pool, low + 1n) > units ? "units" : "coins" };
+}
 /** The other side of a new pool. price: units of 10^-8 token for one VGLM. */
 export const unitsAt = (price, coins, decimals) => coins * price * 10n ** BigInt(decimals) / (COIN * COIN);
 export const coinsAt = (price, units, decimals) => units * COIN * COIN / (price * 10n ** BigInt(decimals));

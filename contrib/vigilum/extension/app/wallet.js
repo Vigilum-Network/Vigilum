@@ -187,8 +187,12 @@ export class Wallet {
   async prepareOrder(order, faster = false) {
     const coins = order.kind === "buy" ? order.amount + core.siteFee(order.site, order.amount) : order.kind === "add" ? order.second : 0n;
     const id = order.kind === "buy" ? null : order.kind === "remove" ? await core.shareId(order.token) : order.token;
-    // The result can have two outputs with tokens. The coins for those come back with them.
-    return this.prepareWithTokens(id, order.amount, { value: coins + 2n * core.DUST, order }, faster);
+    const { plain, tokens } = await this.coins();
+    return core.chooseOrder(plain, tokens, id, order.amount, coins, order, faster);
+  }
+  async mostToAdd(token, pool) {
+    const { plain, tokens } = await this.coins();
+    return core.mostToAdd(pool, plain, tokens, token);
   }
   /** answer: null to take all votes back. amount: null for all coins. */
   async prepareVote(answer, amount) {

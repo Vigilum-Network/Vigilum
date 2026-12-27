@@ -181,10 +181,11 @@ const prices = ({ coins: all, units: many }, facts) => {
   return [[t("Prijs", "Price"), `1 ${facts.symbol} = ${rough(all * one * 10n ** 10n / many, 18)} VGLM`, "strong"], ["", `1 VGLM = ${rough(core.COIN * many / all, facts.decimals)} ${facts.symbol}`]];
 };
 /** What you have, below the field where you type an amount. text: gives [what you have, what "All" fills in, or nothing for no button]. */
-function owned(input, text) {
-  const line = el("span"), all = button(t("Alles", "All"), () => { input.value = text()[1]; input.dispatchEvent(new Event("input", { bubbles: true })); }), node = el("div", { className: "owned" }, line, all);
+/** text: gives what you have and what the button fills in. most: instead of that, what the button does. */
+function owned(input, text, most) {
+  const line = el("span"), all = button(most ? "Max" : t("Alles", "All"), most || (() => { input.value = text()[1]; input.dispatchEvent(new Event("input", { bubbles: true })); })), node = el("div", { className: "owned" }, line, all);
   all.className = "small";
-  node.update = () => { const [have, most] = text(); line.textContent = t("Je hebt ", "You have ") + have; all.hidden = !most; };
+  node.update = () => { const [have, value] = text(), limit = most || value; line.textContent = t("Je hebt ", "You have ") + have; all.hidden = !limit; };
   node.update();
   return node;
 }
@@ -281,11 +282,10 @@ async function addLiquidity(id, typed = "") {
   // To start a pool you first set the price. Then, or if there is a pool, you type one of the two amounts and the other one follows.
   const price = field(t(`Eerste prijs: hoeveel ${facts.symbol} voor 1 VGLM?`, `First price: how many ${facts.symbol} for 1 VGLM?`), { type: "text", inputMode: "decimal" });
   let leading = paid.input;
-  const inRatio = (pool, second) => (second * pool.units + pool.coins - 1n) / pool.coins;
   const follow = () => {
     if (facts.pool) {
       const { pool } = facts, second = core.parseAmount(paid.input.value), give = core.parseUnits(many.input.value, facts.decimals);
-      if (leading === paid.input) many.input.value = second ? typeable(inRatio(pool, second), facts.decimals) : "";
+      if (leading === paid.input) many.input.value = second ? typeable(core.unitsFor(pool, second), facts.decimals) : "";
       else paid.input.value = give ? typeable(give * pool.coins / pool.units, 8) : "";
       return;
     }
@@ -295,11 +295,24 @@ async function addLiquidity(id, typed = "") {
     if (leading === paid.input) many.input.value = second ? typeable(core.unitsAt(rate, second, facts.decimals), facts.decimals) : "";
     else paid.input.value = give ? typeable(core.coinsAt(rate, give, facts.decimals), 8) : "";
   };
+  const problem = el("p", { className: "error" });
+  problem.setAttribute("role", "alert");
+  const most = facts.pool && (async () => {
+    const mine = current();
+    problem.textContent = "";
+    try {
+      const found = await wallet.mostToAdd(id, facts.pool);
+      if (mine !== current()) return;
+      const { input } = found.scarce === "units" ? many : paid;
+      input.value = found.scarce === "units" ? typeable(found.units, facts.decimals) : typeable(found.coins, 8);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    } catch (e) { problem.textContent = explain(e); }
+  });
   for (const { input } of [price, paid, many]) input.addEventListener("input", () => { if (input !== price.input) leading = input; follow(); });
   const calculation = preview([price.input, paid.input, many.input], () => {
     const second = core.parseAmount(paid.input.value), { pool } = facts;
     if (pool && !second) return prices(pool, facts);
-    const give = pool ? inRatio(pool, second) : core.parseUnits(many.input.value, facts.decimals), sum = second && give && give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
+    const give = pool ? core.unitsFor(pool, second) : core.parseUnits(many.input.value, facts.decimals), sum = second && give && give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
     if (!sum) return pool ? prices(pool, facts) : null;
     if (pool) return [...prices(pool, facts), [t("Je geeft hoogstens", "You give at most"), `${coins(second)} + ${units(give, facts)}`, "strong"], [t("Je deel van de pool", "Your part of the pool"), percent(100 * Number(sum.shares) / Number(pool.shares + sum.shares))]];
     const part = 100 * Number(give) / Number(facts.supply), start = { coins: second, units: give };
@@ -309,12 +322,13 @@ async function addLiquidity(id, typed = "") {
   show(el("h1", {}, facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool")), box(identity(facts)),
     el("p", {}, facts.pool ? t("Je legt VGLM en tokens in de pool, volgens de prijs van nu. Vul één bedrag in: het andere volgt vanzelf. Je krijgt aandelen en deelt in de 0,30% die elke ruil kost.", "You put VGLM and tokens in the pool, at the price of now. Enter one amount: the other one follows. You get shares, and a part of the 0.30% that every swap costs.")
       : t("Dit token heeft nog geen pool. Kies eerst de prijs. Vul daarna één bedrag in: het andere volgt vanzelf.", "This token has no pool yet. First choose the price. Then enter one amount: the other one follows.")),
-    form([facts.pool ? null : price.label, paid.label, owned(paid.input, () => haveCoins(data)), many.label, owned(many.input, () => haveUnits(data, facts)), calculation].filter(Boolean), t("Verder", "Next"), async () => {
-      const second = core.parseAmount(paid.input.value);
+    form([facts.pool ? null : price.label, paid.label, owned(paid.input, () => haveCoins(data), most), many.label, owned(many.input, () => haveUnits(data, facts), most), problem, calculation].filter(Boolean), t("Verder", "Next"), async () => {
+      let second = core.parseAmount(paid.input.value);
       if (!second) throw new Error("bad-amount");
-      const { pool } = await wallet.token(id);
+      const { pool } = await wallet.token(id), typedUnits = core.parseUnits(many.input.value, facts.decimals);
+      if (pool && facts.pool && leading === many.input && typedUnits) second = typedUnits * pool.coins / pool.units; // the price can have changed: what you typed stays the same
       if (Boolean(pool) !== Boolean(facts.pool)) return addLiquidity(id, paid.input.value); // somebody else started it
-      const give = pool ? inRatio(pool, second) : core.parseUnits(many.input.value, facts.decimals);
+      const give = pool ? core.unitsFor(pool, second) : typedUnits;
       if (!give) throw new Error("bad-units");
       const quote = give <= core.MAX_UNITS && core.quoteAdd(pool, second, give);
       if (!quote) throw new Error("too-little");

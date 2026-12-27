@@ -14,6 +14,26 @@ const core = await import(pathToFileURL(path.join(folder, "core.js")));
 await core.loadLibrary(await readFile(path.join(folder, "mldsa.wasm")));
 const zero = new Uint8Array(32);
 
+test("the most that fits in a pool: everything of what is scarce, and never more than there is", () => {
+  let seed = 7;
+  const some = n => { seed = (seed * 48271) % 2147483647; return BigInt(seed % n + 1); }, seen = { units: 0, coins: 0 };
+  for (let i = 0; i < 300; ++i) {
+    const pool = { coins: some(1e9) * 10n ** (some(5) - 1n), units: some(1e9) * 10n ** (some(8) - 1n), shares: 10n ** 9n };
+    const plain = Array.from({ length: Number(some(12)) }, () => ({ value: some(2e9) })), all = plain.reduce((n, c) => n + c.value, 0n);
+    const tokens = Array.from({ length: Number(some(4)) }, () => ({ value: core.DUST, token: { id: "a", units: some(1e9) * 10n ** (some(6) - 1n) } })), units = tokens.reduce((n, c) => n + c.token.units, 0n);
+    const plan = coins => core.chooseOrder(plain, tokens, "a", core.unitsFor(pool, coins), coins, { kind: "add" });
+    let found;
+    try { found = core.mostToAdd(pool, plain, tokens, "a"); } catch (e) { assert.match(e.message, /not-enough/); assert.throws(() => plan(1n)); continue; }
+    ++seen[found.scarce];
+    const { chosen, fee, change, outputs } = plan(found.coins);
+    assert.ok(found.units <= units && found.coins + fee <= all + core.DUST * BigInt(tokens.length));
+    assert.equal(chosen.reduce((n, c) => n + c.value, 0n), outputs.reduce((n, o) => n + o.value, 0n) + fee + change);
+    assert.throws(() => plan(found.coins + 1n), found.scarce === "units" ? /not-enough-tokens/ : /not-enough|too-many/);
+    if (found.scarce === "units") assert.equal(found.units * pool.coins / pool.units, found.coins); // typing the units gives the same coins
+  }
+  assert.ok(seen.units > 20 && seen.coins > 20, JSON.stringify(seen));
+  assert.throws(() => core.mostToAdd({ coins: 5n, units: 5n }, [{ value: 10n ** 9n }], [], "a"), /not-enough-tokens/);
+});
 test("words: official BIP39 vectors and mistakes", async () => {
   const zeros = "abandon ".repeat(23);
   for (const [seed, words] of [["00".repeat(32), zeros + "art"],

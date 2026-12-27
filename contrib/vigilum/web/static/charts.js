@@ -1,5 +1,5 @@
 "use strict";
-// Draws charts. On the pages about the network: over time, or for each block. Every value is also in a table below its chart.
+// Draws charts. On the pages about the network: over time, or for each block. For a token: its price over time. Every value is also in a table below its chart.
 {
   const NS = "http://www.w3.org/2000/svg";
   const TOP = 14, BOTTOM = 24, LEFT = 62, HEIGHT = 190, CLIP = 600;
@@ -117,6 +117,7 @@
   const leaves = {}; // hides the value that is shown in a chart
   const data = {};
   function draw(id) {
+    if (drawn[id].per) return drawCandles(id);
     const chart = drawn[id], stats = data[id], box = document.getElementById(id), points = chart.points(stats), seen = points.filter(p => p.value !== null);
     const plot = box.querySelector(".plot");
     plot.hidden = !seen.length;
@@ -226,7 +227,103 @@
     box.querySelector(".scroll").replaceChildren(table);
   }
 
+  // --- The price of a token: candles over time ---
+  const RIGHT = 74, TICKS = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 432000, 864000, 1728000, 2592000, 5184000, 7776000, 15552000, 31536000];
+  const moment = (seconds, options) => new Date(seconds * 1000).toLocaleString(root.lang === "nl" ? "nl-BE" : "en-GB", options);
+  /** One candle for each part of the period. Without a change the price stays where it was. */
+  const fill = ({ start, step, count, before, candles }, per) => {
+    const found = new Map(candles.map(c => [c.time, c])), list = [];
+    let last = before;
+    for (let i = 0; i < count; ++i) {
+      const time = start + i * step, c = found.get(time);
+      if (c) last = c.close;
+      list.push(last === null ? null : { time, changed: Boolean(c), ...Object.fromEntries(["open", "high", "low", "close"].map(k => [k, (c ? c[k] : last) * per])) });
+    }
+    return list;
+  };
+  function drawCandles(id) {
+    const chart = drawn[id], prices = data[id], box = document.getElementById(id), list = fill(prices, chart.per), seen = list.filter(Boolean), { start, step, count } = prices;
+    const plot = box.querySelector(".plot"), width = Math.floor(plot.clientWidth), height = width < 500 ? 270 : 340, bottom = height - BOTTOM, inner = width - RIGHT;
+    const first = seen[0], last = seen.at(-1), change = last ? (last.close / first.open - 1) * 100 : 0, signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + number(Math.abs(v), Math.abs(v) < 1000 ? 1 : 0) + "%";
+    box.querySelector(".big").textContent = chart.big;
+    box.querySelector(".small").textContent = last ? chart.small(chart.format(last.close), signed(change), time(step)) : "";
+    plot.replaceChildren();
+    if (!last || !width) return;
+
+    let high = Math.max(...seen.map(c => c.high)), low = Math.min(...seen.map(c => c.low));
+    const room = (high - low) * .08 || high * .1;
+    high += room;
+    low = Math.max(0, low - room);
+    const rough = (high - low) / 5, ten = 10 ** Math.floor(Math.log10(rough)), every = [1, 2, 5, 10].map(n => n * ten).find(s => s >= rough), places = Math.max(0, -Math.floor(Math.log10(every) + 1e-9));
+    const y = value => TOP + (high - value) / (high - low) * (bottom - TOP), x = seconds => (seconds - start) / (count * step) * inner, slot = inner / count;
+    const svg = node("svg", { viewBox: `0 0 ${width} ${height}`, width, height, tabindex: 0, role: "img" }, null);
+    svg.setAttribute("aria-label", `${box.querySelector("h2").innerText}: ${box.querySelector(".small").textContent}`);
+
+    const at = y(last.close);
+    for (let n = Math.ceil(low / every); n * every <= high; ++n) {
+      const value = n * every;
+      node("line", { x1: 0, x2: inner, y1: y(value), y2: y(value), class: "grid" }, svg);
+      if (Math.abs(y(value) - at) > 17) node("text", { x: inner + 9, y: y(value) + 4 }, svg, number(value, places));
+    }
+    // The hours and days are those of the reader.
+    const zone = -new Date(start * 1000).getTimezoneOffset() * 60, apart = TICKS.find(s => s / step * slot >= 74) || TICKS.at(-1);
+    for (let when = Math.ceil((start + zone) / apart) * apart - zone; when < start + count * step; when += apart) {
+      const px = x(when), midnight = (when + zone) % 86400 === 0;
+      node("line", { x1: px, x2: px, y1: TOP, y2: bottom, class: "grid" }, svg);
+      if (px > 20 && px < inner - 16) node("text", { x: px, y: height - 6, "text-anchor": "middle", class: midnight && apart < 86400 ? "name" : "" }, svg, moment(when, midnight ? apart > 2592000 ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" }));
+    }
+
+    const wide = Math.min(16, Math.max(1.5, slot * .68)), middle = i => (i + .5) * slot;
+    list.forEach((c, i) => {
+      if (!c) return;
+      const kind = !c.changed || c.open === c.close && c.high === c.low ? "flat" : c.close >= c.open ? "up" : "down", top = y(Math.max(c.open, c.close)), tall = Math.max(1.5, y(Math.min(c.open, c.close)) - top);
+      if (kind !== "flat") node("line", { x1: middle(i), x2: middle(i), y1: y(c.high), y2: y(c.low), class: "wick " + kind }, svg);
+      node("rect", { x: middle(i) - wide / 2, y: kind === "flat" ? top - .75 : top, width: wide, height: kind === "flat" ? 1.5 : tall, class: "candle " + kind }, svg);
+    });
+    const side = last.close >= first.open ? "up" : "down";
+    node("line", { x1: 0, x2: inner, y1: at, y2: at, class: "now " + side }, svg);
+    node("rect", { x: inner + 2, y: at - 11, width: RIGHT - 2, height: 22, rx: 5, class: "candle " + side }, svg);
+    node("text", { x: inner + 9, y: at + 4, class: "tag" }, svg, chart.format(last.close));
+
+    const hair = node("line", { y1: TOP, y2: bottom, class: "hair", visibility: "hidden" }, svg), tip = document.createElement("div"), main = document.createElement("b"), rest = document.createElement("span"), where = document.createElement("span");
+    tip.className = "tip";
+    tip.hidden = true;
+    tip.append(main, rest, where);
+    plot.append(svg, tip);
+    const from = list.indexOf(first);
+    let picked = count - 1;
+    const pick = i => {
+      picked = Math.max(from, Math.min(count - 1, i));
+      const c = list[picked], f = chart.format;
+      main.textContent = f(c.close) + " VGLM" + (c.changed ? ` (${signed((c.close / c.open - 1) * 100)})` : "");
+      rest.textContent = c.changed ? `${t("Open", "Open")} ${f(c.open)} · ${t("Hoog", "High")} ${f(c.high)} · ${t("Laag", "Low")} ${f(c.low)}` : t("Geen verandering", "No change");
+      where.textContent = moment(c.time, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + t(", tijdens ", ", during ") + time(step);
+      tip.hidden = false;
+      tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, middle(picked) - tip.offsetWidth / 2)) + "px";
+      for (const [key, v] of [["x1", middle(picked)], ["x2", middle(picked)], ["visibility", "visible"]]) hair.setAttribute(key, v);
+    };
+    const leave = () => { tip.hidden = true; hair.setAttribute("visibility", "hidden"); };
+    const point = e => pick(Math.floor((e.clientX - svg.getBoundingClientRect().left) / slot));
+    svg.addEventListener("pointerdown", point);
+    svg.addEventListener("pointermove", point);
+    svg.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") leave(); });
+    svg.addEventListener("focus", () => { if (tip.hidden) pick(count - 1); });
+    svg.addEventListener("blur", leave);
+    leaves[id] = leave;
+    svg.addEventListener("keydown", e => {
+      const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (move) { e.preventDefault(); pick(picked + move); }
+    });
+
+    const table = document.createElement("table"), row = (cells, kind) => { const tr = table.insertRow(); for (const text of cells) { const c = document.createElement(kind); c.textContent = text; tr.append(c); } };
+    row([t("Vanaf", "From"), t("Open", "Open"), t("Hoog", "High"), t("Laag", "Low"), t("Slot", "Close")], "th");
+    for (const c of seen.filter(c => c.changed).reverse()) row([moment(c.time, { dateStyle: "short", timeStyle: "short" }), ...["open", "high", "low", "close"].map(k => chart.format(c[k]))], "td");
+    box.querySelector(".scroll").replaceChildren(table);
+  }
+
   const all = () => { for (const id of Object.keys(data)) if (document.getElementById(id)) draw(id); };
+  /** The transactions of the last 14 days, on the first page of the explorer. */
+  window.showDays = stats => window.showChart("days", inTime.count, stats, true);
   /** Draw a chart in the element with this id, or draw it again with other data. */
   window.showChart = (id, chart, values, force = false) => {
     // A reader who is looking at a value keeps the chart as it is.

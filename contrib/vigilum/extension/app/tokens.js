@@ -57,7 +57,8 @@ export async function loading(work, back = go.home) {
     return null;
   }
 }
-export const box = lines => el("dl", { className: "box" }, ...lines.flatMap(([key, value, cls]) => [el("dt", {}, key), el("dd", { className: cls || "" }, value)]));
+const lines = list => list.flatMap(([key, value, cls]) => [el("dt", {}, key), el("dd", { className: cls || "" }, value)]);
+export const box = list => el("dl", { className: "box" }, ...lines(list));
 async function tokenScreen(id, value) {
   const facts = await loading(async () => { await name(id); return wallet.token(id); });
   if (!facts) return;
@@ -79,33 +80,47 @@ function later(months) {
   if (months) date.setMonth(date.getMonth() + months); else date.setMinutes(date.getMinutes() + 10);
   return Math.floor(date / 1000);
 }
+/** What shares in a pool are worth now. It changes with every swap. */
+const worth = (pool, shares, token) => {
+  const part = core.quoteRemove(pool, shares);
+  return [[t("Tokens, nu", "Tokens, now"), units(part.units, token), "strong"], [t("VGLM, nu", "VGLM, now"), coins(part.coins), "strong"], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(shares) / Number(pool.shares))]];
+};
 /** Lock shares in a pool, or tokens. id: of what is locked. */
 async function lockTokens(id) {
   const facts = await loading(() => name(id));
-  if (!facts) return;
-  const token = facts.of || facts, part = choice(t("Hoeveel zet je vast?", "How much do you lock?"), [25, 50, 75, 100].map(n => [n, n + "%"]));
+  const now = facts && await loading(async () => ({ mine: (await wallet.refresh()).tokens.get(id) || 0n, pool: facts.of && (await wallet.token(facts.of.id)).pool }));
+  if (!now) return;
+  const token = facts.of || facts, amountNow = el("dl", { className: "box" }), part = choice(t("Hoeveel zet je vast?", "How much do you lock?"), [25, 50, 75, 100].map(n => [n, n + "%"]));
   const period = choice(t("Hoelang?", "For how long?"), [[0, t("10 minuten, om te proberen", "10 minutes, to try it")], ...[1, 3, 6, 12, 24].map(n => [n, n === 1 ? t("1 maand", "1 month") : t(`${n} maanden`, `${n} months`)])]);
   part.input.value = "100";
   period.input.value = "12";
+  // How much that is, while you choose. The signed amount is calculated again below.
+  const calculate = () => {
+    const many = now.mine * BigInt(part.input.value) / 100n;
+    amountNow.replaceChildren(...lines(now.pool ? [...worth(now.pool, many, token), [t("In aandelen", "In shares"), amount(many, facts.decimals)]]
+      : [[t("Je zet vast", "You lock"), units(many, facts), "strong"], [t("Je hebt", "You have"), units(now.mine, facts)]]));
+  };
+  part.input.addEventListener("input", calculate);
+  calculate();
   show(el("h1", {}, facts.of ? t("Pool vastzetten", "Lock the pool") : t("Tokens vastzetten", "Lock tokens")), box(identity(token)),
     el("p", {}, facts.of ? t("Je zet je aandelen in de pool vast. Tot de datum kan niemand dat deel uit de pool halen, ook jij niet. Iedereen kan het slot narekenen. Je blijft intussen je deel van de 0,30% verdienen.", "You lock your shares in the pool. Until the date nobody can take that part out of the pool, not even you. Everybody can check the lock. Meanwhile you keep earning your part of the 0.30%.")
       : t("Je zet deze tokens vast. Tot de datum kan niemand ze verkopen of versturen, ook jij niet. Iedereen kan het slot narekenen.", "You lock these tokens. Until the date nobody can sell or send them, not even you. Everybody can check the lock.")),
-    form([part.label, period.label], t("Verder", "Next"), async () => {
+    form([part.label, amountNow, period.label], t("Verder", "Next"), async () => {
       const mine = (await wallet.refresh()).tokens.get(id) || 0n, many = mine * BigInt(part.input.value) / 100n, until = later(Number(period.input.value));
       if (!many) throw new Error("not-enough-tokens");
       const plan = await wallet.prepareLock(id, many, until), date = moment(until);
       const { pool } = facts.of ? await wallet.token(token.id) : {};
-      review(plan, [[t("Je zet vast", "You lock"), units(many, facts), "strong"], ...pool ? [[t("Deel van de pool", "Part of the pool"), percent(100 * Number(many) / Number(pool.shares))]] : [], [t("Vast tot", "Locked until"), date, "strong"], ...identity(token), [t("Gaat mee en komt terug", "Goes along and comes back"), coins(core.DUST)], [t("Netwerkkost", "Network fee"), coins(plan.fee)]],
+      review(plan, [[t("Je zet vast", "You lock"), units(many, facts), "strong"], ...pool ? worth(pool, many, token) : [], [t("Vast tot", "Locked until"), date, "strong"], ...identity(token), [t("Gaat mee en komt terug", "Goes along and comes back"), coins(core.DUST)], [t("Netwerkkost", "Network fee"), coins(plan.fee)]],
         [accept(t(`Ik kan hier niet aan tot ${date}. Niemand kan het slot vroeger openen, ook de makers van Vigilum niet.`, `I cannot touch this until ${date}. Nobody can open the lock earlier, not even the makers of Vigilum.`))],
         t("Het slot zit dicht zodra dit in een blok staat. Je vindt het terug in je wallet, ook met alleen je 24 woorden.", "The lock is closed as soon as this is in a block. You find it in your wallet, also with only your 24 words."), () => lockTokens(id));
     }, go.home));
 }
 async function lockScreen(lock) {
-  const facts = await loading(() => name(lock.token));
-  if (!facts) return;
-  const lines = [[t("Vastgezet", "Locked"), units(lock.units, facts), "strong"], [open(lock) ? t("Open sinds", "Open since") : t("Vast tot", "Locked until"), moment(lock.until), "strong"], ...identity(facts.of || facts), [t("Adres van het slot", "Address of the lock"), lock.address, "id"]];
+  const facts = await loading(() => name(lock.token)), pool = facts?.of && (await loading(() => wallet.token(facts.of.id)))?.pool;
+  if (!facts || facts.of && !pool) return;
+  const about = [[t("Vastgezet", "Locked"), units(lock.units, facts), "strong"], ...pool ? worth(pool, lock.units, facts.of) : [], [open(lock) ? t("Open sinds", "Open since") : t("Vast tot", "Locked until"), moment(lock.until), "strong"], ...identity(facts.of || facts), [t("Adres van het slot", "Address of the lock"), lock.address, "id"]];
   const back = () => lockScreen(lock);
-  show(el("h1", {}, open(lock) ? t("Het slot is open", "The lock is open") : t("Vastgezet", "Locked")), box(lines),
+  show(el("h1", {}, open(lock) ? t("Het slot is open", "The lock is open") : t("Vastgezet", "Locked")), box(about),
     open(lock) ? form([], t("Terughalen", "Get back"), async () => {
       const plan = await wallet.prepareUnlock(lock);
       review(plan, [[t("Je krijgt terug", "You get back"), units(plan.units, facts), "strong"], ...identity(facts.of || facts), [t("Netwerkkost", "Network fee"), coins(plan.fee)]], [], t("Gemiddeld heb je het na 20 seconden terug in je wallet.", "On average it is back in your wallet after 20 seconds."), back);

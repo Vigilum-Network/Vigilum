@@ -25,41 +25,64 @@
   const state = n => n === 0 ? t("Gezien, wacht op een blok (gemiddeld 20 seconden)", "Seen, waiting for a block (20 seconds on average)")
     : number(n) + (n === 1 ? t(" bevestiging", " confirmation") : t(" bevestigingen", " confirmations")) + (n > 180 ? t(": ook veilig voor grote bedragen", ": also safe for large amounts") : n >= 9 ? t(": genoeg voor kleine bedragen", ": enough for small amounts") : t(": wacht nog even", ": wait a little longer"));
 
-  const KIND = { payment: () => t("Betaling", "Payment"), token: () => t("Tokens verstuurd", "Tokens sent"), order: () => t("Opdracht voor een pool", "Order for a pool"), vote: () => t("Stem", "Vote"), settlement: () => t("Afrekening van pools", "Settlement of pools"), launch: () => t("Nieuw token", "New token") };
+  const KIND = { payment: () => t("Betaling", "Payment"), token: () => t("Tokens verstuurd", "Tokens sent"), order: () => t("Opdracht voor een pool", "Order for a pool"), vote: () => t("Stem", "Vote"), settlement: () => t("Afrekening van pools", "Settlement of pools"), launch: () => t("Nieuw token", "New token"), reward: () => t("Beloning", "Reward") };
   const kind = x => el("span", { className: "tag " + x.kind }, KIND[x.kind]());
   const tabs = (now, list) => el("nav", { className: "tabs" }, ...list.map(([key, text, href]) => { const a = el("a", { href }, text); if (key === now) a.setAttribute("aria-current", "page"); return a; }));
   const pages = (page, count, href) => count > 25 ? el("p", { className: "row" }, page ? el("a", { className: "go", href: href(page - 1) }, t("Vorige", "Previous")) : null, el("span", { className: "place" }, t(`Pagina ${number(page + 1)} van ${number(Math.ceil(count / 25))}`, `Page ${number(page + 1)} of ${number(Math.ceil(count / 25))}`)), (page + 1) * 25 < count ? el("a", { className: "go", href: href(page + 1) }, t("Volgende", "Next")) : null) : null;
   const tokenCell = x => el("span", { className: "token" }, flake(x.id), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
 
   /** The lists of the explorer, above the pages that are a list. */
-  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
-  async function home(before) {
-    const [s, list, last10] = await Promise.all([api("status"), api("blocks" + (before ? "?before=" + before : "")), before ? null : api("latest")]);
+  const lists = now => tabs(now, [["overview", t("Overzicht", "Overview"), "#/"], ["blocks", t("Blokken", "Blocks"), "#/blocks"], ["transactions", t("Transacties", "Transactions"), "#/transactions"], ["tokens", "Tokens", "#/tokens"], ["pot", "Fee pot", "#/pot"], ...known.map(n => [n.address, n.name, "#/address/" + n.address])]);
+  const sub = (main, ...more) => el("span", {}, main, el("span", { className: "sub" }, ...more));
+  const some = (list, count) => count ? el("span", {}, ...list.map(a => el("div", {}, link("address", a, shortId(a)))), count > list.length ? el("small", {}, t(`en nog ${number(count - list.length)}`, `and ${number(count - list.length)} more`)) : null) : "–";
+  const what = x => el("span", {}, kind(x), ...x.tokens.flatMap(n => [" ", el("a", { href: "#/token/" + n.id, title: n.id }, n.symbol)]));
+  const miner = b => b.miner ? link("address", b.miner, b.miner_name || shortId(b.miner)) : "–";
+  const totals = () => el("p", { className: "mute" }, t("Totaal is alles wat de transactie uitbetaalt, met het wisselgeld erbij dat naar de afzender teruggaat. De keten zegt niet welk deel dat is. Bij tokens gaat maar een heel klein bedrag VGLM mee. De bedragen zijn afgerond: klik op een transactie voor alles.", "Total is all that the transaction pays out, with the change that goes back to the sender. The chain does not say which part that is. With tokens only a tiny amount of VGLM goes along. The amounts are rounded: click a transaction for everything."));
+  /** A list of transactions. inBlock: they are all in the same block. */
+  const moves = (list, inBlock) => table([[t("Transactie", "Transaction")], [t("Soort", "Kind")], [t("Van", "From"), "wide"], [t("Naar", "To"), "wide"], [t("Totaal", "Total"), "num"], [t("Kost", "Fee"), "num wide"]],
+    list.map(x => [inBlock ? link("tx", x.txid, shortId(x.txid)) : sub(link("tx", x.txid, shortId(x.txid)), ago(x.time), t(", blok ", ", block "), link("block", x.height, number(x.height))), what(x),
+      x.kind === "reward" ? t("nieuwe munten en tips", "new coins and tips") : x.kind === "settlement" ? "pools" : some(x.from, x.from_count), some(x.to, x.to_count), about(x.value), x.fee ? about(x.fee) : "–"]));
+  // Rounded, for the short lists. The page of a transaction has the exact amount.
+  const about = units => (units && units < 10000 ? "< " + number(0.0001, 4) : number(units / 1e8, units < 1e8 ? 4 : 2)) + " VGLM";
+  async function home() {
+    const [s, o, list, last10, days] = await Promise.all([api("status"), api("overview"), api("blocks"), api("latest"), api("network?range=fortnight")]), { transactions } = last10;
     const numbers = facts([
-      [t("Laatste blok", "Latest block"), number(s.height)],
-      [t("Uitgegeven", "Issued"), coins(s.issued, true)],
-      [t("Rekenkracht", "Computing power"), number(s.hashrate, s.hashrate < 100 ? 1 : 0) + " H/s"],
-      [t("Wachtende betalingen", "Waiting payments"), number(s.mempool)],
+      [t("Laatste blok", "Latest block"), number(s.height), list.blocks[0]?.height ? ago(list.blocks[0].time) : null],
+      [t("Transacties", "Transactions"), number(s.transactions), t(`${number(o.day_transactions)} in de laatste 24 uur`, `${number(o.day_transactions)} in the last 24 hours`)],
+      [t("Tijd per blok", "Time per block"), o.seconds === null ? "–" : o.seconds < 120 ? number(o.seconds, 1) + " s" : o.seconds < 7200 ? number(o.seconds / 60) + " min" : number(o.seconds / 3600, 1) + t(" u", " h"), t(`laatste ${number(o.measured)} blokken; het doel is ${o.target} s`, `last ${number(o.measured)} blocks; the target is ${o.target} s`)],
+      [t("Rekenkracht", "Computing power"), number(s.hashrate, s.hashrate < 100 ? 1 : 0) + " H/s", t(`${number(o.day_blocks)} blokken in 24 uur`, `${number(o.day_blocks)} blocks in 24 hours`)],
+      [t("Uitgegeven", "Issued"), coins(s.issued, true), t(`${number(s.issued / s.max_supply * 100, 2)}% van ${coins(s.max_supply, true)}`, `${number(s.issued / s.max_supply * 100, 2)}% of ${coins(s.max_supply, true)}`)],
+      ["Fee pot", coins(s.pot, true), t(`volgend blok geeft ${coins(s.next_reward)}`, `the next block gives ${coins(s.next_reward)}`)],
+      ["Tokens", number(o.tokens), t(`${number(o.pools)} met een pool`, `${number(o.pools)} with a pool`)],
+      [t("Wachten op een blok", "Waiting for a block"), number(s.mempool), s.mempool === 1 ? t("transactie", "transaction") : t("transacties", "transactions")],
     ]);
-    if (!before) {
-      const { transactions } = last10;
-      return [el("h1", {}, "Explorer"), lists("overview"), numbers, el("div", { className: "two lists" },
-        el("section", {}, el("h2", {}, t("Laatste blokken", "Latest blocks")), table([[t("Blok", "Block")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"]], list.blocks.slice(0, 10).map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs)])), more(t("Alle blokken", "All blocks"), "#/blocks")),
-        el("section", {}, el("h2", {}, t("Laatste betalingen", "Latest payments")), transactions.length ? table([[t("Betaling", "Payment")], [t("Soort", "Kind")], [t("Tijd", "Time"), "num"]], transactions.map(x => [link("tx", x.txid, shortId(x.txid)), kind(x), ago(x.time)])) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")), more(t("Alle tokens", "All tokens"), "#/tokens")))];
-    }
-    const rows = list.blocks.map(b => [link("block", b.height, number(b.height)), ago(b.time), number(b.txs), number(b.size / 1000, 1) + " kB", link("block", b.hash, short(b.hash))]);
-    const last = list.blocks.at(-1);
+    const chart = el("section", { className: "chart", id: "days" }, el("h2", {}, t("Transacties in 14 dagen", "Transactions in 14 days")), el("p", { className: "big" }), el("p", { className: "small" }), el("div", { className: "plot" }), el("p", { className: "note" }), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
+    const parts = [el("h1", {}, "Explorer"), lists("overview"), numbers, chart, el("div", { className: "two lists" },
+      el("section", {}, el("h2", {}, t("Laatste blokken", "Latest blocks")), table([[t("Blok", "Block")], ["Miner"], [t("Transacties", "Transactions"), "num wide"], [t("Beloning", "Reward"), "num"]],
+        list.blocks.slice(0, 10).map(b => [sub(link("block", b.height, number(b.height)), ago(b.time)), miner(b), number(b.txs), about(b.reward)])), more(t("Alle blokken", "All blocks"), "#/blocks")),
+      el("section", {}, el("h2", {}, t("Laatste transacties", "Latest transactions")), transactions.length ? table([[t("Transactie", "Transaction")], [t("Soort", "Kind")], [t("Totaal", "Total"), "num"]],
+        transactions.map(x => [sub(link("tx", x.txid, shortId(x.txid)), ago(x.time)), what(x), about(x.value)])) : el("p", {}, t("Nog geen transacties.", "No transactions yet.")), more(t("Alle transacties", "All transactions"), "#/transactions")))];
+    return { parts, after: () => window.showDays?.(days) };
+  }
+  async function blocks(before) {
+    const list = await api("blocks?before=" + before), last = list.blocks.at(-1);
     return [el("h1", {}, t("Blokken", "Blocks")), lists("blocks"),
-      table([[t("Hoogte", "Height")], [t("Tijd", "Time")], [t("Betalingen", "Payments"), "num"], [t("Grootte", "Size"), "num wide"], ["Hash", "wide"]], rows),
+      table([[t("Blok", "Block")], ["Miner"], [t("Transacties", "Transactions"), "num"], [t("Beloning", "Reward"), "num"], [t("Grootte", "Size"), "num wide"], ["Hash", "wide"]],
+        list.blocks.map(b => [sub(link("block", b.height, number(b.height)), ago(b.time)), miner(b), number(b.txs), coins(b.reward), number(b.size / 1000, 1) + " kB", link("block", b.hash, short(b.hash))])),
       last && last.height > 0 ? more(t("Oudere blokken", "Older blocks"), "#/before/" + last.height) : null];
+  }
+  async function transactions(before) {
+    const { transactions: list, next } = await api("transactions" + (before ? "?before=" + encodeURIComponent(before) : ""));
+    return [el("h1", {}, t("Transacties", "Transactions")), lists("transactions"), totals(), list.length ? moves(list) : el("p", {}, t("In deze blokken staan geen transacties.", "There are no transactions in these blocks.")), next ? more(t("Oudere transacties", "Older transactions"), "#/transactions/" + next) : null];
   }
   async function block(id, page) {
     const b = await api(`block/${id}?page=${page}`);
     return [el("h1", {}, t("Blok ", "Block ") + number(b.height)), info([
       ["Hash", el("span", { className: "id" }, b.hash)], [t("Tijd", "Time"), when(b.time)], [t("Bevestigingen", "Confirmations"), number(b.confirmations)],
+      ["Miner", b.miner ? el("span", {}, b.miner_name ? el("span", { className: "tag name" }, b.miner_name) : "", " ", link("address", b.miner)) : "–"], [t("Beloning, met tips", "Reward, with tips"), coins(b.reward)],
+      [t("Moeilijkheid", "Difficulty"), number(b.difficulty, b.difficulty < 100 ? 4 : 0)],
       [t("Grootte", "Size"), number(b.size) + " bytes"], [t("Vorig blok", "Previous block"), b.previous ? link("block", b.previous) : t("geen (eerste blok)", "none (first block)")]]),
-      el("h2", {}, t("Betalingen: ", "Payments: ") + number(b.txs)),
-      table([[t("Betaling", "Payment")], [t("Bedrag", "Amount"), "num"]], b.transactions.map(x => [el("span", {}, link("tx", x.txid, short(x.txid)), x.coinbase ? t(" (beloning voor de miner)", " (reward for the miner)") : ""), coins(x.value)])),
+      el("h2", {}, t("Transacties: ", "Transactions: ") + number(b.txs)), moves(b.transactions, true),
       (page + 1) * 25 < b.txs && b.height > 0 ? more(t("Volgende", "Next"), `#/block/${id}/${page + 1}`) : null];
   }
   async function tx(id) {
@@ -81,7 +104,8 @@
       ["ID", el("span", { className: "id" }, x.txid)],
       [t("Status", "Status"), state(x.confirmations)],
       ...(x.height !== null ? [[t("Blok", "Block"), link("block", x.height, number(x.height))], [t("Tijd", "Time"), when(x.time)]] : []),
-      [t("Grootte", "Size"), number(x.size) + " bytes"], ...(x.fee !== null && !x.inputs[0].coinbase ? [[t("Kost", "Fee"), coins(x.fee)]] : [])]),
+      [t("Grootte", "Size"), number(x.size) + " bytes"], ...(x.fee !== null && !x.inputs[0].coinbase ? [[t("Kost", "Fee"), coins(x.fee) + (x.fee ? t(`, dat is ${number(x.fee / x.size, 1)} per byte (in stukjes van 0,00000001 VGLM)`, `, that is ${number(x.fee / x.size, 1)} per byte (in parts of 0.00000001 VGLM)`) : "")]] : []),
+      ...(!x.inputs[0].coinbase && x.inputs.every(i => i.value !== null) ? [[t("Alles samen", "All together"), t(`${coins(x.inputs.reduce((n, i) => n + i.value, 0))} erin, ${coins(x.outputs.reduce((n, o) => n + o.value, 0))} eruit`, `${coins(x.inputs.reduce((n, i) => n + i.value, 0))} in, ${coins(x.outputs.reduce((n, o) => n + o.value, 0))} out`)]] : [])]),
       el("h2", {}, t("Van", "From")), table([[t("Adres", "Address")], [t("Bedrag", "Amount"), "num"]], x.inputs.map(i => i.coinbase ? [t("Nieuwe munten en tips voor de miner", "New coins and tips for the miner"), ""] : [place(i), i.value === null ? "?" : coins(i.value)])),
       el("h2", { className: "gap" }, t("Naar", "To")), table([[t("Adres", "Address")], [t("Bedrag", "Amount"), "num"], [t("Uitgegeven", "Spent"), "wide"]], x.outputs.map(o => [place(o), coins(o.value), o.spent_by ? link("tx", o.spent_by, short(o.spent_by)) : o.address ? t("nee", "no") : ""]))];
   }
@@ -206,7 +230,7 @@
     if (other && !list.tokens.length) { location.replace(other[0]); return null; }
     const next = list.tokens.length === 25 ? `#/tokens/${page + 1}` + (text && "/" + text) : null;
     return [el("h1", {}, text ? t(`Tokens met symbool ${text}`, `Tokens with symbol ${text}`) : "Tokens"), lists("tokens"), other ? el("p", {}, t("Zocht je geen token, maar ", "Were you not looking for a token, but for "), el("a", { href: other[0] }, other[1]), "?") : null, sameName(),
-      list.tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Houders", "Holders"), "num"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], list.tokens.map(x => [tokenCell(x), x.pool ? priceText(x.pool, x) : t("geen pool", "no pool"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"])) : el("p", {}, t("Geen token gevonden.", "No token found.")),
+      list.tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Adressen", "Addresses"), "num"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], list.tokens.map(x => [tokenCell(x), x.pool ? priceText(x.pool, x) : t("geen pool", "no pool"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"])) : el("p", {}, t("Geen token gevonden.", "No token found.")),
       el("p", {}, t("De volgorde is alleen hoeveel VGLM er in de pool zit. Dat zegt niet of een token te vertrouwen is.", "The order is only how much VGLM is in the pool. That does not say whether a token can be trusted.")), next ? more(t("Volgende", "Next"), next) : null];
   }
   /** One token, with three lists: who has it, what happened to it, and its pool. */
@@ -233,9 +257,9 @@
         pages(page, list.count, p => `${base}/holders/${p}`), el("p", {}, t("Een houder is een adres. Eén persoon kan veel adressen hebben, dus het echte deel kan groter zijn en er kunnen minder mensen zijn. Wie veel heeft, kan alles in één keer verkopen.", "A holder is an address. One person can have many addresses, so the real part can be larger and there can be fewer people. Whoever has much can sell it all at once."))];
     }
     const parts = [el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, flake(id), el("span", {}, x.symbol + " ", el("small", {}, x.name))),
-      facts([[t("Houders", "Holders"), number(x.holder_count)], [t("Transacties", "Transactions"), number(x.move_count)], x.pool ? priceFact(x) : ["Pool", t("geen", "none")], [t("In de pool", "In the pool"), x.pool ? coins(x.pool.coins, true) : "–"]]),
+      facts([[t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")], [t("Transacties", "Transactions"), number(x.move_count)], x.pool ? priceFact(x) : ["Pool", t("geen", "none")], [t("In de pool", "In the pool"), x.pool ? coins(x.pool.coins, true) : "–"]]),
       info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Alle stuks", "All units"), `${amount(x.supply)} ${x.symbol}. ` + t("Bijmaken kan nooit.", "More can never be made.")], [t("Cijfers na de komma", "Decimals"), number(x.decimals)], [t("Gestart", "Launched"), el("span", {}, link("tx", x.txid, shortId(x.txid)), t(" in blok ", " in block "), link("block", x.height, number(x.height)))]]),
-      riskBox(x), sameName(), tabs(tab, [["holders", t("Houders", "Holders"), base + "/holders"], ["transactions", t("Transacties", "Transactions"), base + "/transactions"], ["pool", "Pool", base + "/pool"]]), ...part];
+      riskBox(x), sameName(), tabs(tab, [["holders", t("Adressen", "Addresses"), base + "/holders"], ["transactions", t("Transacties", "Transactions"), base + "/transactions"], ["pool", "Pool", base + "/pool"]]), ...part];
     return { parts, after: () => { if (tab === "pool" && x.pool) showPrice(x); } };
   }
   let turn = 0;
@@ -251,7 +275,8 @@
         const made = await token(encodeURIComponent(id), ["transactions", "pool"].includes(page) ? page : "holders", Number(rest) || 0);
         if (!made) return;
         ({ parts, after } = made);
-      } else parts = kind === "pot" ? await pot() : kind === "vote" ? await vote() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : await home(kind === "before" ? Number(id) || 0 : kind === "blocks" ? 999999999 : 0);
+      } else parts = kind === "pot" ? await pot() : kind === "vote" ? await vote() : kind === "tokens" ? await tokens(Number(id) || 0, decodeURIComponent(page || "")) : kind === "block" ? await block(encodeURIComponent(id), Number(page) || 0) : kind === "tx" ? await tx(encodeURIComponent(id)) : kind === "address" ? await address(encodeURIComponent(id), Number(page) || 0) : kind === "transactions" ? await transactions(id) : kind === "before" ? await blocks(Number(id) || 0) : kind === "blocks" ? await blocks(999999999) : await home();
+      if (!Array.isArray(parts)) ({ parts, after } = parts); // with something to do when the page is there
     } catch (e) {
       parts = [el("h1", {}, t("Niet gevonden", "Not found")), el("p", {}, e.message === "not found" || e.message === "bad request" ? t("Dit blok, deze betaling, dit adres of dit token bestaat niet op deze keten.", "This block, payment, address or token does not exist on this chain.") : t("De node antwoordt nu niet. Probeer het zo opnieuw.", "The node does not answer right now. Try again soon.")), more(t("Naar de laatste blokken", "To the latest blocks"), "#/")];
     }
@@ -279,6 +304,7 @@
     await show();
   });
   document.addEventListener("language", show);
-  setInterval(() => { if (!location.hash.split("/")[1] || dao) show(); }, 10000);
+  // A reader who is looking at a value in the chart, or at its table, keeps the page as it is.
+  setInterval(() => { if ((!location.hash.split("/")[1] || dao) && !document.querySelector("#days .tip:not([hidden]), #days details[open]")) show(); }, 10000);
   api("names").then(answer => { known = answer.names; }).catch(() => {}).then(show);
 }

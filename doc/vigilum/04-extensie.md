@@ -42,7 +42,7 @@ Je kiest eerst de prijs, bijvoorbeeld 1 VGLM = 1 000 stuks. Daarna vul je één 
 
 ### De pool vastzetten
 
-Je kunt je aandelen vastzetten tot een datum. Niemand kan het slot vroeger openen. Doe je het niet, dan krijgt je token een waarschuwing. Zie [09-rugpulls.md](09-rugpulls.md).
+Je kunt je aandelen vastzetten tot een datum. Het scherm toont meteen hoeveel tokens en hoeveel VGLM dat nu zijn. Dat verschuift bij elke ruil; je aandelen niet. Niemand kan het slot vroeger openen. Doe je het niet, dan krijgt je token een waarschuwing. Zie [09-rugpulls.md](09-rugpulls.md).
 
 ### Je saldo
 

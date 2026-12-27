@@ -75,7 +75,8 @@ CREATE INDEX IF NOT EXISTS coins_address ON coins (address, height);
 CREATE INDEX IF NOT EXISTS coins_mined ON coins (height, address) WHERE coinbase = 1;
 CREATE INDEX IF NOT EXISTS coins_miner ON coins (address, height) WHERE coinbase = 1;
 CREATE INDEX IF NOT EXISTS coins_height ON coins (height);
-CREATE INDEX IF NOT EXISTS coins_spent ON coins (spent_height);
+DROP INDEX IF EXISTS coins_spent;
+CREATE INDEX IF NOT EXISTS coins_spent_by ON coins (spent_height, spent_txid);
 CREATE TABLE IF NOT EXISTS waits (hash TEXT PRIMARY KEY, waited REAL NOT NULL, measured INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS stats (height INTEGER PRIMARY KEY, work TEXT NOT NULL, waited REAL NOT NULL, measured INTEGER NOT NULL, payments INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS advice (txid TEXT PRIMARY KEY, question TEXT NOT NULL, answer INTEGER NOT NULL, height INTEGER NOT NULL);
@@ -90,7 +91,9 @@ MATURITY = 720 # a reward can be spent in this block after its own
 MINERS = 10
 CHART_POINTS = 240
 RATE_BLOCKS = 30
-RANGES = {"day": (1800, 48), "week": (10800, 56), "month": (43200, 60)} # seconds in a point of a chart, and how many points
+PRICE_RANGES = {"hour": (60, 60), "day": (900, 96), "week": (7200, 84), "month": (28800, 90)} # the same for the price of a token
+PRICE_STEPS = (60, 300, 900, 3600, 7200, 14400, 28800, 86400, 259200, 604800, 2592000)
+RANGES = {"day": (1800, 48), "week": (10800, 56), "month": (43200, 60), "fortnight": (86400, 14)} # seconds in a point of a chart, and how many points
 HOLDERS = 5
 LATEST = 10
 PAST_VOTES = 12
@@ -247,6 +250,7 @@ class Explorer:
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.network_cache = {}
+        self.overview_cache = (0, None, None)
         self.chain = None # its name
         self.names_file = None # names of other miners, for example a second computer
         self.miners_file = None # the addresses of the miner on this computer, if it wants to show them
@@ -533,9 +537,15 @@ class Explorer:
         db = self.connect(QUERY_TIME)
         try:
             rows = db.execute("SELECT * FROM blocks WHERE height < ? ORDER BY height DESC LIMIT ?", (before, PAGE)).fetchall()
+            return {"blocks": [{**dict(row), **self.mined_by(db, row["height"])} for row in rows]}
         finally:
             db.close()
-        return {"blocks": [dict(row) for row in rows]}
+
+    def mined_by(self, db, height):
+        """Who made a block, and what they got: new coins and tips."""
+        rows = db.execute("SELECT address, SUM(value) AS value FROM coins WHERE coinbase = 1 AND height = ? GROUP BY address ORDER BY value DESC", (height,)).fetchall()
+        miner = rows[0]["address"] if rows and ADDRESS.fullmatch(rows[0]["address"]) else None
+        return {"miner": miner, "miner_name": self.miner_names().get(miner), "reward": sum(row["value"] for row in rows)}
 
     KINDS = """CASE WHEN EXISTS (SELECT 1 FROM tokens WHERE tokens.txid = txs.txid AND shares_of IS NULL) THEN 'launch'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 3) THEN 'settlement'
@@ -543,15 +553,54 @@ class Explorer:
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 5) OR EXISTS (SELECT 1 FROM advice WHERE advice.txid = txs.txid) THEN 'vote'
         WHEN EXISTS (SELECT 1 FROM coins WHERE coins.txid = txs.txid AND kind = 1) THEN 'token' ELSE 'payment' END"""
 
-    def latest(self):
-        """The last transactions that are not a reward for a miner."""
+    def listed(self, db, rows):
+        """What a list shows about transactions: the kind, the tokens, who paid, who got it, and the fee. rows: txid, height and pos."""
+        result = []
+        for row in rows:
+            key = (row["txid"],)
+            kind = db.execute(f"SELECT {self.KINDS} AS kind FROM txs WHERE txid = ?", key).fetchone()["kind"] if row["pos"] else "reward"
+            made = db.execute("SELECT kind, address, token, value FROM coins WHERE txid = ? ORDER BY n", key).fetchall()
+            spent = db.execute("SELECT kind, address, value FROM coins WHERE spent_height = ? AND spent_txid = ?", (row["height"], row["txid"])).fetchall()
+            tokens = {c["token"]: None for c in made if c["token"]}
+            symbols = [db.execute("SELECT id, symbol FROM tokens WHERE id = (SELECT COALESCE(shares_of, id) FROM tokens WHERE id = ?)", (token,)).fetchone() for token in list(tokens)[:LATEST]]
+            people = lambda coins: list(dict.fromkeys(c["address"] for c in coins if c["kind"] in (0, 1, 5) and ADDRESS.fullmatch(c["address"])))
+            senders, receivers, value = people(spent), people(made), sum(c["value"] for c in made)
+            result.append({"txid": row["txid"], "height": row["height"], "time": row["time"], "kind": kind, "value": value, "fee": sum(c["value"] for c in spent) - value if spent else None,
+                           "tokens": [{"id": i, "symbol": name} for i, name in dict((t["id"], t["symbol"]) for t in symbols if t).items()][:3],
+                           "from": senders[:2], "from_count": len(senders), "to": receivers[:2], "to_count": len(receivers)})
+        return result
+
+    def latest(self, before, limit):
+        """The last transactions that are not a reward for a miner. before: (height, place in the block), of the last one on the page before."""
         db = self.connect(QUERY_TIME)
         try:
-            rows = db.execute(f"""SELECT txid, height, time, {self.KINDS} AS kind, (SELECT COALESCE(SUM(value), 0) FROM coins WHERE coins.txid = txs.txid) AS value
-                FROM txs JOIN blocks USING (height) WHERE pos > 0 AND height > (SELECT MAX(height) FROM blocks) - ? ORDER BY height DESC, pos DESC LIMIT ?""", (LATEST_BLOCKS, LATEST)).fetchall()
+            tip = db.execute("SELECT MAX(height) FROM blocks").fetchone()[0] or 0
+            height, pos = before or (tip + 1, 0)
+            low = min(height, tip + 1) - LATEST_BLOCKS
+            rows = db.execute("""SELECT txid, height, pos, time FROM txs JOIN blocks USING (height) WHERE pos > 0 AND height >= ? AND height <= ? AND (height < ? OR pos < ?)
+                ORDER BY height DESC, pos DESC LIMIT ?""", (low, height, height, pos, limit)).fetchall()
+            following = f"{rows[-1]['height']}.{rows[-1]['pos']}" if len(rows) == limit else f"{low}.0" if low > 1 else None
+            return {"transactions": self.listed(db, rows), "next": following}
         finally:
             db.close()
-        return {"transactions": [dict(row) for row in rows]}
+
+    def overview(self):
+        """The numbers at the top of the explorer that status() does not have."""
+        when, about, answer = self.overview_cache
+        if time.time() - when < 10 and about is self.supply:
+            return answer
+        about, db = self.supply, self.connect(QUERY_TIME)
+        try:
+            day = db.execute("SELECT COUNT(*) AS blocks, COALESCE(SUM(payments), 0) AS payments FROM blocks JOIN stats USING (height) WHERE time >= ? AND height > 0", (time.time() - 86400,)).fetchone()
+            last = [row["time"] for row in db.execute("SELECT time FROM blocks WHERE height > 0 ORDER BY height DESC LIMIT 101")]
+            answer = {"day_blocks": day["blocks"], "day_transactions": day["payments"], "target": TARGET,
+                      "seconds": (last[0] - last[-1]) / (len(last) - 1) if len(last) > 1 else None, "measured": max(0, len(last) - 1),
+                      "tokens": db.execute("SELECT COUNT(*) FROM tokens WHERE shares_of IS NULL").fetchone()[0],
+                      "pools": db.execute("SELECT COUNT(*) FROM coins WHERE kind = 3 AND spent_txid IS NULL").fetchone()[0]}
+        finally:
+            db.close()
+        self.overview_cache = (time.time(), about, answer)
+        return answer
 
     def block(self, key, page):
         db = self.connect(QUERY_TIME)
@@ -560,13 +609,13 @@ class Explorer:
             if not row:
                 raise NotFound("block")
             tip = db.execute("SELECT MAX(height) FROM blocks").fetchone()[0]
-            txs = db.execute("SELECT txid, pos FROM txs WHERE height = ? ORDER BY pos LIMIT ? OFFSET ?", (row["height"], PAGE, page * PAGE)).fetchall()
-            made = {t["txid"]: db.execute("SELECT COALESCE(SUM(value), 0) FROM coins WHERE txid = ?", (t["txid"],)).fetchone()[0] for t in txs}
+            txs = db.execute("SELECT txid, height, pos, time FROM txs JOIN blocks USING (height) WHERE height = ? ORDER BY pos LIMIT ? OFFSET ?", (row["height"], PAGE, page * PAGE)).fetchall()
+            transactions, mined = self.listed(db, txs), self.mined_by(db, row["height"])
         finally:
             db.close()
         header = self.rpc("getblockheader", row["hash"])
-        return {**dict(row), "confirmations": tip - row["height"] + 1, "difficulty": float(header["difficulty"]), "previous": header.get("previousblockhash"),
-                "transactions": [{"txid": t["txid"], "coinbase": t["pos"] == 0, "value": made[t["txid"]]} for t in txs]}
+        return {**dict(row), **mined, "confirmations": tip - row["height"] + 1, "difficulty": float(header["difficulty"]), "previous": header.get("previousblockhash"),
+                "transactions": [{**t, "coinbase": t["kind"] == "reward"} for t in transactions]}
 
     def transaction(self, txid):
         db = self.connect(QUERY_TIME)
@@ -909,8 +958,6 @@ class Explorer:
                       "time": db.execute("SELECT time FROM blocks WHERE height = ?", (row["height"],)).fetchone()["time"], "locks": self.pool_locks(db, token) if row["script"] and not row["shares_of"] else [],
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:
-                history = db.execute("SELECT height, time, value, units, address FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 ORDER BY height DESC LIMIT ?", (token, CHART_POINTS)).fetchall()
-                result["history"] = [{"height": h["height"], "time": h["time"], **pool_state(h["value"], h["units"], h["address"])} for h in reversed(history)]
                 result["share"] = tagged_hash(b"Vigilum/share", token)
                 result["share_holders"] = holders(result["share"])
                 orders = [out["order"] for outs in unconfirmed[0].values() for out in outs if out["kind"] == ORDER and out["token"] == token
@@ -919,6 +966,38 @@ class Explorer:
         finally:
             db.close()
         return result
+
+    def prices(self, token, name):
+        """What one token costs over time, both in their smallest units. Each candle is a part of the period in which the pool changed."""
+        if name not in (*PRICE_RANGES, "all"):
+            raise ValueError(name)
+        now, db = time.time(), self.connect(QUERY_TIME)
+        states = "FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 AND units > 0"
+        try:
+            first = db.execute(f"SELECT time {states} ORDER BY height LIMIT 1", (token,)).fetchone()
+            if not first:
+                raise NotFound("pool")
+            if name == "all":
+                step = next((s for s in PRICE_STEPS if (now - first["time"]) / s < 95), PRICE_STEPS[-1])
+                start = first["time"] // step * step
+                count = max(1, math.ceil((now - start) / step))
+            else:
+                step, count = PRICE_RANGES[name]
+                start = (math.ceil(now / step) - count) * step
+            begin = db.execute("SELECT MIN(height) AS height FROM blocks WHERE time >= ?", (start,)).fetchone()["height"]
+            old = db.execute(f"SELECT value * 1.0 / units AS price {states} AND time < ? ORDER BY height DESC LIMIT 1", (token, start)).fetchone()
+            at = lambda height: db.execute(f"SELECT value * 1.0 / units AS price {states} AND height = ?", (token, height)).fetchone()["price"]
+            before, candles = old["price"] if old else None, []
+            # The clock of a miner can be a little ahead: what is in the future belongs to the last candle.
+            rows = db.execute(f"""SELECT MIN((time - ?) / ?, ?) AS slot, MIN(value * 1.0 / units) AS low, MAX(value * 1.0 / units) AS high, MIN(height) AS first, MAX(height) AS last
+                {states} AND height >= ? AND time >= ? GROUP BY slot ORDER BY slot""", (start, step, count - 1, token, begin, start)) if begin is not None else ()
+            last = before
+            for row in rows:
+                opened, last = at(row["first"]) if last is None else last, at(row["last"])
+                candles.append({"time": start + row["slot"] * step, "open": opened, "high": max(opened, row["high"]), "low": min(opened, row["low"]), "close": last})
+        finally:
+            db.close()
+        return {"start": start, "step": step, "count": count, "before": before, "candles": candles}
 
     def search(self, text):
         text = text.strip()
@@ -983,11 +1062,20 @@ class Explorer:
             case ["questions"]:
                 return self.questions()
             case ["latest"]:
-                return self.latest()
+                return self.latest(None, LATEST)
+            case ["transactions"]:
+                before = query.get("before", [None])[0]
+                if before and not re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}", before):
+                    raise ValueError("before")
+                return self.latest(tuple(map(int, before.split("."))) if before else None, PAGE)
+            case ["overview"]:
+                return self.overview()
             case ["token", token, "holders"] if HASH.fullmatch(token):
                 return self.holders(token, page)
             case ["token", token, "transactions"] if HASH.fullmatch(token):
                 return self.moves(token, page)
+            case ["token", token, "prices"] if HASH.fullmatch(token):
+                return self.prices(token, query.get("range", ["day"])[0])
             case ["tokens"]:
                 return self.tokens(page, query.get("q", [""])[0][:64])
             case ["token", token] if HASH.fullmatch(token):

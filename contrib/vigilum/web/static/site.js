@@ -77,7 +77,7 @@ const scale = (pool, decimals) => { let per = 1; while (per < 1e9 && price(pool,
 const forOne = (pool, token) => { const many = 1 / price(pool, token.decimals); return `${many >= 1000 ? number(many) : digits(many)} ${token.symbol}`; };
 const priceText = (pool, token) => `1 VGLM = ${forOne(pool, token)}`;
 const priceFact = x => [t("Voor 1 VGLM", "For 1 VGLM"), forOne(x.pool, x)];
-const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))));
+const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v, more]) => el("div", {}, el("dt", {}, k), el("dd", {}, v), more ? el("dd", { className: "more" }, more) : null)));
 // Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });
 function lockState({ locks, pool }) {
@@ -107,16 +107,25 @@ function riskBox(x) {
     el("p", { className: "mute" }, t("Dit zijn feiten uit de keten, geen oordeel. Ook een token met een vaste pool kan alles van zijn waarde verliezen.", "These are facts from the chain, not a judgement. A token with a locked pool can lose all of its value too.")));
 }
 const sameName = () => el("p", {}, t("Namen zijn niet uniek. Iedereen kan een token met dezelfde naam maken. Vergelijk het hele kenmerk met dat van de maker. De sneeuwvlok wordt uit het kenmerk getekend, maar twee vlokken kunnen op elkaar lijken.", "Names are not unique. Anyone can make a token with the same name. Compare the whole id with that of its maker. The snowflake is drawn from the id, but two flakes can look alike."));
-const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }), el("div", { className: "plot" }), el("p", { className: "note" }),
-  el("p", { className: "what" }, t("Een prijs van vroeger zegt niets over later.", "A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
-const showPrice = x => {
-  const per = scale(x.pool, x.decimals);
+// The price is asked apart, for the period that the reader chose.
+const PERIODS = { hour: ["1 uur", "1 hour"], day: ["24 uur", "24 hours"], week: ["7 dagen", "7 days"], month: ["30 dagen", "30 days"], all: ["Alles", "All"] };
+let priceRange = "day", priceToken = null;
+const priceBox = () => el("section", { className: "chart", id: "price" }, el("h2", {}, t("Prijs", "Price")), el("p", { className: "big" }), el("p", { className: "small" }),
+  el("div", { className: "range", role: "group", ariaLabel: t("Periode", "Period") }, ...Object.entries(PERIODS).map(([name, text]) => el("button", { type: "button", ariaPressed: String(name === priceRange), onclick: event => {
+    priceRange = name;
+    for (const button of event.target.parentNode.children) button.ariaPressed = String(button === event.target);
+    showPrice(priceToken, true);
+  } }, t(...text)))), el("div", { className: "plot candles" }),
+  el("p", { className: "what" }, t("Groen: duurder dan aan het begin van die kaars. Rood: goedkoper. Een streepje: geen verandering. Een prijs van vroeger zegt niets over later.", "Green: more expensive than at the start of that candle. Red: cheaper. A dash: no change. A past price says nothing about later.")), el("details", {}, el("summary", {}, t("Toon als tabel", "Show as a table")), el("div", { className: "scroll" })));
+async function showPrice(x, force = false) {
+  priceToken = x;
+  const range = priceRange, per = scale(x.pool, x.decimals), prices = await api(`token/${x.id}/prices?range=${range}`).catch(() => null);
+  if (!prices || priceToken !== x || range !== priceRange || !document.getElementById("price")) return; // the reader is somewhere else by now
   showChart("price", {
-    line: true, least: 0, format: value => digits(value), column: () => `VGLM ${t("per", "per")} ${number(per)} ${x.symbol}`,
-    points: s => s.history.map(h => ({ height: h.height, value: price(h, x.decimals, per) })),
-    headline: () => [priceText(x.pool, x), t(`De lijn is de waarde van ${number(per)} ${x.symbol} in VGLM: gaat ze omhoog, dan wordt ${x.symbol} duurder. Elk punt is een blok waarin de pool veranderde`, `The line is the value of ${number(per)} ${x.symbol} in VGLM: when it goes up, ${x.symbol} gets more expensive. Each point is a block that changed the pool`)],
-  }, x);
-};
+    per: 10 ** x.decimals / 1e8 * per, format: digits, big: priceText(x.pool, x),
+    small: (now, change, step) => t(`${number(per)} ${x.symbol} = ${now} VGLM, ${change} ${prices.before === null ? "sinds de start van de pool" : "in " + PERIODS[range][0]}. Elke kaars is ${step}.`, `${number(per)} ${x.symbol} = ${now} VGLM, ${change} ${prices.before === null ? "since the pool started" : "in " + PERIODS[range][1]}. Each candle is ${step}.`),
+  }, prices, force);
+}
 const info = rows => el("dl", { className: "info" }, ...rows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
 /** Show in the menu which page this is. */
 const here = () => { for (const a of document.querySelectorAll("header nav a")) if (a.pathname === location.pathname && a.origin === location.origin && !a.hash && a.getAttribute("href") !== "/") a.setAttribute("aria-current", "page"); };

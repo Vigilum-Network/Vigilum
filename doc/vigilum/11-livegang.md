@@ -27,6 +27,16 @@ Het nieuwe blok wordt pas op de dag zelf gemaakt. Daarna worden de programma's o
 
 Een VPS 500 van netcup (2 kernen, 4 GB, 64 GB), per maand opzegbaar, voor € 9,66 per maand met btw. Zie `10-server.md`.
 
+### De servers minen niet
+
+De servers zijn startpunt en website. Ze hebben geen mijnprogramma en krijgen er ook geen:
+
+- Hetzner verbiedt minen: algemene voorwaarden 8.3 (versie 2.0.1, 17 november 2026).
+- netcup verbiedt mijndiensten: algemene voorwaarden 5.5.
+- Een gewone node noemen beide niet. Volgens berichten uit 2022 vond Hetzner toen ook nodes niet goed. **Risico:** Hetzner kan de server afsluiten. Dan draait netcup verder. Gelezen op 27 december 2026.
+
+Er moet dus altijd minstens één pc minen, anders komen er geen blokken. Bij de livegang is dat de pc van de eigenaar, tot anderen meedoen.
+
 ## 4. De downloads
 
 `contrib/vigilum/downloads.sh` maakt vier bestanden:

@@ -84,6 +84,10 @@ Staat het testnet een tijd uit, dan komen er in die tijd geen blokken bij. Na ee
 
 ## Grafieken op de website
 
+De explorer toont op de eerste pagina acht cijfers, de transacties per dag van de laatste 14 dagen, en de laatste blokken en transacties. Per blok staat er wie het maakte en wat die kreeg. Het tabblad Transacties toont alles, met van, naar, totaal en kost. `tool_vigilum_explorer.py` vergelijkt elke bladzijde met de node.
+
+De prijs van een token staat in een grafiek op tijd (`/api/token/<id>/prices?range=hour|day|week|month|all`). Elke kaars is een vast stuk tijd met begin, hoogste, laagste en einde. Zonder ruil blijft de prijs staan. De test rekent elke kaars op een andere manier na.
+
 De startpagina toont drie grafieken uit `/api/stats`:
 
 - **Tijd per blok:** het verschil tussen de tijden in twee opeenvolgende blokken, voor de laatste 60 blokken. Een nieuw netwerk begint makkelijk, dus blokken komen eerst veel te snel. De moeilijkheid verdubbelt telkens als de keten 3 uur voorloopt, tot een blok gemiddeld 1 minuut duurt.

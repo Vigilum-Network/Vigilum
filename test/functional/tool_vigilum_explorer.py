@@ -112,6 +112,91 @@ class ExplorerTest(BitcoinTestFramework):
             result = subprocess.run([sys.executable, server, "--rpc-port", "1", "--cookie", "x", "--database", "x", "--swap-port", "1", *extra], capture_output=True, text=True)
             assert_equal((result.returncode, error in result.stderr), (2, True))
 
+    def check_prices(self, node, token, heights):
+        """The candles are those of the pool in the blocks with these heights. Calculated here in another way."""
+        import sqlite3
+        def states():
+            found = []
+            for height in heights:
+                block = node.getblock(node.getblockhash(height))
+                pool = next(o["pool"] for o in self.ask("/api/tx/" + block["tx"][-1])["outputs"] if o["pool"])
+                value = next(o["value"] for o in self.ask("/api/tx/" + block["tx"][-1])["outputs"] if o["pool"])
+                found.append((height, times.get(height, block["time"]), value / int(pool["units"])))
+            return found
+
+        def check(name):
+            answer = self.ask(f"/api/token/{token}/prices?range={name}")
+            start, step, end = answer["start"], answer["step"], answer["start"] + answer["step"] * answer["count"]
+            assert start % step == 0 and end - step <= time.time() + 1 and time.time() - 5 <= end
+            assert answer["count"] <= 96
+            last, expected = None, {}
+            for _, when, price in states():
+                if when < start:
+                    last = price
+                    continue
+                slot = min((when - start) // step, answer["count"] - 1) * step + start
+                candle = expected.setdefault(slot, {"time": slot, "open": last or price, "high": last or price, "low": last or price})
+                candle["high"], candle["low"], candle["close"] = max(candle["high"], price), min(candle["low"], price), price
+                last = price
+            assert_equal(answer["candles"], list(expected.values()))
+            return answer
+        times = {}
+        for name in ("hour", "day", "week", "month", "all"):
+            assert check(name)["candles"]
+        assert_equal(check("all")["before"], None)
+        assert_equal(self.ask(f"/api/token/{token}/prices?range=year", code=400), {"error": "bad request"})
+        if len(heights) > 1:
+            # As if the pool started three hours ago: then the last hour begins with the price of before.
+            db = sqlite3.connect(self.database)
+            real = db.execute("SELECT time FROM blocks WHERE height = ?", (heights[0],)).fetchone()[0]
+            for change in (3 * 3600, 40 * 86400):
+                times[heights[0]] = real - change
+                db.execute("UPDATE blocks SET time = ? WHERE height = ?", (times[heights[0]], heights[0]))
+                db.commit()
+                hour, everything = check("hour"), check("all")
+                assert_equal((hour["before"], len(hour["candles"])), (states()[0][2], 1))
+                assert_equal((everything["before"], len(everything["candles"])), (None, 2))
+                check("week")
+            db.execute("UPDATE blocks SET time = ? WHERE height = ?", (real, heights[0]))
+            db.commit()
+            db.close()
+
+    def check_overview(self, node):
+        """The lists of blocks and transactions are those of the node, on every page."""
+        found, cursor = [], None
+        while True:
+            page = self.ask("/api/transactions" + (f"?before={cursor}" if cursor else ""))
+            assert len(page["transactions"]) <= 25
+            found += page["transactions"]
+            cursor = page["next"]
+            if not cursor:
+                break
+        expected, users = [], 0
+        for height in range(node.getblockcount(), 0, -1):
+            block = node.getblock(node.getblockhash(height), 2)
+            reward = block["tx"][0]
+            mine = self.ask(f"/api/block/{height}")
+            assert_equal(mine["reward"], sum(int(o["value"] * COIN) for o in reward["vout"]))
+            assert mine["miner"] in [o["scriptPubKey"].get("address") for o in reward["vout"]]
+            assert_equal((mine["transactions"][0]["kind"], mine["transactions"][0]["fee"], mine["transactions"][0]["from"]), ("reward", None, []))
+            expected += [(tx["txid"], height, int(tx["fee"] * COIN)) for tx in reversed(block["tx"][1:])]
+        assert_equal([(x["txid"], x["height"], x["fee"]) for x in found], expected)
+        for x in found:
+            whole = self.ask("/api/tx/" + x["txid"])
+            assert_equal(x["value"], sum(o["value"] for o in whole["outputs"]))
+            assert set(x["from"]) <= {i.get("address") or (i.get("token") or {}).get("address") for i in whole["inputs"]}
+            assert set(x["to"]) <= {o.get("address") or (o.get("token") or {}).get("address") for o in whole["outputs"]}
+            users += not whole["settlement"]
+        blocks = self.ask("/api/blocks")["blocks"][0]
+        assert_equal((blocks["miner"], blocks["reward"]), tuple(self.ask(f"/api/block/{blocks['height']}")[key] for key in ("miner", "reward")))
+        self.wait_until(lambda: self.ask("/api/overview")["day_transactions"] == users)
+        overview, tokens = self.ask("/api/overview"), self.ask("/api/tokens")["tokens"]
+        assert_equal((overview["tokens"], overview["pools"]), (len(tokens), sum(1 for x in tokens if x["pool"])))
+        assert_equal(overview["day_blocks"], node.getblockcount())
+        assert_equal(len(self.ask("/api/network?range=fortnight")["points"]), 14)
+        for bad in ("x", "1", "1.x", "-1.0", "1.2.3"):
+            self.ask("/api/transactions?before=" + bad, code=400)
+
     def check_lists(self, node, token, supply):
         """All holders and all transactions of a token, compared with the blocks of the node."""
         owned, moves = {}, {}
@@ -295,7 +380,8 @@ class ExplorerTest(BitcoinTestFramework):
         mine = self.ask(f"/api/address/{owner}/coins")
         assert_equal((mine["coins"], [(c["txid"], c["token"], c["units"]) for c in mine["tokens"]]), ([], [(sent, token, "150")]))
         facts = self.ask(f"/api/token/{token}")
-        assert_equal([facts[key] for key in ("symbol", "name", "decimals", "supply", "pool", "history", "waiting")], ["ICE", "Ice token", 2, "100000", None, [], []])
+        assert_equal([facts[key] for key in ("symbol", "name", "decimals", "supply", "pool", "waiting")], ["ICE", "Ice token", 2, "100000", None, []])
+        assert_equal(self.ask(f"/api/token/{token}/prices", code=404), {"error": "not found"})
         assert_equal([h["units"] for h in facts["holders"]], ["99850", "150"])
         assert_equal(facts["holders"][1]["address"], owner)
         self.check_lists(node, token, 100_000)
@@ -330,8 +416,7 @@ class ExplorerTest(BitcoinTestFramework):
             facts, pool = self.ask(f"/api/token/{token}"), node.getpool(token)
             now = {"coins": int(pool["coins"] * COIN), "units": pool["units"], "shares": pool["shares"]}
             assert_equal((facts["pool"], facts["share"], facts["waiting"]), (now, pool["share_id"], []))
-            assert_equal([h["height"] for h in facts["history"]], points)
-            assert_equal({key: facts["history"][-1][key] for key in now}, now)
+            self.check_prices(node, token, points)
             assert_equal(sum(int(h["units"]) for h in facts["share_holders"]), int(pool["shares"]) - 1000)
             assert_equal([t["pool"] for t in self.ask("/api/tokens")["tokens"]], [now])
             assert_equal(self.ask(f"/api/token/{pool['share_id']}")["shares_of"], token)
@@ -347,6 +432,9 @@ class ExplorerTest(BitcoinTestFramework):
         self.wait_for_tip()
         self.check_all_coins()
         check_pool([start] + [h for h in (start + 1, start + 2) if len(node.getblock(node.getblockhash(h))["tx"]) > 1])
+
+        self.log.info("The lists on the first pages of the explorer")
+        self.check_overview(node)
 
         self.log.info("Long lists of holders and transactions")
         for _ in range(6): # together more than a page

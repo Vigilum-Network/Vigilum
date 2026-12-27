@@ -150,7 +150,7 @@ Opdrachten: zie [01-wallet.md](01-wallet.md).
 
 ### Ruilsite en explorer
 
-Ruilen gebeurt op een aparte site: zie [06-ruilsite.md](06-ruilsite.md). De explorer toont per token alle houders, alle transacties, de prijs en de pool. Tekenen gebeurt in de
+Ruilen gebeurt op een aparte site: zie [06-ruilsite.md](06-ruilsite.md). De explorer toont per token alle adressen met dat token (één persoon kan er meer hebben), alle transacties, de prijs en de pool. Tekenen gebeurt in de
 extensie: zie [04-extensie.md](04-extensie.md). De volgorde van de lijst is hoeveel VGLM er in de pool zit; dat is geen aanbeveling.
 Eén persoon kan zijn tokens over veel adressen spreiden. De lijst van bezitters toont dus het kleinste deel dat iemand kan hebben, niet het grootste.
 

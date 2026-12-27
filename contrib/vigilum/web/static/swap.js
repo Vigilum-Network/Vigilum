@@ -93,7 +93,7 @@
     const input = el("input", { maxLength: 64, value: text, autocomplete: "off", spellcheck: false, placeholder: t("Symbool of kenmerk", "Symbol or id") });
     input.setAttribute("aria-label", input.placeholder);
     const search = el("form", { onsubmit: e => { e.preventDefault(); location.hash = "#/search/" + encodeURIComponent(input.value.trim()); } }, input, el("button", {}, t("Zoek", "Search")));
-    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Houders", "Holders"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? priceText(x.pool, x) : t("nog geen pool", "no pool yet"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"]))
+    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Adressen", "Addresses"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? priceText(x.pool, x) : t("nog geen pool", "no pool yet"), number(x.holder_count), x.pool ? coins(x.pool.coins, true) : "–"]))
         : el("p", {}, text ? t("Geen token met dit symbool of kenmerk.", "No token with this symbol or id.") : t("Er zijn nog geen tokens.", "There are no tokens yet.")),
       tokens.length === 25 && !text ? el("p", {}, el("a", { className: "go", href: `#/page/${page + 1}` }, t("Volgende", "Next"))) : null,
       el("p", {}, t("De volgorde is alleen hoeveel VGLM er in de pool zit. Dat zegt niet of een token te vertrouwen is.", "The order is only how much VGLM is in the pool. That does not say whether a token can be trusted.")), sameName()];
@@ -127,7 +127,7 @@
     const fill = () => {
       const supply = x.supply;
       const row = (h, whole) => [el("span", {}, el("a", { href: explorer("address/" + h.address), className: "id" }, shortId(h.address)), " ", untilTag(h.until)), percent(h.units, whole)];
-      live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], [t("Houders", "Holders"), number(x.holder_count)]])
+      live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], [t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")]])
         : el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price.")));
       const owned = [t("Eigenaar", "Owner")], part = [t("Deel", "Part"), "num"], shares = x.pool ? BigInt(x.pool.shares) : 0n;
       below.replaceChildren(el("h2", { className: "gap" }, t("Wie heeft het meeste?", "Who has the most?")),

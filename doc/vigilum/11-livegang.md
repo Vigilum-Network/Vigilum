@@ -63,7 +63,7 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 
 1. De keuzes uit deel 1.
 2. Tweede server huren (eigenaar) en afgesloten inrichten: klaar op 27 december 2026.
-3. Meldingen instellen in de app ntfy (gekozen op 26 december 2026). De eigenaar zet de geheime naam van het kanaal zelf op de server, met `knoppen/meldingen.cmd`.
+3. Meldingen instellen in de app ntfy (gekozen op 26 december 2026). De eigenaar zet de geheime naam van het kanaal zelf op de server, met `knoppen/meldingen.cmd`. Klaar op 27 december 2026: van beide servers kwam een testbericht aan op de telefoon. De bewaking zelf gaat pas aan bij de livegang.
 4. Alles nog eens samen testen, met beide servers.
 
 **De dag zelf, na "zet het testnet live"**

@@ -19,4 +19,15 @@ const table = [1, 2, 10, 20, 30, 40, 54].map(y => { const q = years[y - 1]; cons
 const page = fs.readFileSync("text.html", "utf8").replace("{{CHART}}", svg).replace("{{TABLE}}", table);
 if (page.includes("{{")) throw Error("placeholder");
 fs.writeFileSync("how-vigilum-works.html", page);
+// The same text as a page of the website, that has its own header, footer and style. Its rules allow no style in the page.
+const body = page.slice(page.indexOf("</div></div>") + 12, page.indexOf("</body>")).trim().replace(/ style="[^"]*"/g, "").replace(/<table[\s\S]*?<\/table>/g, t => `<div class="scroll">${t}</div>`);
+const [, title, under] = page.match(/<h1>(.*?)<\/h1><p>(.*?)<\/p>/);
+const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover"><meta name="theme-color" content="#020a18"><link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css"><script src="/site.js"></script><title>${title}</title><meta name="description" content="The rules of Vigilum in plain language: mining, coins and fees, signatures, tokens, voting and risks."></head><body>`;
+fs.writeFileSync("../../../contrib/vigilum/web/static/document.html", `${head}
+<!-- header -->
+<main><section class="band doc"><div class="in"><h1>${title}</h1><p class="mute">${under}</p>
+${body}</div></section></main>
+<!-- footer -->
+</body></html>
+`);
 console.log(table.replace(/<\/tr>/g, "\n").replace(/<[^>]+>/g, " "));

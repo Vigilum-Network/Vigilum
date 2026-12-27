@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json"}
-PAGES = {"/": "index.html", "/explorer": "explorer.html", **{f"/{name}": f"{name}.html" for name in ("dao", "network", "coins", "trade", "how", "join", "privacy")}}
+PAGES = {"/": "index.html", "/explorer": "explorer.html", **{f"/{name}": f"{name}.html" for name in ("dao", "network", "coins", "trade", "how", "document", "join", "privacy")}}
 PARTS = {b"<!-- header -->": "header.html", b"<!-- footer -->": "footer.html"} # the same on all pages
 SWAP_PAGES = {"/": "swap.html"} # of a swap site, that can run beside this one or alone
 HASH = re.compile(r"[0-9a-f]{64}")

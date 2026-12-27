@@ -17,7 +17,7 @@ let timer = 0;
 let screen = 0;
 export const current = () => screen; // changes with every screen
 export const later = (work, wait) => { timer = setTimeout(work, wait); };
-export const go = {}; // the way back: go.home()
+export const go = { busy: 0 }; // the way back: go.home(), and after sending: go.done(). busy: how many forms are at work
 
 export const t = (nl, en) => root.lang === "nl" ? nl : en;
 export const el = (tag, props = {}, ...children) => {
@@ -92,9 +92,11 @@ export function form(parts, text, action, back) {
       event.preventDefault();
       if (submit.disabled) return;
       submit.disabled = true;
+      ++go.busy;
       error.textContent = "";
       submit.textContent = t("Even geduld…", "One moment…");
       try { await action(message => { submit.textContent = message; }); } catch (e) { error.textContent = explain(e); }
+      --go.busy;
       submit.textContent = text;
       submit.disabled = false;
     },
@@ -107,6 +109,6 @@ export function review(plan, lines, notes, after, back) {
   show(el("h1", {}, t("Klopt dit?", "Is this right?")), el("dl", { className: "box" }, ...lines.flatMap(([name, value, cls]) => [el("dt", {}, name), el("dd", { className: cls || "" }, value)])),
     form([...notes, secret.label], t("Ondertekenen", "Sign"), async say => {
       const txid = await wallet.pay(plan, secret.input.value, (part, all) => { if (all > 1) say(t(`Deel ${part} van ${all}…`, `Part ${part} of ${all}…`)); });
-      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, after), plan.bioFailed ? el("p", { className: "error" }, t("De tekst over je token is niet bewaard. Open je token zo meteen en kies Tekst aanpassen.", "The text about your token was not saved. Open your token in a moment and choose Change the text.")) : null, el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), go.home, true));
+      show(el("h1", { className: "good" }, t("Verstuurd", "Sent")), el("p", {}, after), plan.bioFailed ? el("p", { className: "error" }, t("De tekst over je token is niet bewaard. Open je token zo meteen en kies Tekst aanpassen.", "The text about your token was not saved. Open your token in a moment and choose Change the text.")) : null, el("p", { className: "id box", id: "sent" }, txid), button(t("Klaar", "Done"), go.done, true));
     }, back));
 }

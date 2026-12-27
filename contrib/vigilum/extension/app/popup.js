@@ -188,8 +188,13 @@ function remove() {
 root.lang = "en";
 document.getElementById("warn").textContent = t("Niet geauditeerd. Alleen voor testmunten zonder waarde.", "Not audited. Only for test coins without value.");
 root.classList.toggle("tab", location.hash === "#tab");
+go.home = go.done = home;
+if (location.hash.startsWith("#ask=")) {
+  // A site opened this window. It closes when you are done, or when you click on a button of a site again. Never while it is signing or sending.
+  go.done = async () => chrome.tabs.remove((await chrome.tabs.getCurrent()).id);
+  chrome.runtime.onMessage.addListener((message, sender) => { if (message === "another" && sender.id === chrome.runtime.id && !sender.tab && !go.busy) go.done(); });
+}
 await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
-go.home = home;
 if (!await wallet.load()) welcome(); else {
   const request = new URLSearchParams(location.hash.slice(1));
   if (request.get("ask") === "vote" && request.get("question")) questionScreen(request.get("question"), request.get("from"));

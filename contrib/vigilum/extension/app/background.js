@@ -11,6 +11,7 @@ chrome.runtime.onMessage.addListener(async (message, sender) => {
   // The browser says which site this is, not the site itself. A page that was open when you took back your permission stops here.
   const { protocol, hostname, origin } = new URL(sender.url);
   if (!(await allowedSites()).includes(`${protocol}//${hostname}/*`)) return;
+  await chrome.runtime.sendMessage("another").catch(() => {}); // the window of an earlier click closes, if there is one
   chrome.windows.create({ url: chrome.runtime.getURL(`popup.html#${message}&from=${encodeURIComponent(origin)}`), type: "popup", width: 420, height: 760 });
 });
 

@@ -346,7 +346,7 @@ async function changeBio(id) {
   about.input.value = facts.bio;
   show(el("h1", {}, t("Tekst aanpassen", "Change the text")), box(identity(facts)), form([about.label, el("p", {}, t("Dit kost niets. Je ondertekent met de sleutel waarmee je dit token gestart hebt.", "This costs nothing. You sign with the key that launched this token.")), secret.label], t("Ondertekenen", "Sign"), async () => {
     await wallet.setBio(id, about.input.value, secret.input.value);
-    show(el("h1", { className: "good" }, t("Bewaard", "Saved")), el("p", {}, t("Je tekst staat nu bij je token.", "Your text is now with your token.")), button(t("Klaar", "Done"), go.home, true));
+    show(el("h1", { className: "good" }, t("Bewaard", "Saved")), el("p", {}, t("Je tekst staat nu bij je token.", "Your text is now with your token.")), button(t("Klaar", "Done"), go.done, true));
   }, go.home));
 }
 

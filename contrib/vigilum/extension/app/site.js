@@ -7,6 +7,8 @@
 // page cannot click.
 if (!document.documentElement.dataset.vigilumWallet) document.addEventListener("click", event => {
   const asked = event.isTrusted && event.target instanceof Element && event.target.closest("[data-vigilum]");
-  if (asked) chrome.runtime.sendMessage(asked.dataset.vigilum);
+  if (!asked) return;
+  if (chrome.runtime?.id) chrome.runtime.sendMessage(asked.dataset.vigilum);
+  else if (confirm("The Vigilum wallet was updated. Reload this page to use it?")) location.reload(); // this script is of the old version
 }, true);
 document.documentElement.dataset.vigilumWallet = "1";

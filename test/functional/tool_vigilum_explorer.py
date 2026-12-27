@@ -117,7 +117,7 @@ class ExplorerTest(BitcoinTestFramework):
         node.createwallet("w")
         self.site = node.get_wallet_rpc("w").getnewaddress() # of the swap site
         self.check_swap_settings(server)
-        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--miner-names", str(self.miner_names), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
+        self.server = subprocess.Popen([sys.executable, server, "--port", str(self.port), "--swap-port", str(self.swap_port), "--swap-address", self.site, "--swap-url", "http://localhost:8055/", "--treasury-notes", str(self.notes), "--miner-addresses", str(self.miners), "--miner-names", str(self.miner_names), "--rpc-port", str(rpc_port(0)), "--interval", "0.2",
                                         "--cookie", str(node.chain_path / ".cookie"), "--database", self.database], stdout=subprocess.DEVNULL)
         try:
             self.run_explorer(node)
@@ -127,7 +127,7 @@ class ExplorerTest(BitcoinTestFramework):
 
     def check_swap_settings(self, server):
         self.log.info("A swap site does not start with a wrong address or name")
-        for extra, error in (([], "--swap-address"), (["--swap-address", "x"], "--swap-address"), (["--swap-address", self.site, "--swap-name", "Nobody"], "swap-sites.json")):
+        for extra, error in (([], "--swap-address"), (["--swap-address", "x"], "--swap-address"), (["--swap-address", self.site, "--swap-name", "Nobody"], "swap-sites.json"), (["--swap-address", self.site, "--swap-url", "javascript:alert(1)"], "--swap-url")):
             result = subprocess.run([sys.executable, server, "--rpc-port", "1", "--cookie", "x", "--database", "x", "--swap-port", "1", *extra], capture_output=True, text=True)
             assert_equal((result.returncode, error in result.stderr), (2, True))
 
@@ -470,6 +470,7 @@ class ExplorerTest(BitcoinTestFramework):
 
         self.log.info("The swap site: its own page and fee, the same data")
         site = self.ask("/site.json", port=self.swap_port)
+        assert_equal([s["url"] for s in json.loads(self.ask("/swap-sites.json"))], ["http://localhost:8055/"]) # what --swap-url says
         assert_equal({**json.loads(site), "explorer": None}, {"name": "ArcticOwl", "rate": 20, "launch": 540_000_000, "chain": 1_000_000_000, "address": self.site, "explorer": None})
         assert b"swap.js" in self.ask("/", port=self.swap_port)
         assert_equal(self.ask("/api/tokens", port=self.swap_port), self.ask("/api/tokens"))

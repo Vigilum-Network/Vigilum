@@ -5,11 +5,12 @@ Wants=vigilum-node.service
 
 [Service]
 # CONTACT=--contact somebody@example.org
+# SWAP=--swap-port 8055 --swap-address <who gets the fee> --treasury-notes /etc/vigilum/treasury-notes.json
 EnvironmentFile=-/etc/vigilum/site.conf
 # Another user than the node, that can only read the cookie of the node.
 User=vigilum-site
 Group=vigilum
-ExecStart=/usr/bin/python3 -I /opt/vigilum/web/server.py --behind-proxy --rpc-port 15453 --cookie /run/vigilum/cookie --database /var/lib/vigilum-site/explorer.sqlite --questions /etc/vigilum/questions.json --hidden-bios /etc/vigilum/hidden-bios --downloads /opt/vigilum/downloads $CONTACT
+ExecStart=/usr/bin/python3 -I /opt/vigilum/web/server.py --behind-proxy --rpc-port 15453 --cookie /run/vigilum/cookie --database /var/lib/vigilum-site/explorer.sqlite --questions /etc/vigilum/questions.json --hidden-bios /etc/vigilum/hidden-bios --downloads /opt/vigilum/downloads --explorer-url https://vigilum.network $CONTACT $SWAP
 StateDirectory=vigilum-site
 StateDirectoryMode=0700
 Restart=on-failure

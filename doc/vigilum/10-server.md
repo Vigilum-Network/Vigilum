@@ -70,6 +70,8 @@ Getest met `contrib/vigilum/test-internet.py`: twee startpunten en drie huizen a
 - De eigenaar maakte zijn sleutel op 27 december 2026. Het openbare deel staat in `contrib/vigilum/vigilum-signers`. Controlegetal: `SHA256:uEPZ6tCkRhvdPsyP21HBzl7TmvvKSEyI1CX4cwZNF2g`.
 - Zet het controlegetal van die sleutel ook op andere plaatsen, zoals GitHub en X. Wie de site overneemt, kan daar anders zijn eigen sleutel tonen.
 - Deze handtekening (Ed25519) is niet bestand tegen een grote kwantumcomputer. Dat raakt alleen de downloads, niet de munten: transacties gebruiken ML-DSA-44.
+- **ArcticOwl** draait mee op `arcticowl.vigilum.network`. Zet in `/etc/vigilum/site.conf` de regel `SWAP=--swap-port 8055 --swap-address <adres voor de kost> --treasury-notes /etc/vigilum/treasury-notes.json`. Zonder die regel is er geen ruilsite. Op de server staat alleen het adres, nooit een sleutel.
+- Teksten over tokens staan in `/var/lib/vigilum-site/explorer.sqlite-bios`. Maak daar een back-up van: ze staan niet op de keten, en alleen op de server waar ze naartoe gestuurd zijn. Een tekst verbergen: zet het kenmerk van het token op een regel in `/etc/vigilum/hidden-bios`.
 - Het contactadres op de pagina "Privacy" komt uit `/etc/vigilum/site.conf`, met de regel `CONTACT=--contact naam@voorbeeld.org`.
 - De site onthoudt een internetadres alleen in het werkgeheugen, tot de limiet van die bezoeker weer vol is. Het logboek van Caddy laat adressen weg. Verander je dat, pas dan ook de privacytekst aan.
 

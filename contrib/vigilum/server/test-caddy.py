@@ -47,9 +47,9 @@ try:
     N=["-regtest",f"-datadir={T}/node","-rpcport=19999"]
     subprocess.run([B+"/vigilumd",*N,"-daemonwait","-listen=0","-testmldsa","-disablewallet"],check=True,stdout=subprocess.DEVNULL)
     subprocess.run([B+"/vigilum-cli",*N,"generatetodescriptor","5","raw(0020"+"11"*32+")#"+run(B+"/vigilum-cli",*N,"getdescriptorinfo","raw(0020"+"11"*32+")").stdout.split('"checksum": "')[1][:8]],check=True,stdout=subprocess.DEVNULL)
-    ps.append(subprocess.Popen([sys.executable,"-I",S+"/web/server.py","--behind-proxy","--rpc-port","19999","--cookie",T+"/node/regtest/.cookie","--database",T+"/x.sqlite","--interval","1"],stdout=subprocess.DEVNULL,stderr=open(T+"/site.log","w")))
+    ps.append(subprocess.Popen([sys.executable,"-I",S+"/web/server.py","--behind-proxy","--rpc-port","19999","--cookie",T+"/node/regtest/.cookie","--database",T+"/x.sqlite","--interval","1","--swap-port","8055","--swap-address","bcrt1q"+"q"*52,"--explorer-url","https://"+H],stdout=subprocess.DEVNULL,stderr=open(T+"/site.log","w")))
     conf=open(S+"/server/Caddyfile").read().replace("admin off","admin off\n\tskip_install_trust"); open(T+"/Caddyfile","w").write(conf)
-    env={**os.environ,"XDG_DATA_HOME":T+"/d","XDG_CONFIG_HOME":T+"/c","VIGILUM_SITE":H,"VIGILUM_WWW":"www."+H,"VIGILUM_DOWNLOADS":T+"/downloads"}
+    env={**os.environ,"XDG_DATA_HOME":T+"/d","XDG_CONFIG_HOME":T+"/c","VIGILUM_SITE":H,"VIGILUM_WWW":"www."+H,"VIGILUM_SWAP":"swap."+H,"VIGILUM_DOWNLOADS":T+"/downloads"}
     os.mkdir(T+"/downloads"); open(T+"/downloads/a.zip","wb").write(os.urandom(20_000_000)); open(T+"/outside","w").write("secret")
     ps.append(subprocess.Popen([CADDY,"run","--config",T+"/Caddyfile","--adapter","caddyfile"],env=env,stdout=subprocess.DEVNULL,stderr=open(T+"/caddy.log","w")))
     for _ in range(40):
@@ -61,6 +61,11 @@ try:
     ok("rules for browsers",all(x in head for x in("strict-transport-security: max-age=31536000","content-security-policy: default-src 'self'","x-content-type-options: nosniff")) and "\nserver:" not in head)
     h=curl("-D","-","-o","/dev/null",scheme="http"); ok("http goes to https","308" in h and f"https://{H}/" in h.lower())
     h=curl("-D","-","-o","/dev/null",host="www."+H,url="/dao"); ok("www goes to the ordinary name"," 301" in h and "https://vigilum.network/dao" in h)
+    h=curl("-D","-",host="swap."+H); low=h.lower(); ok("the swap site has a name of its own"," 200" in low.split("\n")[0] and "swap.js" in h and "strict-transport-security" in low and "content-security-policy" in low)
+    ok("its fee and its explorer",all(x in curl(host="swap."+H,url="/site.json") for x in('"ArcticOwl"','"https://'+H+'"')) and code(host="swap."+H,url="/api/tokens")=="200" and code(host="swap."+H,url="/explorer")=="404")
+    ok("a text about a token reaches the site",code("--data-binary","{}",host="swap."+H,url="/api/bio")=="400" and "bad request" in curl("--data-binary","{}",host="swap."+H,url="/api/bio"))
+    h=curl("-D","-","-o","/dev/null",host="swap."+H,scheme="http"); ok("http goes to https there too","308" in h and "https://swap."+H+"/" in h.lower())
+    ok("the list links to it",'"https://arcticowl.vigilum.network/"' in curl(url="/swap-sites.json"))
     for v,good in(("-tls1_1",False),("-tls1_2",True),("-tls1_3",True)):
         r=subprocess.run(["openssl","s_client","-connect","127.0.0.1:443","-servername",H,v],input="",capture_output=True,text=True); ok(f"{v[1:]} {'allowed' if good else 'refused'}",("Cipher is TLS" in r.stdout or "Cipher is ECDHE" in r.stdout)==good)
     h=curl("-D","-","-o",T+"/a.zip",url="/download/a.zip").lower(); ok("a download","content-disposition: attachment" in h and "nosniff" in h and open(T+"/a.zip","rb").read()==open(T+"/downloads/a.zip","rb").read())

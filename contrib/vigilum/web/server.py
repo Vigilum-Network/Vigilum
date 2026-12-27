@@ -295,6 +295,7 @@ class RPC:
 
 class Explorer:
     def __init__(self, rpc, database):
+        self.swap_list = None # the list of swap sites, if it is not the file
         self.rpc = rpc
         self.database = str(database)
         self.lock = threading.Lock() # one writer
@@ -1383,7 +1384,7 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
             # Only files directly in the folder, by exact name.
             if name not in {f.name for f in STATIC.iterdir()} or file.suffix not in TYPES or file.suffix == ".html" and url.path not in pages:
                 return self.reply(404, b"Not found", "text/plain")
-            body = file.read_bytes()
+            body = explorer.swap_list if name == "swap-sites.json" and explorer.swap_list else file.read_bytes()
             for mark, part in PARTS.items() if file.suffix == ".html" else ():
                 if mark in body:
                     body = body.replace(mark, (STATIC / part).read_bytes())
@@ -1444,6 +1445,7 @@ def main():
     parser.add_argument("--swap-port", type=int, help="also start a swap site on this port, that asks a fee")
     parser.add_argument("--swap-address", help="who gets the fee of the swap site. Only an address: never put a key on a server")
     parser.add_argument("--swap-name", help="which swap site of static/swap-sites.json this is; the first by default")
+    parser.add_argument("--swap-url", help="where visitors find the swap site, if that is not what static/swap-sites.json says")
     parser.add_argument("--miner-addresses", type=Path, help="a file with the addresses of the miner on this computer, to show what it earned")
     parser.add_argument("--miner-names", type=Path, help="a file with names of other miners: an address and a name on each line")
     parser.add_argument("--treasury-notes", type=Path, help="a file with what payments of the swap site were for: {txid: {nl: text, en: text}}")
@@ -1463,6 +1465,11 @@ def main():
     explorer = Explorer(RPC(args.rpc_host, args.rpc_port, args.cookie), args.database)
     explorer.bios = Bios(args.bios or args.database + "-bios", args.hidden_bios)
     explorer.miners_file, explorer.names_file, explorer.questions_file = args.miner_addresses, args.miner_names, args.questions
+    if site and args.swap_url:
+        if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/", args.swap_url):
+            parser.error("--swap-url must look like https://swap.example.org/")
+        sites = json.loads((STATIC / "swap-sites.json").read_text(encoding="utf-8"))
+        explorer.swap_list = json.dumps([{**s, "url": args.swap_url} if s["name"] == site["name"] else s for s in sites]).encode()
     if site and site["address"]:
         explorer.names, explorer.notes_file = [treasury(site)], args.treasury_notes
     threading.Thread(target=explorer.follow, args=(args.interval,), daemon=True).start()

@@ -122,6 +122,7 @@ De site toont de tekst als gewone tekst: geen opmaak en geen links. Eronder staa
 - Naam en kosten staan in `contrib/vigilum/web/static/swap-sites.json`. `rate` is in stappen van 0,01%, `launch` in de kleinste eenheid. Beide mogen 0 zijn.
 - Dezelfde lijst staat op de site van de keten. Een andere ruilsite komt er met één regel bij.
 - Op de server staat alleen het adres, nooit een sleutel. Op het testnet maakt `testnet.sh` dat adres één keer aan in een aparte wallet `treasury`.
+- `--swap-url` is het adres waar bezoekers de ruilsite vinden, als dat anders is dan in die lijst. Zo verwijst je eigen testnet naar je eigen pc.
 - `--treasury-notes` is het bestand met de uitleg bij betalingen.
 - `--bios` is het bestand met de teksten over tokens. Zonder deze keuze staat het naast de index, met `-bios` erachter.
 - `--hidden-bios` is een bestand met de kenmerken van tokens waarvan deze site de tekst niet toont. Eén per regel, zonder herstart.

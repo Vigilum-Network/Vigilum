@@ -57,8 +57,8 @@
 	redir https://vigilum.network{uri} permanent
 }
 
-# A swap site gets a name of its own:
-# swap.example.org {
-# 	import vigilum
-# 	reverse_proxy 127.0.0.1:8055
-# }
+# The swap site has a name of its own, so that a wallet can allow it apart from the explorer.
+{$VIGILUM_SWAP:arcticowl.vigilum.network} {
+	import vigilum
+	reverse_proxy 127.0.0.1:8055
+}

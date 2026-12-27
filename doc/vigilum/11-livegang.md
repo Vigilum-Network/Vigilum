@@ -12,6 +12,7 @@ Niets hiervan gaat online tot de eigenaar uitdrukkelijk zegt: "zet het testnet l
 | Wie is het tweede startpunt? | Een tweede server bij netcup, klaar en afgesloten |
 | Waar kunnen mensen een lek melden? | contact@vigilum.network |
 | Mag de naam? | Geen merk met precies de naam "Vigilum" gevonden bij EUIPO en BOIP (27 december 2026). Namen die erop lijken zijn niet onderzocht, en een jurist heeft er niet naar gekeken |
+| Gaat ArcticOwl mee? | Ja, gekozen op 27 december 2026, op `arcticowl.vigilum.network` |
 | Waar komt de broncode? | De GitHub-organisatie `Vigilum-Network`. Er staat nog niets in |
 
 ## 2. Waarom een nieuw eerste blok
@@ -76,8 +77,9 @@ Klaar sinds 26 december 2026: de downloadpagina, de privacytekst en de bewaking.
 3. **Servers.** Op elke server: `systemctl stop vigilum-site vigilum-node`, de map `/var/lib/vigilum/testnet4` weg, en `contrib/vigilum/server/install.sh <map met programma's>`. De explorer maakt zijn eigen lijst vanzelf opnieuw. Controleer op beide `getblockhash 0`: dat moet het nieuwe eerste blok zijn.
 4. **Eigenaar ondertekent de downloads** met `knoppen/ondertekenen.cmd`. Daarna in `/opt/vigilum/downloads` op beide servers.
 5. **Verbinden.** Regel `connect=` weg uit `/etc/vigilum/vigilum.conf`, node herstarten, en poort 15454 open voor iedereen.
-6. **DNS bij Porkbun:** `vigilum.network` en `www` naar de eerste server, `seed` en `x9.seed` naar beide.
+6. **DNS bij Porkbun:** `vigilum.network`, `www` en `arcticowl` naar de eerste server, `seed` en `x9.seed` naar beide.
 7. **Website.** Poorten 80 en 443 open, dan `systemctl enable --now caddy`.
+   Vooraf maakt de eigenaar op zijn pc het adres voor de kost van ArcticOwl (`treasury.py address`, met de node van het nieuwe net). Dat komt in `SWAP=` in `/etc/vigilum/site.conf`.
 8. **Eerste miner.** De pc van de eigenaar start met de download van de site. Na een halve minuut maakt hij blok 1.
 9. **Van buiten testen:** site, extensie, betaling, en een node van iemand anders.
 10. **Bewaking** op beide servers, die ook naar elkaar kijken: `WATCH=--site http://127.0.0.1:8054 --site https://vigilum.network --node <andere server>:15454 --disk /var/lib`, dan `systemctl enable --now vigilum-monitor.timer`.
@@ -120,5 +122,5 @@ De hele dag is geoefend met een proefketen op beide servers. De poorten 80, 443 
 
 - Een testnet met munten zonder waarde geeft minder risico, maar beloof nooit dat testmunten later iets waard worden.
 - Zeg niets over een notering op een beurs. Volgens de notities in `00-ontwerp.md` kan dat de vrijstelling voor gemijnde munten onder MiCA doen vervallen.
-- De ruilsite met een kost per ruil is een apart punt. Zet die niet mee openbaar voor een jurist ernaar keek.
+- De ruilsite met een kost per ruil is een apart punt. Advies was: eerst een jurist. De eigenaar koos op 27 december 2026 om ArcticOwl toch mee openbaar te zetten op het testnet, waar munten geen waarde hebben. Voor het mainnet geldt het advies nog steeds.
 - Vóór het mainnet: minstens één gesprek met een jurist.

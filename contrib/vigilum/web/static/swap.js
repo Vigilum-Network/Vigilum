@@ -98,6 +98,11 @@
     return { calculate, box: el("section", { className: "calc" }, el("form", { onsubmit: e => e.preventDefault() }, ...above, label(t("Wat wil je doen?", "What do you want to do?"), kind), pair, give, have), result, go) };
   }
 
+  // What was burned does not count: nobody can ever use it.
+  const supplyFact = x => {
+    const whole = units => decimal(units / 10n ** BigInt(x.decimals), 0), made = BigInt(x.supply), left = made - BigInt(x.burned || 0);
+    return [["Supply", whole(left), left < made ? t(`er zijn er ${whole(made)} gemaakt; bijmaken kan nooit`, `${whole(made)} were made; more can never be made`) : t("bijmaken kan nooit", "more can never be made")]];
+  };
   const band = (...parts) => el("section", { className: "band" }, el("div", { className: "in" }, ...parts));
   const cell = x => el("span", { className: "token" }, badge(x), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
   // Green or red, and always with a sign: a colour alone says nothing to who cannot see it.
@@ -149,7 +154,7 @@
       const supply = x.supply;
       const row = (h, whole) => [el("span", {}, el("a", { href: explorer("address/" + h.address), className: "id" }, shortId(h.address)), " ", untilTag(h.until, h.address)), percent(h.units, whole)];
       about.replaceChildren(...x.bio ? [el("p", { className: "bio" }, x.bio), el("p", { className: "mute" }, t(`Geschreven door de maker van dit token. ${site.name} heeft dit niet gecontroleerd. `, `Written by the maker of this token. ${site.name} did not check this. `), change(), " · ", logo())] : [el("p", { className: "mute" }, t("De maker heeft niets over dit token geschreven. ", "The maker wrote nothing about this token. "), change(), " · ", logo())]);
-      live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("Volume, 24 uur", "Volume, 24 hours"), swapped(x.volume)], [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], [t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")], ...x.burned > 0 ? [[t("Verbrand", "Burned"), percent(x.burned, x.supply), t("voor altijd weg", "gone for ever")]] : []])
+      live.replaceChildren(riskBox(x) || "", x.pool ? facts([priceFact(x), [t("Volume, 24 uur", "Volume, 24 hours"), swapped(x.volume)], [t("VGLM in de pool", "VGLM in the pool"), coins(x.pool.coins, true)], [t(`${x.symbol} in de pool`, `${x.symbol} in the pool`), decimal(BigInt(x.pool.units) / 10n ** BigInt(x.decimals), 0)], ...supplyFact(x), [t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")], ...x.burned > 0 ? [[t("Verbrand", "Burned"), percent(x.burned, x.supply), t("voor altijd weg", "gone for ever")]] : []])
         : el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price.")));
       const owned = [t("Eigenaar", "Owner")], part = [t("Deel", "Part"), "num"], shares = x.pool ? BigInt(x.pool.shares) : 0n;
       below.replaceChildren(el("h2", { className: "gap" }, t("Wie heeft het meeste?", "Who has the most?")),

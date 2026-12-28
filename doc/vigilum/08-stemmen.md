@@ -186,7 +186,7 @@ Code: `src/consensus/vote.cpp` (de regel), `src/validation.cpp` (blokken), `src/
 
 ### Stemmen met de extensie
 
-**Weggehaald in 0.11.2 (28 december 2026), op vraag van de eigenaar.** Stemmen over de tokenkost kan met de wallet van je eigen node (`vigilum-cli vote`). Adviesvragen kan nu geen enkele wallet beantwoorden. De eerste stemming op het openbare testnet begint bij blok 1 577 881. Wat hieronder staat, beschrijft hoe het was; de code staat in de geschiedenis van de broncode (0.11.1).
+**In 0.11.2 weggehaald en in 0.11.3 terug (28 december 2026), op vraag van de eigenaar.** De knop **Vote** staat nu alleen in de wallet zolang er een stemming loopt: zie `04-extensie.md`. De eerste stemming over de tokenkost op het openbare testnet begint bij blok 1 577 881.
 
 Knop **Stemmen** op het eerste scherm. Je ziet de kost, de datums en wat je nu stemt. Je kiest een antwoord en een bedrag, of alles.
 
@@ -241,7 +241,7 @@ OP_RETURN "VGLMA1" <vingerafdruk van de vraag: 32 bytes> <antwoord: 1 byte, vana
 
 Op regtest duurt een dag één blok: `-testmldsa -testblocksperyear=<n> -testfirstvote=<blok>`.
 
-De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`. Voor de pagina: `test/functional/tool_vigilum_votes.py`. Voor adviesvragen: `tool_vigilum_advice.py`.
+De tests staan in `src/test/vigilum_vote_tests.cpp` en `test/functional/feature_vigilum_votes.py`. Voor de pagina: `test/functional/tool_vigilum_votes.py`. Voor de extensie: `contrib/vigilum/extension/test-votes.mjs`. Voor adviesvragen: `tool_vigilum_advice.py` en `test-advice.mjs`.
 
 ### Goed om te weten
 

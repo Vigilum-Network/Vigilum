@@ -143,6 +143,7 @@
       p.blocks.length ? table([[t("Blok", "Block")], [t("Tijd", "Time")], [t("Erbij", "Added"), "num"], [t("Daarna in de pot", "In the pot after that"), "num wide"]], p.blocks.map(b => [link("block", b.height, number(b.height)), ago(b.time), change(b.change), coins(b.pot)])) : el("p", {}, t("Nog niets.", "Nothing yet.")),
       named ? el("p", {}, t("Niet hetzelfde als ", "Not the same as "), el("a", { href: "#/address/" + named.address }, named.name), t(": dat is een echte wallet, van de maker van de ruilsite.", ": that is a real wallet, of the maker of the swap site.")) : null];
   }
+  const VOTE_WITH = () => t("Open de Vigilum-wallet in je browser (0.11.3 of nieuwer) en kies Stemmen. Die knop is er alleen zolang een stemming loopt.", "Open the Vigilum wallet in your browser (0.11.3 or newer) and choose Vote. That button is only there while a vote runs.");
   const ANSWER = { halve: () => t("de helft", "half"), keep: () => t("hetzelfde", "the same"), double: () => t("het dubbele", "double") };
   const least = (a, b) => a < b ? a : b;
   /** What an answer makes of the cost, with the same limits as in src/consensus/vote.cpp. */
@@ -167,7 +168,11 @@
       parts.push(el("p", {}, el("strong", {}, !enough ? t("Te weinig stemmers om er iets uit te besluiten.", "Too few voters to conclude anything.") : first ? t("De meeste stemmen: ", "Most votes: ") + both(first) : t("Gelijk aantal stemmen.", "An equal number of votes."))));
       parts.push(el("p", {}, el("strong", {}, t(`Wat ${q.from} ermee doet: `, `What ${q.from} does with it: `)), q.done ? both(q.done) : t("nog geen antwoord.", "no answer yet."), q.done?.txid ? el("span", {}, " ", link("tx", q.done.txid, t("Bekijk de betaling", "See the payment"))) : ""));
     } else parts.push(info([...(q.phase === "before" ? [[t("Stemmen kan vanaf", "You can vote from"), at(q.start)]] : []), ...(q.phase !== "holding" ? [[t("Stemmen kan tot en met", "You can vote until"), at(q.voting_ends)]] : []), [t("Er wordt geteld na", "Votes are counted after"), at(q.count)]]));
-    if (q.phase === "voting") parts.push(el("p", {}, t("De wallet voor je browser kan nu niet stemmen.", "The wallet for your browser cannot vote at the moment.")));
+    if (q.phase === "voting") {
+      const ask = el("button", { type: "button", className: "main" }, t("Antwoord met je wallet", "Answer with your wallet"));
+      ask.dataset.vigilum = "ask=vote&question=" + q.id;
+      parts.push(root.dataset.vigilumWallet ? el("p", {}, ask) : "", el("p", {}, VOTE_WITH()));
+    }
     parts.push(el("details", {}, el("summary", {}, t("Reken het na", "Check it yourself")), el("p", {}, t("De vingerafdruk van deze vraag. Verandert er één letter of datum, dan is het een andere vraag en tellen deze stemmen niet mee.", "The fingerprint of this question. If one letter or date changes, it is another question and these votes do not count for it.")), el("p", { className: "id" }, q.id),
       el("p", {}, t(`Tellen: alle munten in de eerste uitgang van een betaling met deze vingerafdruk, in blok ${number(q.start)} tot en met ${number(q.voting_ends)}, die niet uitgegeven zijn tot en met blok ${number(q.count)}.`, `Counting: all coins in the first output of a payment with this fingerprint, in blocks ${number(q.start)} up to and with ${number(q.voting_ends)}, that were not spent up to and with block ${number(q.count)}.`))));
     return el("div", { className: "question", id: "question-" + q.id.slice(0, 8) }, ...parts);
@@ -187,20 +192,23 @@
       ...(questions.length ? [...questions].sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase)).map(q => question(q, at)) : [el("p", {}, t("Er zijn nu geen vragen.", "There are no questions now."))])];
     if (!now) return [...head, ...advice, ...fixed];
     const open = phase === "voting", busy = open || phase === "holding", sum = now.halve + now.keep + now.double, parts = [...head];
+    const advised = !busy && questions.some(q => q.phase !== "counted"); // then the questions come first
     if (v.next_token_fee !== v.token_fee) parts.push(el("p", { className: "box" }, t("De uitslag staat vast. De kost wordt ", "The result is final. The cost becomes "), el("strong", {}, coins(v.next_token_fee)), t(" vanaf ", " from "), at(now.change), "."));
     if (busy) {
       parts.push(el("h2", {}, t("De tokenkost: de stand", "The token cost: the count so far")), el("div", { className: "answers" }, ...Object.keys(ANSWER).map(key => el("div", { id: "answer-" + key }, el("div", { className: "line" }, el("strong", {}, `${ANSWER[key]()[0].toUpperCase()}${ANSWER[key]().slice(1)}: ${coins(after(key, v))}${key !== "keep" && after(key, v) === v.token_fee ? t(" (dat is de grens)", " (that is the limit)") : ""}`), el("span", {}, `${coins(now[key], true)} (${percent(now[key], sum)})`)), bar(now[key], sum))),
         el("div", { className: "quorum" }, el("div", { className: "line" }, el("strong", {}, t("Genoeg stemmers?", "Enough voters?"), " ", sum && sum >= now.needed ? t("Ja", "Yes") : t("Nog niet", "Not yet")), el("span", {}, t(`${coins(sum, true)} van de nodige ${coins(now.needed, true)}`, `${coins(sum, true)} of the needed ${coins(now.needed, true)}`))), bar(sum, now.needed))),
         el("p", {}, t("Er verandert alleen iets als minstens 10% van alle VGLM in omloop meedoet en minstens twee derde van de stemmen hetzelfde wil.", "Something changes only if at least 10% of all VGLM in circulation takes part and at least two thirds of the votes want the same.")),
         info([[t("Stemmen kan tot en met", "You can vote until"), at(now.voting_ends)], [t("Er wordt geteld na", "Votes are counted after"), at(now.count)], [t("Een nieuwe kost geldt vanaf", "A new cost starts at"), at(now.change)]]));
-    } else parts.push(info([[phase === "before" ? t("De eerste stemming begint in", "The first vote starts in") : t("De volgende stemming begint in", "The next vote starts in"), at(phase === "before" ? now.start : now.next)]]));
+    } else parts.push(...advised ? [...advice, el("h2", { className: "gap" }, t("De tokenkost", "The token cost"))] : [], info([[phase === "before" ? t("De eerste stemming begint in", "The first vote starts in") : t("De volgende stemming begint in", "The next vote starts in"), at(phase === "before" ? now.start : now.next)]]));
     if (open) {
-      parts.push(el("h2", { className: "gap" }, t("Zelf stemmen over de tokenkost", "Vote about the token cost yourself")), el("p", {}, t("Stemmen doe je met de wallet van je eigen node: vigilum-cli vote. De wallet voor je browser kan nu niet stemmen.", "You vote with the wallet of your own node: vigilum-cli vote. The wallet for your browser cannot vote at the moment.")),
+      const ask = el("button", { type: "button", className: "main" }, t("Stem met je wallet", "Vote with your wallet"));
+      ask.dataset.vigilum = "ask=vote";
+      parts.push(el("h2", { className: "gap" }, t("Zelf stemmen over de tokenkost", "Vote about the token cost yourself")), root.dataset.vigilumWallet ? el("p", {}, ask) : "", el("p", {}, VOTE_WITH()),
         el("p", {}, t("Je munten blijven van jou: je wallet stuurt ze naar jezelf, met je antwoord erbij. Geef ze niet uit tot er geteld is, anders telt je stem niet. Een stem kost alleen de gewone netwerkkost.", "Your coins stay yours: your wallet sends them to yourself, with your answer. Do not spend them until the votes are counted, or your vote does not count. A vote costs only the ordinary network fee.")));
     }
     parts.push(el("h2", { className: "gap" }, t("Eerdere uitslagen over de tokenkost", "Earlier results about the token cost")), v.past.length ? table([[t("Stemming", "Vote")], [t("Uitslag", "Result")], [t("Helft", "Half"), "num wide"], [t("Hetzelfde", "Same"), "num wide"], [t("Dubbel", "Double"), "num wide"], [t("Meegedaan / nodig", "Took part / needed"), "num wide"]],
       v.past.map(p => [link("block", p.vote.count, number(p.vote.number + 1)), outcome(p), ...["halve", "keep", "double"].map(key => coins(p.vote[key], true)), `${number((p.vote.halve + p.vote.keep + p.vote.double) / 1e8)} / ${number(p.vote.needed / 1e8)}`])) : el("p", {}, t("Er is nog niet geteld.", "Nothing has been counted yet.")));
-    parts.push(...advice, ...fixed, el("h2", { className: "gap" }, t("Goed om te weten", "Good to know")), el("ul", {}, ...[
+    parts.push(...advised ? [] : advice, ...fixed, el("h2", { className: "gap" }, t("Goed om te weten", "Good to know")), el("ul", {}, ...[
       t("Wie veel VGLM heeft, beslist meer. Dat geldt ook voor de maker van Vigilum.", "Whoever has much VGLM decides more. That is also true for the maker of Vigilum."),
       t("Iedereen kan zien welke munten stemmen. De munten in één stem hebben dezelfde eigenaar.", "Everybody can see which coins vote. The coins in one vote have the same owner."),
       t("Munten in een pool of op een exchange stemmen niet voor jou.", "Coins in a pool or at an exchange do not vote for you."),

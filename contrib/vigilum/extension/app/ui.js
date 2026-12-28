@@ -51,6 +51,12 @@ const ERRORS = {
   "bad-amount": ["Vul een bedrag in, bijvoorbeeld 1,5.", "Enter an amount, for example 1.5."],
   "too-small": ["Dit bedrag is te klein. Het minimum is 0,00012 VGLM.", "This amount is too small. The minimum is 0.00012 VGLM."],
   "not-enough": ["Je hebt niet genoeg voor dit bedrag plus de kosten. Pas gemined of ontvangen? Wacht dan nog even.", "You do not have enough for this amount and the fee. Just mined or received? Then wait a little."],
+  "held-by-vote": ["Een deel van je munten stemt nu. Zonder die munten heb je niet genoeg. Trek je stem in, of kies een kleiner bedrag.", "A part of your coins votes now. Without those you do not have enough. Take back your vote, or choose a smaller amount."],
+  "no-answer": ["Kies eerst een antwoord.", "Choose an answer first."],
+  "small-vote": ["Stem met minstens 0,001 VGLM.", "Vote with at least 0.001 VGLM."],
+  "no-votes": ["Je hebt geen stem om in te trekken.", "You have no vote to take back."],
+  "no-vote-now": ["Dat kan nu niet. Kijk wanneer de volgende stemming begint.", "That is not possible now. See when the next vote starts."],
+  "part-sent": ["Een deel is verstuurd, maar niet alles. Wacht op een blok, kijk je stem na en stem zo nodig opnieuw.", "A part was sent, but not everything. Wait for a block, look at your vote and vote again if needed."],
   "not-enough-tokens": ["Je hebt niet genoeg van dit token. Pas ontvangen? Wacht dan op het volgende blok.", "You do not have enough of this token. Just received? Then wait for the next block."],
   "burn-address": ["Dit is het burn-adres: wat daarheen gaat, is voor altijd weg. Wil je tokens verbranden, open dan het token en kies Verbranden. VGLM verbranden kan niet.", "This is the burn address: what goes there is gone for ever. To burn tokens, open the token and choose Burn. VGLM cannot be burned."],
   "bad-token": ["Dit token bestaat niet op deze keten. Een kenmerk heeft 64 tekens.", "This token does not exist on this chain. An id has 64 characters."],
@@ -86,7 +92,7 @@ function tooMany({ tokens, decimals }, chosen) {
   const most = amount(tokens, 0), places = n => t(n === 1 ? "1 cijfer na de komma" : `${n} cijfers na de komma`, n === 1 ? "1 decimal" : `${n} decimals`);
   return t(`Te veel tokens voor ${places(chosen)}. Kies hooguit ${most} tokens`, `Too many tokens for ${places(chosen)}. Choose at most ${most} tokens`) + (decimals < 0 ? "." : t(`, of hooguit ${places(decimals)}.`, `, or at most ${places(decimals)}.`));
 }
-export const explain = e => e.message === "many-tokens" ? tooMany(e.problem, e.chosen) : ERRORS[e.message] ? t(...ERRORS[e.message]) : t("Er ging iets mis: ", "Something went wrong: ") + e.message;
+export const explain = e => e.message === "many-tokens" ? tooMany(e.problem, e.chosen) : e.message === "not-enough" && wallet.voting ? t(...ERRORS["held-by-vote"]) : ERRORS[e.message] ? t(...ERRORS[e.message]) : t("Er ging iets mis: ", "Something went wrong: ") + e.message;
 /** A form with a place for errors, that cannot be sent twice. */
 export function form(parts, text, action, back) {
   const error = el("p", { className: "error" });

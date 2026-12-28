@@ -101,9 +101,13 @@ Sinds 0.11.2 heeft elk token een knop **Burn**. Je kiest hoeveel, vinkt aan dat 
 - Bij gewoon versturen weigert de wallet dit adres, ook voor VGLM.
 - Een website kan het scherm om te verbranden niet openen.
 
-### Stemmen zit niet in de extensie
+### Stemmen: alleen als er een stemming loopt
 
-Sinds 0.11.2 kun je met de extensie niet meer stemmen. De regel in de keten is niet veranderd: zie `08-stemmen.md`. Munten die met een andere wallet stemmen, zijn voor de extensie gewone munten. Geef je ze uit, dan trek je die stem in.
+In 0.11.2 was stemmen uit de extensie. Sinds 0.11.3 kan het weer, maar de knop **Vote** is er alleen zolang een stemming over de tokenkost loopt of een adviesvraag open staat, tot er geteld is. Daarna verdwijnt hij vanzelf. De server zegt of er iets loopt. Liegt die, dan zie je hooguit een knop te veel of te weinig.
+
+- Loopt er maar één adviesvraag, dan opent de knop die vraag meteen.
+- Munten die stemmen, gebruikt de wallet niet voor andere betalingen tot er geteld is. Je kunt je stem altijd intrekken.
+- Meer hierover staat in `08-stemmen.md`.
 
 **Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Een knop om een token te starten: `ask=launch`, of `ask=launch&site=<adres>&fee=540000000` voor 5,4 VGLM. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
 
@@ -119,7 +123,7 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
   - Kosten: ongeveer 0,0095 VGLM per 25 ontvangsten. Je ziet ze voor je ondertekent.
   - Privacy: daarna kan iedereen zien dat die ontvangsten van dezelfde persoon zijn.
   - Hoogstens 500 ontvangsten per keer, met één keer je wachtwoord. Wacht daarna op een blok. Heb je er meer, doe het dan nog eens.
-  - Munten die tokens dragen, blijven staan. Ontvangsten die minder waard zijn dan hun kosten ook.
+  - Munten die stemmen of tokens dragen, blijven staan. Ontvangsten die minder waard zijn dan hun kosten ook.
 - Gebruik dezelfde 24 woorden liever niet tegelijk in twee wallets: ze kunnen dan hetzelfde adres uitdelen.
 
 ## Testen

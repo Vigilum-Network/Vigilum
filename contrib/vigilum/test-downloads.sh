@@ -11,6 +11,8 @@ OUT="$(cd "${1:?a folder made by downloads.sh}" && pwd)" NET=vigilum-downloads S
 T="$(mktemp -d)"
 run() { ip netns exec "$NET" "$@"; }
 ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "BAD  $2"; bad=1; fi; }
+# Only what runs in the network of this test: the computer can have a miner of its own.
+stop_joined() { local pid; for pid in $(ip netns pids "$NET"); do grep -qzxF ./join.sh "/proc/$pid/cmdline" 2>/dev/null && kill -TERM "$pid"; done; }
 clean() { [ -d "$T/seed" ] && seed stop >/dev/null 2>&1; pkill -TERM -f "$T/" ; sleep 2; ip netns del "$NET" 2>/dev/null; ip netns del "$NET-seed" 2>/dev/null; rm -rf "/etc/netns/$NET" "$T"; }
 trap clean EXIT
 mkdir -p "/etc/netns/$NET" "$T/seed" "$T/linux" "$T/windows" "$T/bin"
@@ -65,7 +67,7 @@ for _ in $(seq 60); do [ "$(seed getblockcount)" -gt 0 ] && break; sleep 1; done
 grep -q "Connecting to" "$T/empty.log"; ok $? "empty chain: the node connects"
 if [ "$age" -lt 86400 ]; then [ "$(seed getblockcount)" -gt 0 ]; ok $? "empty chain, on its first day: mines the first block"
 else [ "$(seed getblockcount)" = 0 ]; ok $? "empty chain, later: does not start a chain of its own"; fi
-pkill -TERM -f "bash ./join.sh"
+stop_joined
 for _ in $(seq 40); do pgrep -f "$T/home-empty" >/dev/null || break; sleep 0.5; done
 seed generatetodescriptor $((40 - $(seed getblockcount))) "$D" 1000000 >/dev/null
 for kind in windows linux; do # the second one gets the chain with the blocks of the first
@@ -76,7 +78,7 @@ for kind in windows linux; do # the second one gets the chain with the blocks of
   [ "$(seed getblockcount)" -gt "$start" ]; ok $? "$kind: joins with only the name, and mines a block"
   grep -q "This is not a Vigilum testnet address" "$T/$kind.log"; ok $? "$kind: refuses a wrong address"
   grep -q "Connected. Block $start\." "$T/$kind.log"; ok $? "$kind: has all $start blocks before it mines"
-  pkill -TERM -f "bash ./join.sh"
+  stop_joined
   for _ in $(seq 40); do pgrep -f "$T/home-$kind" >/dev/null || break; sleep 0.5; done
   ! pgrep -f "$T/home-$kind" >/dev/null; ok $? "$kind: stops the node and the miner"
   [ "$bad" = 0 ] || tail -n 6 "$T/$kind.log"

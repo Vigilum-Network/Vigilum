@@ -99,9 +99,10 @@ test("two questions and the vote about the cost at the same time: every coin tak
   const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true), data = await again.refresh();
   assert.deepEqual([data.advice, data.voting], [{ [first.id]: { 2: rest.votes }, [second.id]: { 1: two.votes } }, { halve: cost.votes }]);
 });
-test("a server that shows another question than the one you sign", async () => {
+test("a server that shows another question than the one you sign", async t => {
+  let busy = 0; // "too many requests" goes through as it is: then the wallet tries again
   const real = globalThis.fetch, lie = async (change, attempt) => {
-    globalThis.fetch = async (url, options) => { const response = await real(url, options); return String(url).endsWith("/questions") ? new Response(JSON.stringify(change(await response.json()))) : response; };
+    globalThis.fetch = async (url, options) => { const response = await real(url, options); if (response.status === 429) ++busy; return response.ok && String(url).endsWith("/questions") ? new Response(JSON.stringify(change(await response.json()))) : response; };
     try { return await attempt(); } finally { globalThis.fetch = real; }
   };
   const swap = more => data => ({ ...data, questions: data.questions.map(q => ({ ...q, ...more })) });
@@ -111,6 +112,7 @@ test("a server that shows another question than the one you sign", async () => {
   }
   for (const bad of [() => ({}), data => ({ ...data, network: "mainnet" }), data => ({ ...data, height: "5" }), data => ({ ...data, questions: null })]) await assert.rejects(lie(bad, () => wallet.questions()), /no-server/);
   assert.equal((await lie(data => ({ ...data, questions: [null, ...data.questions] }), () => wallet.questions())).questions.length, 2);
+  t.diagnostic(`too many requests: ${busy}`);
 });
 test("after the count the coins are ordinary ones again, and the result stays", async () => {
   await until(ENDS + 1);

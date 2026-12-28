@@ -128,7 +128,7 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 - De server ziet welke adressen bij elkaar horen, en je IP-adres. Draai voor de meeste privacy je eigen node en server.
 - Wie je computer beheerst of een virus erop zet, kan je wachtwoord afluisteren. Geen enkele browserwallet beschermt daartegen.
 - Een browser kan geheugen niet gegarandeerd wissen.
-- Eén betaling gebruikt maximaal 25 ontvangsten, omdat handtekeningen groot zijn. Heb je er meer, bijvoorbeeld van het minen? Open Versturen en kies **Kleine bedragen samenvoegen**. De wallet stuurt ze dan naar jezelf, als enkele grote bedragen.
+- Eén betaling gebruikt maximaal 25 ontvangsten, omdat handtekeningen groot zijn. Heb je er meer, bijvoorbeeld van het minen? Kies **Kleine bedragen samenvoegen** op het eerste scherm. De wallet stuurt ze dan naar jezelf, als enkele grote bedragen.
   - Kosten: ongeveer 0,0095 VGLM per 25 ontvangsten. Je ziet ze voor je ondertekent.
   - Privacy: daarna kan iedereen zien dat die ontvangsten van dezelfde persoon zijn.
   - Hoogstens 500 ontvangsten per keer, met één keer je wachtwoord. Wacht daarna op een blok. Heb je er meer, doe het dan nog eens.

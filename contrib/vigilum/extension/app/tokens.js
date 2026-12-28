@@ -19,6 +19,32 @@ async function name(id) {
 const title = facts => facts.of ? t(`aandelen ${facts.of.symbol}-pool`, `shares of ${facts.of.symbol} pool`) : facts.symbol;
 const units = (value, facts) => amount(value, facts.decimals) + " " + title(facts);
 
+// The same snowflake as on the site, drawn from the id of a token.
+function flake(id) {
+  const NS = "http://www.w3.org/2000/svg", at = i => parseInt(id[i], 16), svg = document.createElementNS(NS, "svg");
+  const draw = (name, attributes) => { const e = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v); svg.append(e); };
+  svg.setAttribute("viewBox", "-50 -50 100 100");
+  svg.setAttribute("class", "flake");
+  svg.setAttribute("aria-hidden", "true");
+  const hue = 150 + parseInt(id.slice(0, 2), 16) / 255 * 150;
+  draw("circle", { r: 50, fill: `hsl(${hue} 70% 17%)` });
+  let arm = "M0 0V-39";
+  for (const [i, y] of [9, 18, 27, 34].entries()) { const d = at(2 + i) * (39 - y / 2) / 30; if (d > 1) arm += `M${-d} ${-y - d * 0.7}L0 ${-y}L${d} ${-y - d * 0.7}`; }
+  if (at(6) & 1) arm += "M-5 -39H5";
+  for (let k = 0; k < 6; ++k) draw("path", { d: arm, transform: `rotate(${k * 60})`, fill: "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  if (at(7) > 5) draw("circle", { r: 3 + at(7) / 2, fill: at(6) & 2 ? `hsl(${hue} 85% 82%)` : "none", stroke: `hsl(${hue} 85% 82%)`, "stroke-width": 3 });
+  return svg;
+}
+/** The logo of a token, if whoever runs the server approved one. It can be a copy of another, so the snowflake of the id stays with it. */
+function badge({ id, logo }) {
+  if (!core.logoName(logo) || !/^[0-9a-f]{64}$/.test(id)) return "";
+  const all = el("span", { className: "badge" }), image = el("img", { alt: "", width: 40, height: 40, referrerPolicy: "no-referrer", onerror: () => all.remove() }); // taken away in the meantime
+  image.src = `${wallet.server}/logo/${id}/${logo}`;
+  all.append(image, flake(id));
+  return all;
+}
+const picture = facts => badge(facts.of || facts); // shares of a pool: that of its token
+
 // --- On the first screen ---
 export async function tokenNames({ tokens, payments, orders, locks }) {
   const ids = new Set([...tokens.keys(), ...locks.map(l => l.token), ...orders.map(o => o.token), ...payments.slice(0, 20).flatMap(p => [...p.tokens.keys()])]);
@@ -36,9 +62,9 @@ export function tokenList({ tokens, orders, locks }, names) {
   const mine = [...tokens].filter(([, value]) => value > 0n);
   return [
     ...orders.map(o => el("p", { className: "box" }, t("Wacht op een blok: ", "Waiting for a block: ") + `${KINDS[o.kind]()} ${names.get(o.token).symbol}`)),
-    ...mine.length ? [el("h2", {}, "Tokens"), ...mine.map(([id, value]) => el("button", { type: "button", className: "token", onclick: () => tokenScreen(id, value) },
+    ...mine.length ? [el("h2", {}, "Tokens"), ...mine.map(([id, value]) => el("button", { type: "button", className: "token", onclick: () => tokenScreen(id, value) }, picture(names.get(id)),
       el("span", {}, title(names.get(id)), el("small", {}, short(names.get(id).sharesOf || id))), el("span", {}, amount(value, names.get(id).decimals))))] : [],
-    ...locks.length ? [el("h2", {}, t("Vastgezet", "Locked")), ...locks.map(lock => el("button", { type: "button", className: "token", onclick: () => lockScreen(lock) },
+    ...locks.length ? [el("h2", {}, t("Vastgezet", "Locked")), ...locks.map(lock => el("button", { type: "button", className: "token", onclick: () => lockScreen(lock) }, picture(names.get(lock.token)),
       el("span", {}, title(names.get(lock.token)), el("small", {}, open(lock) ? t("het slot is open", "the lock is open") : t("vast tot ", "locked until ") + moment(lock.until))), el("span", {}, amount(lock.units, names.get(lock.token).decimals))))] : []];
 }
 
@@ -66,10 +92,10 @@ async function tokenScreen(id, value) {
     const token = await loading(() => wallet.token(facts.sharesOf));
     if (!token?.pool) return;
     const part = core.quoteRemove(token.pool, value);
-    return show(el("h1", {}, title(known.get(id))), box([...identity(token), [t("Waard nu", "Worth now"), `${coins(part.coins)} + ${units(part.units, token)}`], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(value) / Number(token.pool.shares))]]),
+    return show(el("h1", { className: "named" }, badge(token), title(known.get(id))), box([...identity(token), [t("Waard nu", "Worth now"), `${coins(part.coins)} + ${units(part.units, token)}`], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(value) / Number(token.pool.shares))]]),
       el("div", { className: "row" }, button(t("Vastzetten", "Lock"), () => lockTokens(id), true), button(t("Opnemen", "Remove"), () => removeLiquidity(token.id)), button(t("Versturen", "Send"), () => sendTokens(known.get(id))), button(t("Verbranden", "Burn"), () => burnTokens(id)), button(t("Terug", "Back"), go.home)));
   }
-  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.burned ? [[t("Verbrand", "Burned"), `${units(facts.burned, facts)} (${percent(100 * Number(facts.burned) / Number(facts.supply))})`]] : [], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
+  show(el("h1", { className: "named" }, badge(facts), facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.burned ? [[t("Verbrand", "Burned"), `${units(facts.burned, facts)} (${percent(100 * Number(facts.burned) / Number(facts.supply))})`]] : [], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
     el("div", { className: "row" }, facts.pool ? button(t("Ruilen", "Swap"), () => swap(id, false), true) : null, button(t("Versturen", "Send"), () => sendTokens(facts)),
       button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), button(t("Verbranden", "Burn"), () => burnTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null,
         // Choosing a file closes the small window of the button of the browser, so this gets a window of its own.
@@ -236,7 +262,7 @@ export async function pickToken(text = "") {
   if (!list) return;
   const search = field(t("Symbool of kenmerk", "Symbol or id"), { type: "text", value: text, maxLength: 64 });
   show(el("h1", {}, t("Ruilen", "Swap")), form([search.label], t("Zoeken", "Search"), () => pickToken(search.input.value.trim()), go.home), NAMES(),
-    ...list.tokens.map(token => el("button", { type: "button", className: "token", disabled: !token.pool, onclick: () => swap(token.id, true) },
+    ...list.tokens.map(token => el("button", { type: "button", className: "token", disabled: !token.pool, onclick: () => swap(token.id, true) }, badge(token),
       el("span", {}, `${token.symbol} (${token.name})`, el("small", {}, short(token.id))), el("span", {}, token.pool ? coins(BigInt(token.pool.coins)) : t("geen pool", "no pool")))),
     list.tokens.length ? null : el("p", {}, t("Niets gevonden.", "Nothing found.")),
     el("h2", {}, t("Zelf een token starten", "Launch your own token")), button(t("Token starten", "Launch a token"), () => launch()));

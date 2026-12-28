@@ -193,7 +193,10 @@ class ExplorerTest(BitcoinTestFramework):
                 last = price
             assert_equal(answer["candles"], list(expected.values()))
             return answer
+        def day_change():
+            return next(x for x in self.ask(f"/api/tokens?q={token}")["tokens"] if x["id"] == token)["change"]
         times = {}
+        assert_equal(day_change(), None) # no pool 24 hours ago
         for name in ("hour", "day", "week", "month", "all"):
             assert check(name)["candles"]
         assert_equal(check("all")["before"], None)
@@ -211,6 +214,8 @@ class ExplorerTest(BitcoinTestFramework):
                 assert_equal((hour["before"], everything["before"]), (states()[0][2], None))
                 assert 1 <= len(hour["candles"]) < len(heights) and 2 <= len(everything["candles"]) <= len(heights)
                 check("week")
+                known = states()
+                assert_equal(day_change(), None if change < 86400 else round((known[-1][2] / known[0][2] - 1) * 100, 2))
             db.execute("UPDATE blocks SET time = ? WHERE height = ?", (real, heights[0]))
             db.commit()
             db.close()

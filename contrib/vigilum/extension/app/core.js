@@ -478,3 +478,5 @@ export function newer(offered, mine) {
   for (let i = 0; i < 4; ++i) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
   return false;
 }
+/** The name of an approved logo, as the server gives it, or null. It becomes a part of an address, so nothing else may be in it. */
+export const logoName = name => typeof name === "string" && /^[0-9a-f]{16}$/.test(name) ? name : null;

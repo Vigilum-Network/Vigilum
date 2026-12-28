@@ -89,7 +89,7 @@ function home() {
   } });
   wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
   show(update, which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
-    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), vote, button(t("Instellingen", "Settings"), settings)),
+    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), vote, button(t("Instellingen", "Settings"), settings), button(t("Kleine bedragen samenvoegen", "Combine small amounts"), combine)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
   const look = async () => {
@@ -143,18 +143,17 @@ function send() {
     const units = all.checked ? 0n : core.parseAmount(amount.input.value);
     if (!all.checked && !units) throw new Error("bad-amount");
     confirm(await wallet.prepare(to.input.value.trim(), units, all.checked, pace.input.value === "faster"));
-  }, home), el("h2", {}, t("Veel kleine ontvangsten?", "Many small receipts?")), el("p", { className: "soft" }, t(`In één betaling passen hoogstens ${core.MAX_INPUTS} ontvangsten. Voeg kleine bedragen samen om daarna meer in één keer te versturen.`, `At most ${core.MAX_INPUTS} receipts fit in one payment. Combine small amounts, to send more at once afterwards.`)),
-    button(t("Kleine bedragen samenvoegen", "Combine small amounts"), combine));
+  }, home));
 }
 /** Many small receipts become a few large ones, in this wallet itself. */
 function combine() {
-  show(el("h1", {}, t("Kleine bedragen samenvoegen", "Combine small amounts")), el("p", {}, t("Je wallet stuurt je kleine ontvangsten naar jezelf, als enkele grote bedragen. Je saldo blijft gelijk, op de kosten na. Je ziet eerst wat het kost.", "Your wallet sends your small receipts to yourself, as a few large amounts. Your balance stays the same, except for the fee. You see the fee first.")),
+  show(el("h1", {}, t("Kleine bedragen samenvoegen", "Combine small amounts")), el("p", {}, t(`In één betaling passen hoogstens ${core.MAX_INPUTS} ontvangsten. Met samenvoegen kun je daarna meer in één keer versturen.`, `At most ${core.MAX_INPUTS} receipts fit in one payment. After combining you can send more at once.`)), el("p", {}, t("Je wallet stuurt je kleine ontvangsten naar jezelf, als enkele grote bedragen. Je saldo blijft gelijk, op de kosten na. Je ziet eerst wat het kost.", "Your wallet sends your small receipts to yourself, as a few large amounts. Your balance stays the same, except for the fee. You see the fee first.")),
     form([], t("Berekenen", "Calculate"), async () => {
       const plan = await wallet.prepareCombine(), more = plan.after > core.MAX_INPUTS;
       review(plan, [[t("Ontvangsten nu", "Receipts now"), String(plan.before)], [t("Ontvangsten daarna", "Receipts after"), String(plan.after)], [t("Bedrag naar jezelf", "Amount to yourself"), coins(plan.amount)], [t("Kosten", "Fee"), coins(plan.fee)], [t("Transacties", "Transactions"), String(plan.parts.length)]],
         [el("p", {}, t("Let op je privacy: iedereen kan daarna zien dat deze ontvangsten van dezelfde persoon zijn.", "Mind your privacy: afterwards everybody can see that these receipts belong to the same person.")), more ? el("p", {}, t("Dit is een deel. Daarna kun je het nog eens doen.", "This is a part. You can do it again afterwards.")) : null].filter(Boolean),
         t("Wacht tot het in een blok staat, gemiddeld 20 seconden. Daarna kun je grotere bedragen versturen.", "Wait until it is in a block, 20 seconds on average. Then you can send larger amounts."), combine);
-    }, send));
+    }, home));
 }
 function confirm(plan) {
   review(plan, [[t("Naar", "To"), plan.address, "id"], [t("Bedrag", "Amount"), coins(plan.amount)], ...speedLine(plan), [t("Kosten", "Fee"), coins(plan.fee)], [t("Samen", "Total"), coins(plan.amount + plan.fee)]],

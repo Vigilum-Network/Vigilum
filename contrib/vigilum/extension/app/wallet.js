@@ -255,7 +255,7 @@ export class Wallet {
     try { facts = await this.ask("token/" + id); } catch (e) { throw e.message === "not found" ? new Error("bad-token") : e; }
     if (!facts.shares_of && (!/^[A-Z0-9]{1,10}$/.test(facts.symbol) || !Number.isInteger(facts.decimals) || facts.decimals < 0 || facts.decimals > 8 || !/^[1-9][0-9]{0,18}$/.test(facts.supply))) throw new Error("no-server");
     const number = ({ coins, units, shares }) => ({ coins: BigInt(coins), units: BigInt(units), shares: BigInt(shares) });
-    return { id, bio: typeof facts.bio === "string" ? facts.bio : "", logo: Boolean(facts.logo), founder: facts.founder, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), burned: /^[0-9]{1,19}$/.test(facts.burned) ? BigInt(facts.burned) : 0n, sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
+    return { id, bio: typeof facts.bio === "string" ? facts.bio : "", logo: core.logoName(facts.logo), founder: facts.founder, symbol: facts.symbol, name: facts.name, decimals: facts.decimals, supply: BigInt(facts.supply || 0), burned: /^[0-9]{1,19}$/.test(facts.burned) ? BigInt(facts.burned) : 0n, sharesOf: facts.shares_of, pool: facts.pool && number(facts.pool),
       // Without an answer about locks, holders or the age, the wallet warns.
       locks: (facts.locks || []).filter(l => Number.isInteger(l.until) && /^[0-9]{1,19}$/.test(l.units)).map(l => ({ until: l.until, units: BigInt(l.units), forever: l.forever === true })),
       largest: BigInt((facts.holders || []).find(h => !(h.until >= Date.now() / 1000 + core.SOON))?.units || 0), time: Number.isInteger(facts.time) ? facts.time : null,

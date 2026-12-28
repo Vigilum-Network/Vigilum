@@ -309,6 +309,10 @@ test("a new version: only a later one counts, and nothing that is not a version"
   for (const same of ["0.11.3", "0.11.3.0"]) assert.equal(core.newer(same, "0.11.3"), false);
   for (const bad of [undefined, null, 12, ["9.9"], {}, "", "9", "9.9.9.9.9", "99999.1", "9.9 ", "9.9\n", "<b>9.9</b>", "9.9-beta", "https://9.9"]) assert.equal(core.newer(bad, "0.11.3"), false, String(bad));
 });
+test("the name of a logo is a part of an address: nothing else fits in it", () => {
+  assert.equal(core.logoName("0123456789abcdef"), "0123456789abcdef");
+  for (const bad of [undefined, null, true, 5, "", "0123456789abcde", "0123456789ABCDEF", "0123456789abcdef0", "../../../../evil", "0123456789abcde/", "0123456789abcdef\n", ["0123456789abcdef"]]) assert.equal(core.logoName(bad), null);
+});
 test("a website can open a vote, but nothing that burns", async () => {
   const background = await readFile(path.join(folder, "background.js"), "utf8"), request = new RegExp(/const REQUEST = \/(.*)\/;/.exec(background)[1]);
   for (const ask of ["ask=burn", "ask=burn&token=" + "ab".repeat(32), "ask=vote&answer=other", "ask=vote&question=1", "ask=vote&question=" + "ab".repeat(32) + "&answer=1"]) assert.ok(!request.test(ask), ask);

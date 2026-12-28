@@ -97,14 +97,21 @@
 
   const band = (...parts) => el("section", { className: "band" }, el("div", { className: "in" }, ...parts));
   const cell = x => el("span", { className: "token" }, badge(x), el("span", {}, el("a", { href: "#/token/" + x.id }, x.symbol), ` ${x.name} `, el("small", { className: "id" }, shortId(x.id)), x.pool ? el("div", {}, lockTag(x)) : null));
+  // Green or red, and always with a sign: a colour alone says nothing to who cannot see it.
+  const moved = change => {
+    if (typeof change !== "number") return "–";
+    const text = number(Math.min(Math.abs(change), 9999), Math.abs(change) < 100 ? 1 : 0), none = !/[1-9]/.test(text);
+    return el("span", { className: none ? "" : change > 0 ? "rise" : "fall" }, `${none ? "" : change > 9999 ? "> +" : change > 0 ? "+" : "−"}${text}%`);
+  };
   async function list(text, page, first) {
     const { tokens } = await api(`tokens?page=${page}&q=${encodeURIComponent(text)}`);
     const input = el("input", { maxLength: 64, value: text, autocomplete: "off", spellcheck: false, placeholder: t("Symbool of kenmerk", "Symbol or id") });
     input.setAttribute("aria-label", input.placeholder);
     const search = el("form", { onsubmit: e => { e.preventDefault(); location.hash = "#/search/" + encodeURIComponent(input.value.trim()); } }, input, el("button", {}, t("Zoek", "Search")));
-    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("Adressen", "Addresses"), "num wide"], [t("Volume 24 uur, VGLM", "Volume 24 hours, VGLM"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? priceText(x.pool, x) : t("nog geen pool", "no pool yet"), number(x.holder_count), x.pool ? swapped(x.volume) : "–", x.pool ? coins(x.pool.coins, true) : "–"]))
+    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("24 uur", "24 hours"), "num"], [t("Adressen", "Addresses"), "num wide"], [t("Volume 24 uur, VGLM", "Volume 24 hours, VGLM"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? priceText(x.pool, x) : t("nog geen pool", "no pool yet"), moved(x.change), number(x.holder_count), x.pool ? swapped(x.volume) : "–", x.pool ? coins(x.pool.coins, true) : "–"]))
         : el("p", {}, text ? t("Geen token met dit symbool of kenmerk.", "No token with this symbol or id.") : t("Er zijn nog geen tokens.", "There are no tokens yet.")),
       tokens.length === 25 && !text ? el("p", {}, el("a", { className: "go", href: `#/page/${page + 1}` }, t("Volgende", "Next"))) : null,
+      tokens.some(x => typeof x.change === "number") ? el("p", {}, t("24 uur: hoeveel meer of minder VGLM een token nu kost dan 24 uur geleden. Een streepje betekent dat het toen nog geen pool had. Het zegt niets over morgen.", "24 hours: how much more or less VGLM a token costs now than 24 hours ago. A dash means that it had no pool then. It says nothing about tomorrow.")) : null,
       el("p", {}, t("De volgorde is alleen hoeveel VGLM er in de pool zit. Dat zegt niet of een token te vertrouwen is.", "The order is only how much VGLM is in the pool. That does not say whether a token can be trusted.")), sameName()];
     if (!first) return { parts: [band(el("h1", {}, "Tokens"), ...found)] };
 

@@ -129,12 +129,17 @@ De site toont de tekst als gewone tekst: geen opmaak en geen links. Eronder staa
 - `--review-port` opent een pagina om logo's goed te keuren, alleen op die computer zelf. Zonder deze keuze is er nooit een logo zichtbaar.
 - De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
 
+### Verandering in 24 uur
+
+De lijst met tokens toont hoeveel procent meer of minder VGLM een token kost dan 24 uur geleden: de prijs in de pool nu, tegenover die na het laatste blok van meer dan 24 uur oud. Had het token toen nog geen pool, dan staat er een streepje.
+
 ### Logo's van tokens
 
 - Alleen wie het token gestart heeft, kan een logo sturen, met dezelfde sleutel als voor de tekst. Het staat niet op de keten.
 - De extensie maakt er een PNG van 128 bij 128 pixels van. De server controleert het bestand en maakt het opnieuw uit alleen de pixels, zodat er niets anders in kan zitten. Links en SVG kunnen niet.
 - Een logo is pas zichtbaar als de eigenaar van de site het goedkeurt (keuze van de eigenaar, 27 december 2026). Tot dan blijft het vorige staan. De maker kan zijn logo altijd zelf weghalen.
 - Bij een logo staat altijd klein de sneeuwvlok van het kenmerk, want een logo kan nagemaakt zijn.
+- Sinds 0.11.3 toont ook de extensie goedgekeurde logo's: bij je tokens, bij wat vaststaat en bij Ruilen. Ze vraagt ze aan de server die je hebt ingesteld. Tokens zonder logo blijven zonder.
 - De goedkeurpagina luistert alleen op de computer zelf (`127.0.0.1`). Voor een server is een tunnel nodig: `ssh -L 8057:127.0.0.1:8056 ...`, en dan `http://localhost:8057`. Andere websites in dezelfde browser kunnen er niets op doen.
 - De bewaking (`monitor.py --logos`) stuurt een bericht als er een logo wacht.
 

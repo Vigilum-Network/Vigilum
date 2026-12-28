@@ -22,7 +22,7 @@ button.small{min-height:32px;padding:3px 10px;font-size:14px;border-color:#3c659
 .logos{display:flex;align-items:center;gap:16px;margin:0 0 14px}.logos canvas{border-radius:50%;background:#0d2a46}.logos .little{width:44px;height:44px}
 .words{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px;padding-left:0;list-style-position:inside;font-size:15px}
 .error{color:#ffb4a8;font-weight:600}.good{color:#6ff0cf}.strong{font-weight:700}.right{text-align:right}
-button.token{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border-color:#1c3a5c;margin:0 0 8px;overflow-wrap:anywhere}button.token small{display:block;color:#a9c4dc;font-weight:400}button.token span{min-width:0}
+button.token{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border-color:#1c3a5c;margin:0 0 8px;overflow-wrap:anywhere}button.token small{display:block;color:#a9c4dc;font-weight:400}button.token span{min-width:0}button.token>span:last-child{margin-left:auto;text-align:right}.badge{position:relative;flex:none;align-self:center;width:40px;height:40px}.badge img{width:100%;height:100%;border-radius:50%;object-fit:cover;background:#0d2a46}.badge .flake{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 2px #020817}.named{display:flex;align-items:center;gap:14px}
 .owned{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:32px;margin:-8px 0 14px;color:#a9c4dc}
 .risk{border:1px solid #ffb4a8;color:#ffd6cf}.risk ul{margin:6px 0 0;padding-left:20px}.safe{border:1px solid #6ff0cf}
 ul.list{list-style:none;padding:0;margin:0}ul.list li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #1c3a5c}

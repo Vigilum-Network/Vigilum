@@ -75,7 +75,7 @@ const ERRORS = {
   "no-pool": ["Dit token heeft nog geen pool.", "This token has no pool yet."],
   "bad-lock": ["Kies een datum in de toekomst, uiterlijk begin 2038.", "Choose a date in the future, before 2038."],
   "not-yet": ["Het slot is nog niet open. De keten loopt enkele minuten achter op de klok. Probeer het zo opnieuw.", "The lock is not open yet. The chain is a few minutes behind the clock. Try again soon."],
-  "too-many-coins": ["Dit bedrag bestaat uit te veel kleine ontvangsten. Voeg ze eerst samen: open Versturen en kies Kleine bedragen samenvoegen. Of verstuur in delen.", "This amount consists of too many small receipts. Combine them first: open Send and choose Combine small amounts. Or send in parts."],
+  "too-many-coins": ["Dit bedrag bestaat uit te veel kleine ontvangsten. Voeg ze eerst samen: kies Kleine bedragen samenvoegen op het eerste scherm. Of verstuur in delen.", "This amount consists of too many small receipts. Combine them first: choose Combine small amounts on the first screen. Or send in parts."],
   "nothing-to-combine": ["Samenvoegen is nu niet nodig: alles wat je hebt en in een blok staat, past al in één betaling.", "There is no need to combine now: everything you have that is in a block already fits in one payment."],
   "part-combined": ["Een deel is samengevoegd, maar niet alles. Er is niets kwijt. Wacht op een blok en probeer het opnieuw.", "A part was combined, but not everything. Nothing is lost. Wait for a block and try again."],
   "wait-block": ["Je munten zijn nog onderweg van een vorige transactie. Wacht op een blok (gemiddeld 20 seconden) en probeer het opnieuw.", "Your coins are still on their way from an earlier transaction. Wait for a block (20 seconds on average) and try again."],

@@ -1114,7 +1114,7 @@ class Explorer:
             rows = db.execute(f"{self.TOKEN_QUERY} WHERE shares_of IS NULL AND (:q = '' OR symbol = UPPER(:q) OR id = LOWER(:q)) ORDER BY coins.value IS NULL, coins.value DESC, tokens.height DESC, id LIMIT :l OFFSET :o",
                               {"q": text, "l": PAGE, "o": page * PAGE}).fetchall()
             logos = self.bios.logo_names([row["id"] for row in rows])
-            return {"tokens": [{**self.token_facts(row), "logo": logos[row["id"]], "holder_count": self.count_holders(db, row["id"]), "volume": self.day_volume(db, row["id"]), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
+            return {"tokens": [{**self.token_facts(row), "logo": logos[row["id"]], "holder_count": self.count_holders(db, row["id"]), "volume": self.day_volume(db, row["id"]), "change": self.day_change(db, row), "locks": self.pool_locks(db, row["id"]) if row["script"] else []} for row in rows]}
         finally:
             db.close()
 
@@ -1122,6 +1122,15 @@ class Explorer:
     def day_volume(db, token):
         """The coins in the swaps of the last 24 hours."""
         return db.execute("SELECT COALESCE(SUM(coins), 0) FROM volumes JOIN blocks USING (height) WHERE token = ? AND time >= ?", (token, time.time() - 86400)).fetchone()[0]
+
+    @staticmethod
+    def day_change(db, row):
+        """How many percent more or less a token costs than 24 hours ago, or None if it had no pool then."""
+        if not row["units"]:
+            return None
+        old = db.execute("SELECT value * 1.0 / units AS price FROM coins JOIN blocks USING (height) WHERE token = ? AND kind = 3 AND units > 0 AND time < ? ORDER BY height DESC LIMIT 1",
+                         (row["id"], time.time() - 86400)).fetchone()
+        return round((row["coins"] / row["units"] / old["price"] - 1) * 100, 2) if old and old["price"] else None
 
     @staticmethod
     def count_holders(db, token):

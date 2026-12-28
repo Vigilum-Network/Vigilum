@@ -27,6 +27,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import zipfile
 import zlib
 from collections import OrderedDict
 from decimal import Decimal
@@ -1458,6 +1459,33 @@ def signed(folder):
     return bool(folder) and all((folder / name).is_file() for name in SIGNATURE)
 
 
+WALLET_VERSION = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}")
+wallet_seen = (None, None) # which file was read, and the version in it
+
+
+def wallet_version(folder):
+    """The version of the extension that people can download here, or None. Only if the list is signed: before that, nobody has to update.
+    Wallets that are older show a notice. They take nothing else from this answer."""
+    global wallet_seen
+    if not signed(folder):
+        return None
+    file = folder / "vigilum-extension.zip"
+    try:
+        facts = file.stat()
+        about = (str(file), facts.st_mtime_ns, facts.st_size)
+        if wallet_seen[0] != about:
+            version = None
+            with contextlib.suppress(zipfile.BadZipFile, KeyError, ValueError, TypeError, RuntimeError, NotImplementedError, zlib.error):
+                with zipfile.ZipFile(file) as archive, archive.open("vigilum-extension/manifest.json") as manifest:
+                    text = json.loads(manifest.read(20000))["version"]
+                    if WALLET_VERSION.fullmatch(text):
+                        version = text
+            wallet_seen = (about, version)
+        return wallet_seen[1]
+    except OSError:
+        return None
+
+
 def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=None):
     limits = limits or Limits()
 
@@ -1549,6 +1577,8 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
             if "Content-Length" in self.headers or "Transfer-Encoding" in self.headers:
                 return self.refuse()
             url = urlsplit(self.path)
+            if url.path == "/api/status":
+                return self.handle_api(lambda: {**explorer.answer(url.path, {}), "wallet": wallet_version(folder)})
             if url.path.startswith("/api/"):
                 return self.handle_api(lambda: explorer.answer(url.path, parse_qs(url.query)))
             if not limits.pages.allow(self.visitor()):
@@ -1556,7 +1586,7 @@ def make_handler(explorer, pages, site=None, limits=None, folder=None, contact=N
             if url.path == "/site.json" and site:
                 return self.reply_json(200, {**site, "launch": explorer.site_launch(site["launch"]), "chain": units(explorer.votes["token_fee"]) if explorer.votes else 1_000_000_000})
             if url.path == "/about.json" and not site:
-                return self.reply_json(200, {"downloads": downloads(folder), "signed": signed(folder), "contact": contact})
+                return self.reply_json(200, {"downloads": downloads(folder), "signed": signed(folder), "contact": contact, "wallet": wallet_version(folder)})
             if url.path.startswith("/download/") and not site:
                 return self.download(url.path[len("/download/"):])
             logo = re.fullmatch("/logo/([0-9a-f]{64})/([0-9a-f]{16})", url.path)

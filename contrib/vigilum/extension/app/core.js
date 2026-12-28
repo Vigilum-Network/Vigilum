@@ -469,3 +469,12 @@ export async function unlock(vault, password) {
     return null;
   }
 }
+
+const VERSION = /^[0-9]{1,4}(\.[0-9]{1,4}){1,3}$/;
+/** Whether a server offers a later version of this wallet than this one. Anything that is not a version is not. */
+export function newer(offered, mine) {
+  if (typeof offered !== "string" || !VERSION.test(offered)) return false;
+  const [a, b] = [offered, mine].map(text => text.split(".").map(Number));
+  for (let i = 0; i < 4; ++i) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}

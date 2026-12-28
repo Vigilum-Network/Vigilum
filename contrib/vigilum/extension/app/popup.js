@@ -74,21 +74,25 @@ function restore() {
 }
 
 // --- Daily use ---
+const VERSION = chrome.runtime.getManifest().version;
 function home() {
   const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), ready = el("p", { className: "soft", id: "ready" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
   const vote = button(t("Stemmen", "Vote"), () => voteScreen());
   vote.hidden = true; // only there while a vote runs
+  // A new version is never fetched by the wallet itself. The address is that of your own server, not one from its answer.
+  const update = el("p", { className: "box", id: "update" });
+  update.hidden = true;
   const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
     if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
     await wallets.use(which.value);
     start(root.classList.contains("tab") ? "#tab" : "");
   } });
   wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
-  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
+  show(update, which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
     el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), vote, button(t("Instellingen", "Settings"), settings)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
-  const update = async () => {
+  const look = async () => {
     try {
       const data = await wallet.refresh(), names = await tokenNames(data);
       if (mine !== current()) return;
@@ -96,6 +100,9 @@ function home() {
       waiting.textContent = data.waiting ? t("Nog niet in een blok: ", "Not in a block yet: ") + coins(data.waiting) : "";
       votes.textContent = voteLine(data);
       vote.hidden = !data.votable;
+      update.hidden = !core.newer(data.offered, VERSION);
+      if (!update.hidden) update.replaceChildren(el("strong", {}, t(`Er is een nieuwe wallet: ${data.offered}. `, `There is a new wallet: ${data.offered}. `)), t(`Jij hebt ${VERSION}. Verwijder deze extensie niet: zet de nieuwe bestanden in dezelfde map. `, `You have ${VERSION}. Do not remove this extension: put the new files in the same folder. `),
+        el("a", { href: wallet.server + "/join#update", target: "_blank", rel: "noreferrer" }, t("Zo werk je bij", "How to update")));
       ready.replaceChildren(...data.young ? [el("strong", {}, t("Nu te gebruiken: ", "You can use now: ") + coins(data.ready)), el("br"),
         t("Gemined, nog niet klaar: ", "Mined, not ready yet: ") + coins(data.young) + t(`. Het volgende deel is klaar bij blok ${data.youngUntil}, het is nu blok ${data.height}.`, `. The next part is ready at block ${data.youngUntil}, it is block ${data.height} now.`)] : []);
       error.textContent = "";
@@ -108,9 +115,9 @@ function home() {
       if (mine !== current()) return;
       error.textContent = explain(e);
     }
-    later(update, 10000);
+    later(look, 10000);
   };
-  update();
+  look();
 }
 async function receive() {
   const address = await wallet.newAddress();
@@ -168,7 +175,7 @@ function settings() {
     el("h2", {}, t("Meer wallets", "More wallets")), button(t("Nog een wallet", "Add a wallet"), addWallet),
     el("h2", {}, t("Ruilsites", "Swap sites")), button(t("Toegestane sites", "Allowed sites"), sites),
     el("h2", {}, t("Je 24 woorden", "Your 24 words")), button(t("Woorden tonen", "Show words"), showWords),
-    el("h2", {}, t("Wallet verwijderen", "Remove wallet")), button(t("Verwijderen van dit toestel", "Remove from this device"), remove));
+    el("h2", {}, t("Wallet verwijderen", "Remove wallet")), button(t("Verwijderen van dit toestel", "Remove from this device"), remove), el("p", { className: "soft" }, t("Versie ", "Version ") + VERSION));
 }
 /** The websites that may open this wallet. */
 async function sites() {

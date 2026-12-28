@@ -101,6 +101,15 @@ Sinds 0.11.2 heeft elk token een knop **Burn**. Je kiest hoeveel, vinkt aan dat 
 - Bij gewoon versturen weigert de wallet dit adres, ook voor VGLM.
 - Een website kan het scherm om te verbranden niet openen.
 
+### Een nieuwe versie
+
+Chrome werkt een extensie van buiten de winkel op Windows en Mac niet vanzelf bij. Sinds 0.11.3 staat er een melding op het eerste scherm als de server een nieuwere wallet aanbiedt.
+
+- De server leest het nummer uit het zipbestand, en alleen als de lijst met downloads ondertekend is.
+- De wallet haalt zelf niets op en voert niets uit. Ze toont het nummer en een link naar de pagina `/join` van de server die je zelf hebt ingesteld.
+- Liegt een server, dan zie je hooguit een melding te veel of te weinig. Controleer een download altijd met de handtekening.
+- Je eigen versie staat onderaan bij de instellingen.
+
 ### Stemmen: alleen als er een stemming loopt
 
 In 0.11.2 was stemmen uit de extensie. Sinds 0.11.3 kan het weer, maar de knop **Vote** is er alleen zolang een stemming over de tokenkost loopt of een adviesvraag open staat, tot er geteld is. Daarna verdwijnt hij vanzelf. De server zegt of er iets loopt. Liegt die, dan zie je hooguit een knop te veel of te weinig.

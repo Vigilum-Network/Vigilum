@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 from test_framework.test_framework import BitcoinTestFramework
@@ -98,7 +99,7 @@ class LimitsTest(BitcoinTestFramework):
             head, _, body = self.raw(f"{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode(), port).partition(b"\r\n\r\n")
             return head, body
         about = json.loads(get("/about.json")[1])
-        assert_equal(about, {"contact": "leak@example.org", "signed": False, "downloads": [{"name": n, "size": len(files[n]), "sha256": hashlib.sha256(files[n]).hexdigest()} for n in ("vigilum-extension.zip", "small.txt")]})
+        assert_equal(about, {"wallet": None, "contact": "leak@example.org", "signed": False, "downloads": [{"name": n, "size": len(files[n]), "sha256": hashlib.sha256(files[n]).hexdigest()} for n in ("vigilum-extension.zip", "small.txt")]})
         head, body = get("/download/vigilum-extension.zip")
         assert body == files["vigilum-extension.zip"]
         assert b"Content-Disposition: attachment" in head and b"nosniff" in head
@@ -119,6 +120,26 @@ class LimitsTest(BitcoinTestFramework):
             assert_equal(get(f"/download/{name}")[1], name.encode())
         assert_equal(self.ask("/download/not-in-list.txt", port), 404)
 
+        self.log.info("The version of the wallet: only from a good file in a signed list, and never something else")
+        extension = os.path.join(folder, "vigilum-extension.zip")
+
+        def offered(manifest, name="vigilum-extension/manifest.json"):
+            if manifest is not None:
+                with zipfile.ZipFile(extension, "w") as archive:
+                    archive.writestr(name, manifest)
+            return json.loads(get("/about.json")[1])["wallet"]
+        assert_equal(offered(None), None) # not a zip file
+        assert_equal(offered('{"version": "0.11.3"}'), "0.11.3")
+        os.rename(os.path.join(folder, "SHA256SUMS.sig"), os.path.join(folder, "away"))
+        assert_equal(offered(None), None)
+        os.rename(os.path.join(folder, "away"), os.path.join(folder, "SHA256SUMS.sig"))
+        assert_equal(offered('{"version": "0.11.10"}'), "0.11.10")
+        for bad in ('{"version": "<b>1.0</b>"}', '{"version": 5}', "{}", "[]", "x", '{"version": "1.0\\n"}'):
+            assert_equal(offered(bad), None)
+        assert_equal(offered('{"version": "1.0"}', "manifest.json"), None)
+        with open(extension, "wb") as f:
+            f.write(files["vigilum-extension.zip"])
+
         self.log.info("Slow downloads take only their own places")
         slow = []
         for _ in range(40):
@@ -135,7 +156,7 @@ class LimitsTest(BitcoinTestFramework):
 
         self.log.info("Without a folder there are no downloads, and that is no error")
         self.start_server(p2p_port(9))
-        assert b'{"downloads": [], "signed": false, "contact": null}' in self.raw(b"GET /about.json HTTP/1.1\r\nConnection: close\r\n\r\n", p2p_port(9))
+        assert b'{"downloads": [], "signed": false, "contact": null, "wallet": null}' in self.raw(b"GET /about.json HTTP/1.1\r\nConnection: close\r\n\r\n", p2p_port(9))
         assert_equal(self.ask("/download/small.txt", p2p_port(9)), 404)
 
         self.log.info("Visitors are forgotten as soon as there is no reason to remember them")

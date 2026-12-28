@@ -301,6 +301,14 @@ test("the burn address: 32 zeros, and nothing is sent there by accident", async 
     await assert.rejects(wallet.prepareTokens(address, "ab".repeat(32), 1n), /burn-address/);
   }
 });
+test("a new version: only a later one counts, and nothing that is not a version", () => {
+  for (const [offered, mine] of [["0.11.4", "0.11.3"], ["0.12.0", "0.11.9"], ["0.11.10", "0.11.9"], ["1.0", "0.99.99"], ["0.11.3.1", "0.11.3"]]) {
+    assert.equal(core.newer(offered, mine), true, offered);
+    assert.equal(core.newer(mine, offered), false, offered);
+  }
+  for (const same of ["0.11.3", "0.11.3.0"]) assert.equal(core.newer(same, "0.11.3"), false);
+  for (const bad of [undefined, null, 12, ["9.9"], {}, "", "9", "9.9.9.9.9", "99999.1", "9.9 ", "9.9\n", "<b>9.9</b>", "9.9-beta", "https://9.9"]) assert.equal(core.newer(bad, "0.11.3"), false, String(bad));
+});
 test("a website can open a vote, but nothing that burns", async () => {
   const background = await readFile(path.join(folder, "background.js"), "utf8"), request = new RegExp(/const REQUEST = \/(.*)\/;/.exec(background)[1]);
   for (const ask of ["ask=burn", "ask=burn&token=" + "ab".repeat(32), "ask=vote&answer=other", "ask=vote&question=1", "ask=vote&question=" + "ab".repeat(32) + "&answer=1"]) assert.ok(!request.test(ask), ask);

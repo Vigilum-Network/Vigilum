@@ -358,6 +358,7 @@ class ExplorerTest(BitcoinTestFramework):
         self.wait_until(lambda: self.ask("/api/status")["height"] == 103) # kept for two seconds
         status, supply = self.ask("/api/status"), node.getsupplyinfo()
         assert_equal(status["issued"], int(supply["issued"] * COIN))
+        assert_equal(status["wallet"], None) # no downloads here
         assert_equal([b["height"] for b in self.ask("/api/blocks?before=50")["blocks"]], list(range(49, 24, -1)))
         assert_equal(self.ask("/api/search?q=7"), {"type": "block", "id": "7"})
         assert_equal(self.ask(f"/api/search?q={address.upper()}")["type"], "address")

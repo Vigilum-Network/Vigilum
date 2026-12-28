@@ -96,7 +96,7 @@ export class Wallet {
     this.height = status.height;
     const held = [voting, ...Object.values(advice)].flatMap(Object.values).reduce((sum, value) => sum + value, 0n);
     const left = BigInt(balance) - BigInt(young) - held + (waiting < 0 ? BigInt(waiting) : 0n);
-    return { balance: BigInt(balance), ready: left > 0n ? left : 0n, young: BigInt(young), youngUntil, votable: Number.isInteger(status.vote) || this.asked.length > 0, waiting: BigInt(waiting), payments: list, tokens, orders, voting, advice, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
+    return { balance: BigInt(balance), ready: left > 0n ? left : 0n, young: BigInt(young), youngUntil, offered: status.wallet, votable: Number.isInteger(status.vote) || this.asked.length > 0, waiting: BigInt(waiting), payments: list, tokens, orders, voting, advice, locks: locks.sort((a, b) => a.until - b.until), height: status.height };
   }
 
   /** A new address each time. null if the stock is empty: then the password is needed once. */

@@ -116,6 +116,9 @@ MAX_LOGO = 100_000 # bytes of a request with a logo and its signature
 BIO_LATE = 600 # seconds that the clock of a visitor can be wrong
 LOCK_FROM = 500_000_000 # a lower number is the height of a block, not a moment
 LOCK_TO = 0x7fffffff
+# The address of 32 zeros. Nobody can have a key for it, and everybody can see that: it was not made from a key. What is there, is gone.
+BURN = {"mainnet": "vglm1q" + "q" * 52 + "7u0qda", "testnet": "tvglm1q" + "q" * 52 + "pamr2k", "regtest": "bcrt1q" + "q" * 52 + "3xueyj"}
+BURNED = tuple(BURN.values())
 LATEST_BLOCKS = 5000 # how far back to look for payments, if there are few
 # What is in an output. In the index, "address" is the owner of the first three and of a ballot, and the script of the others.
 PLAIN, TOKEN, ORDER, POOL, OTHER, BALLOT = range(6)
@@ -933,16 +936,24 @@ class Explorer:
 
     @staticmethod
     def locked_until(db, address, always=False):
-        """Until when nobody can spend from an address, or None. always: also if that moment is over."""
+        """Until when nobody can spend from an address, or None. always: also if that moment is over. For the burn address the last moment there is."""
+        if address in BURNED:
+            return LOCK_TO
         row = db.execute("SELECT until FROM locks WHERE address = ? LIMIT 1", (address,)).fetchone()
         return row["until"] if row and (always or row["until"] > time.time()) else None
 
     @staticmethod
     def pool_locks(db, token):
-        """How many shares in the pool of a token are locked now, and until when."""
+        """How many shares in the pool of a token are locked now, and until when. forever: at the burn address."""
+        burned = Explorer.burned(db, tagged_hash(b"Vigilum/share", token))
         rows = db.execute("""SELECT until, SUM(units) AS units FROM (SELECT DISTINCT address, until FROM locks WHERE until > ?) JOIN coins USING (address)
             WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY until ORDER BY SUM(units) DESC LIMIT ?""", (time.time(), tagged_hash(b"Vigilum/share", token), MAX_LOCKS))
-        return [{"until": row["until"], "units": str(row["units"])} for row in rows]
+        return [*([{"until": LOCK_TO, "units": str(burned), "forever": True}] if burned else []), *({"until": row["until"], "units": str(row["units"])} for row in rows)]
+
+    @staticmethod
+    def burned(db, token):
+        """The units of a token at the burn address."""
+        return db.execute("SELECT COALESCE(SUM(units), 0) FROM coins WHERE token = ? AND address IN (?, ?, ?) AND kind = 1 AND spent_txid IS NULL", (token, *BURNED)).fetchone()[0]
 
     def name_of(self, address):
         return next((n["name"] for n in self.names if n["address"] == address), None)
@@ -1113,7 +1124,8 @@ class Explorer:
 
     @staticmethod
     def count_holders(db, token):
-        return db.execute("SELECT COUNT(DISTINCT address) FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL", (token,)).fetchone()[0]
+        """The burn address is not a holder."""
+        return db.execute("SELECT COUNT(DISTINCT address) FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL AND address NOT IN (?, ?, ?)", (token, *BURNED)).fetchone()[0]
 
     # Everything that touched a token: it was made, sent, put in an order, or paid by a settlement.
     MOVES = "SELECT txid, height FROM coins WHERE token = :t UNION SELECT spent_txid, spent_height FROM coins WHERE token = :t AND spent_txid IS NOT NULL"
@@ -1125,7 +1137,7 @@ class Explorer:
             if not db.execute("SELECT 1 FROM tokens WHERE id = ?", (token,)).fetchone():
                 raise NotFound("token")
             rows = db.execute("SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ? OFFSET ?", (token, PAGE, page * PAGE)).fetchall()
-            return {"holders": [{"address": row["address"], "units": str(row["units"]), "until": self.locked_until(db, row["address"])} for row in rows], "count": self.count_holders(db, token)}
+            return {"holders": [{"address": row["address"], "units": str(row["units"]), "until": self.locked_until(db, row["address"])} for row in rows], "count": self.count_holders(db, token) + (self.burned(db, token) > 0)}
         finally:
             db.close()
 
@@ -1158,7 +1170,7 @@ class Explorer:
                 raise NotFound("token")
             holders = lambda which: [{"address": h["address"], "units": str(h["units"]), "until": self.locked_until(db, h["address"])} for h in db.execute(
                 "SELECT address, SUM(units) AS units FROM coins WHERE token = ? AND kind = 1 AND spent_txid IS NULL GROUP BY address ORDER BY SUM(units) DESC, address LIMIT ?", (which, HOLDERS))]
-            result = {**self.token_facts(row), "holders": holders(token), "holder_count": self.count_holders(db, token), "volume": self.day_volume(db, token),
+            result = {**self.token_facts(row), "burned": str(self.burned(db, token)), "burn_address": BURN.get(self.network_name()), "holders": holders(token), "holder_count": self.count_holders(db, token), "volume": self.day_volume(db, token),
                       "time": db.execute("SELECT time FROM blocks WHERE height = ?", (row["height"],)).fetchone()["time"], "locks": self.pool_locks(db, token) if row["script"] and not row["shares_of"] else [],
                       "move_count": db.execute(f"SELECT COUNT(*) FROM ({self.MOVES})", {"t": token}).fetchone()[0]}
             if not row["shares_of"]:

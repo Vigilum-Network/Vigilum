@@ -5,7 +5,7 @@
 import { allowedSites } from "./sites.js";
 
 // Opens the wallet when somebody clicks on a button of a swap site. A site can ask a fee for a swap: its address and its rate.
-const REQUEST = /^ask=(vote(&answer=(halve|keep|double)|&question=[0-9a-f]{64})?|launch(&site=[a-z0-9]{14,90}&fee=[1-9][0-9]{4,9})?|swap|(bio|logo)&token=[0-9a-f]{64}|(add|remove|lock)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?|(buy|sell)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?(&site=[a-z0-9]{14,90}&rate=([1-9][0-9]?|100))?)$/;
+const REQUEST = /^ask=(launch(&site=[a-z0-9]{14,90}&fee=[1-9][0-9]{4,9})?|swap|(bio|logo)&token=[0-9a-f]{64}|(add|remove|lock)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?|(buy|sell)&token=[0-9a-f]{64}(&amount=[0-9.,]{1,30})?(&site=[a-z0-9]{14,90}&rate=([1-9][0-9]?|100))?)$/;
 chrome.runtime.onMessage.addListener(async (message, sender) => {
   if (sender.id !== chrome.runtime.id || !sender.tab || typeof message !== "string" || !REQUEST.test(message)) return;
   // The browser says which site this is, not the site itself. A page that was open when you took back your permission stops here.

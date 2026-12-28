@@ -49,6 +49,10 @@ Geprobeerd op een testketen, op 25 december 2026:
 
 Na de datum staat er "het slot is open" in je wallet. Dan kies je "Terughalen". De keten kijkt naar de middelste tijd van de laatste 11 blokken, dus het kan enkele minuten langer duren dan de klok zegt. Een slot kan uiterlijk tot januari 2038 lopen.
 
+### Voor altijd: verbranden
+
+Aandelen op het burn-adres kan niemand er ooit uit halen (zie `04-extensie.md`). De site en de wallet tellen ze mee als vastgezet, zonder einddatum. Verbrande tokens tellen niet mee als houder. De waarschuwing voor een groot adres rekent met de tokens die overblijven, dus verbranden kan een groot adres niet verbergen.
+
 ### Hoe het precies werkt
 
 - Script van het slot: `<tijd> OP_CHECKLOCKTIMEVERIFY OP_DROP <publieke sleutel> OP_CHECKSIG`. Het adres is de SHA-256 van dat script, zoals bij elk adres.

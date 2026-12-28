@@ -15,7 +15,6 @@ export const MAX_INPUTS = 25; // nodes pass on transactions of at most 100,000 b
 export const MAX_COMBINE = 20; // transactions at once, when small receipts are combined
 export const LAUNCH_FEE = 10n * COIN; // on top of the normal fee for a new token: also a consensus rule. Votes can make it less
 export const MIN_LAUNCH_FEE = COIN / 100n; // but never less than this
-export const MIN_VOTE = COIN / 1000n;
 export const ORDER_FEE = 3800n; // on top of the normal fee for an order: its place in the settlement
 export const MAX_UNITS = 10n ** 18n; // of one token
 export const MATURITY = 720; // blocks before a mined coin can be spent
@@ -135,6 +134,8 @@ export function encodeAddress(hash, network = NETWORK) {
   const check = checksum([...spread(network), ...data, 0, 0, 0, 0, 0, 0]) ^ 1;
   return network + "1" + [...data, ...Array.from({ length: 6 }, (_, i) => check >>> 5 * (5 - i) & 31)].map(v => LETTERS[v]).join("");
 }
+/** The address of 32 zeros. Nobody can have a key for it, and everybody can see that: it was not made from a key. What goes there is gone. */
+export const BURN_ADDRESS = encodeAddress(new Uint8Array(32));
 /** The 32-byte hash in an address, or null if it is not a good address of this network. */
 export function decodeAddress(text, network = NETWORK) {
   if (text !== text.toLowerCase() && text !== text.toUpperCase()) return null;
@@ -197,23 +198,12 @@ export const ORDERS = { buy: 1, sell: 2, add: 3, remove: 4 };
 const SYMBOL = /^[A-Z0-9]{1,10}$/, NAME = /^[!-~]([ -~]{0,38}[!-~])?$/;
 export const validLaunch = ({ symbol, name, decimals, supply }) => SYMBOL.test(symbol) && NAME.test(name) &&
   Number.isInteger(decimals) && decimals >= 0 && decimals <= 8 && supply > 0n && supply <= MAX_UNITS;
-export const text = value => typeof value === "string" && value.length > 0 && value.trim() === value && !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(value) ? [...value].length : Infinity;
-/** The id of a question for advice, calculated from everything that is shown. The same as question_id() of the explorer.
- *  So a server cannot show one question and let you answer another, and nobody can change a question afterwards. */
-export async function questionId(network, q) {
-  const both = value => [value.nl, value.en];
-  return toHex(await sha256(encoder.encode(JSON.stringify(["VGLMA1", network, q.from, q.start, q.voting_ends, q.count, ...both(q.title), ...both(q.text), q.answers.map(a => a.nl), q.answers.map(a => a.en)]))));
-}
 /** The script of {address}, {address, token: {id, units}}, {address, ballot: {vote, answer}},
- *  {address, order: {kind, token, amount, second, minimum, site}}, {launch}, {record} or {note: {question, answer}}.
- *  note: the answer to a question for advice, from 0. It is about the coins in the first output of the transaction.
+ *  {address, order: {kind, token, amount, second, minimum, site}}, {launch} or {record}.
+ *  ballot: this wallet does not vote, but it can spend coins that voted with another one.
  *  record: the moment of a lock in the same transaction. With it everybody can calculate that the lock is real.
  *  site: {address, rate} of the site that asks a fee for a swap, or nothing. */
-function scriptOf({ address, token, ballot, order, launch, record, note }) {
-  if (note) {
-    if (!/^[0-9a-f]{64}$/.test(note.question) || !Number.isInteger(note.answer) || note.answer < 0 || note.answer > 254) throw new Error("bad vote");
-    return concat([0x6a], prefixed(concat(encoder.encode("VGLMA1"), fromHex(note.question), [note.answer + 1])));
-  }
+function scriptOf({ address, token, ballot, order, launch, record }) {
   if (record) return concat([0x6a], prefixed(concat(encoder.encode("VGLML1"), little(record, 4))));
   if (launch) {
     if (!validLaunch(launch)) throw new Error("bad launch");
@@ -237,7 +227,7 @@ function scriptOf({ address, token, ballot, order, launch, record, note }) {
   }
   return owner;
 }
-const outputSize = ({ token, ballot, order, launch, record, note }) => 9 + (note ? 41 : record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : ballot ? 41 : 34);
+const outputSize = ({ token, ballot, order, launch, record }) => 9 + (record ? 12 : launch ? 18 + launch.symbol.length + launch.name.length : order ? order.site ? 128 : 93 : token ? 76 : ballot ? 41 : 34);
 
 const SEQUENCE = 0xfffffffd;
 export const txSize = (inputs, outputs) => 4 + 2 + compact(inputs).length + compact(outputs.length).length + 4 + inputs * (41 + 1 + 3 + 2420 + 3 + 1316) + outputs.reduce((sum, o) => sum + outputSize(o), 0);
@@ -309,30 +299,6 @@ export function chooseCombine(coins) {
   if (!parts.length) throw new Error("nothing-to-combine");
   const used = parts.reduce((total, part) => total + part.chosen.length, 0);
   return { parts, before: useful.length, after: useful.length - used + parts.length, amount: parts.reduce((total, part) => total + part.outputs[0].value, 0n), fee: sum(parts, "fee") };
-}
-/** Choose coins that vote. held: what this wallet votes with already; it is always included, because a new vote replaces it.
- *  amount: null for all coins. answer: {ballot} or {note}, or null to take the votes back. A signature is large, so many small coins need several transactions.
- *  A ballot can have a little more than was asked, if the rest is too small to give back. */
-export function chooseVote(held, coins, answer, amount) {
-  const queue = [...largestFirst(held, "value"), ...largestFirst(coins, "value")], marked = !answer ? null : answer.note ? value => [{ value }, { value: 0n, ...answer }] : value => [{ value, ...answer }], parts = [];
-  let used = 0, left = answer ? amount ?? MAX_SUPPLY : 0n;
-  if (answer && left < MIN_VOTE) throw new Error("small-vote");
-  while (used < queue.length && (used < held.length || left >= MIN_VOTE)) {
-    const chosen = [], votes = left >= MIN_VOTE, outputs = votes ? marked : value => [{ value }];
-    let total = 0n;
-    while (used < queue.length && chosen.length < MAX_INPUTS && (used < held.length || total < left + DUST + minimumFee(chosen.length, [...outputs(0n), {}]))) total += queue[used].value, chosen.push(queue[used++]);
-    let fee = minimumFee(chosen.length, [...outputs(0n), {}]), value = left, change = total - fee - left;
-    if (!votes || change < DUST) {
-      fee = minimumFee(chosen.length, outputs(0n));
-      value = total - fee;
-      change = 0n;
-    }
-    if (value < DUST) break; // only crumbs are left
-    if (votes) left -= value;
-    parts.push({ chosen, fee, change, outputs: outputs(value), votes: votes ? value : 0n });
-  }
-  if (!parts.length || answer && amount !== null && left >= MIN_VOTE) throw new Error(answer ? "not-enough" : "no-votes");
-  return parts;
 }
 /** Choose coins with at least this many units of a token. left: units that must go back to the wallet. */
 export function chooseTokens(coins, id, units) {
@@ -434,16 +400,16 @@ export const coinsAt = (price, units, decimals) => units * COIN * COIN / (price 
 export const quoteRemove = (pool, shares) => ({ coins: shares * pool.coins / pool.shares, units: shares * pool.units / pool.shares });
 /** slippage: how much less than expected is still good, in hundredths of a percent. */
 export const MOSTLY = 80, SOON = 30 * 86400;
-/** How much of a pool is locked. locks: [{until, units}], shares: all of them. part: percent that is locked now. until: until then at least 80% stays locked, or null.
+/** How much of a pool is locked. locks: [{until, units, forever}], forever: at the burn address, shares: all of them. part: percent that is locked now. until: until then at least 80% stays locked, or null.
  *  good: 80% or more, for 30 days or more. */
 export function lockState(locks, shares, now = Date.now() / 1000) {
-  const list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until), percent = units => Number(units * 10000n / shares) / 100;
-  let units = 0n, until = null;
+  const list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until || Boolean(b.forever) - Boolean(a.forever)), percent = units => Number(units * 10000n / shares) / 100;
+  let units = 0n, until = null, forever = false;
   for (const lock of list) {
     units += lock.units;
-    if (until === null && percent(units) >= MOSTLY) until = lock.until;
+    if (until === null && percent(units) >= MOSTLY) { until = lock.until; forever = Boolean(lock.forever); }
   }
-  return { part: percent(units), until, good: until !== null && until >= now + SOON };
+  return { part: percent(units), until, forever, good: until !== null && until >= now + SOON };
 }
 export const lowest = (expected, slippage) => expected - expected * BigInt(slippage) / 10000n;
 

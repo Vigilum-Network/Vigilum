@@ -7,7 +7,6 @@ import * as core from "./core.js";
 import { button, coins, current, el, explain, field, form, go, later, password, review, root, show, speed, speedLine, t, wallet, wallets } from "./ui.js";
 import { NAME_LENGTH } from "./wallets.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
-import { questionScreen, voteLine, voteScreen } from "./vote.js";
 import { changes, openRequest, pickToken, tokenList, tokenNames } from "./tokens.js";
 
 // --- First use ---
@@ -75,15 +74,15 @@ function restore() {
 
 // --- Daily use ---
 function home() {
-  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), ready = el("p", { className: "soft", id: "ready" }), votes = el("p", { className: "soft" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
+  const balance = el("p", { className: "balance" }, "…"), waiting = el("p", { className: "soft" }), ready = el("p", { className: "soft", id: "ready" }), tokens = el("div"), error = el("p", { className: "error" }), list = el("ul", { className: "list" });
   const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
     if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
     await wallets.use(which.value);
     start(root.classList.contains("tab") ? "#tab" : "");
   } });
   wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
-  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
-    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Stemmen", "Vote"), () => voteScreen()), button(t("Instellingen", "Settings"), settings)),
+  show(which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting,
+    el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), button(t("Instellingen", "Settings"), settings)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
   const mine = current();
   const update = async () => {
@@ -92,7 +91,6 @@ function home() {
       if (mine !== current()) return;
       balance.textContent = coins(data.balance);
       waiting.textContent = data.waiting ? t("Nog niet in een blok: ", "Not in a block yet: ") + coins(data.waiting) : "";
-      votes.textContent = voteLine(data);
       ready.replaceChildren(...data.young ? [el("strong", {}, t("Nu te gebruiken: ", "You can use now: ") + coins(data.ready)), el("br"),
         t("Gemined, nog niet klaar: ", "Mined, not ready yet: ") + coins(data.young) + t(`. Het volgende deel is klaar bij blok ${data.youngUntil}, het is nu blok ${data.height}.`, `. The next part is ready at block ${data.youngUntil}, it is block ${data.height} now.`)] : []);
       error.textContent = "";
@@ -227,6 +225,5 @@ await wallets.open();
 await showName();
 if (!await wallet.load()) { adding = false; welcome(); } else if (adding) another(); else {
   const request = new URLSearchParams(location.hash.slice(1));
-  if (request.get("ask") === "vote" && request.get("question")) questionScreen(request.get("question"), request.get("from"));
-  else if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();
+  if (!openRequest(request)) home();
 }

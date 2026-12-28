@@ -69,6 +69,8 @@ function flake(id) {
 }
 /** The picture of a token. A logo is chosen by its maker and can be a copy, so the snowflake of the id stays with it. */
 const badge = x => x.logo ? el("span", { className: "badge" }, el("img", { src: `/logo/${x.id}/${x.logo}`, alt: "", width: 128, height: 128 }), flake(x.id)) : flake(x.id);
+/** The address of 32 zeros. Nobody can have a key for it, so what is there is gone. */
+const isBurn = address => /^(vglm|tvglm|bcrt)1q{53}[02-9ac-hj-np-z]{6}$/.test(address);
 const percent = (part, whole) => BigInt(whole) ? number(Number(BigInt(part) * 1000000n / BigInt(whole)) / 10000, 2) + "%" : "–";
 // Prices: how many tokens there are for 1 VGLM. The chart shows the opposite, so that it goes up when the token gets more expensive;
 // a token can be worth very little, and then the chart is about a thousand or a million of them.
@@ -91,27 +93,27 @@ const facts = rows => el("dl", { className: "facts" }, ...rows.map(([k, v, more]
 // Whether a pool is locked, the same as lockState() in the extension. Only facts: a locked pool does not make a token good.
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { dateStyle: "long" });
 function lockState({ locks, pool }) {
-  const now = Date.now() / 1000, list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until), part = units => Number(units * 10000n / BigInt(pool.shares)) / 100;
-  let units = 0n, until = null;
+  const now = Date.now() / 1000, list = locks.filter(l => l.until > now).sort((a, b) => b.until - a.until || Boolean(b.forever) - Boolean(a.forever)), part = units => Number(units * 10000n / BigInt(pool.shares)) / 100;
+  let units = 0n, until = null, forever = false;
   for (const lock of list) {
     units += BigInt(lock.units);
-    if (until === null && part(units) >= 80) until = lock.until;
+    if (until === null && part(units) >= 80) { until = lock.until; forever = Boolean(lock.forever); }
   }
-  return { part: part(units), until, good: until !== null && until >= now + 30 * 86400 };
+  return { part: part(units), until, forever, good: until !== null && until >= now + 30 * 86400 };
 }
 const lockTag = x => {
   if (!x.pool) return "";
-  const { part, until, good } = lockState(x);
-  return el("span", { className: "tag " + (good ? "locked" : "missing") }, until ? t("Pool vast tot ", "Pool locked until ") + day(until) : part ? t(`Maar ${number(part, 0)}% van de pool vast`, `Only ${number(part, 0)}% of pool locked`) : t("Pool niet vast", "Pool not locked"));
+  const { part, until, good, forever } = lockState(x);
+  return el("span", { className: "tag " + (good ? "locked" : "missing") }, forever ? t("Pool voor altijd vast", "Pool locked for ever") : until ? t("Pool vast tot ", "Pool locked until ") + day(until) : part ? t(`Maar ${number(part, 0)}% van de pool vast`, `Only ${number(part, 0)}% of pool locked`) : t("Pool niet vast", "Pool not locked"));
 };
-const untilTag = until => until ? el("span", { className: "tag locked" }, t("vast tot ", "locked until ") + day(until)) : "";
+const untilTag = (until, address = "") => isBurn(address) ? el("span", { className: "tag missing" }, t("burn-adres: voor altijd weg", "burn address: gone for ever")) : until ? el("span", { className: "tag locked" }, t("vast tot ", "locked until ") + day(until)) : "";
 /** What a buyer must know. Nobody can take this away, except by locking the pool. */
 function riskBox(x) {
   if (!x.pool) return null;
-  const { part, until, good } = lockState(x), free = x.holders.find(h => !(h.until >= Date.now() / 1000 + 30 * 86400)), large = free ? 100 * Number(free.units) / Number(x.supply) : 0;
-  const lock = until ? t(`80% of meer van de pool staat vast tot ${day(until)}.`, `80% or more of the pool is locked until ${day(until)}.`) + (good ? "" : t(" Dat is minder dan 30 dagen.", " That is less than 30 days."))
+  const left = BigInt(x.supply) - BigInt(x.burned || 0), { part, until, good, forever } = lockState(x), free = x.holders.find(h => !(h.until >= Date.now() / 1000 + 30 * 86400)), large = free ? 100 * Number(free.units) / Number(left) : 0;
+  const lock = forever ? t("80% of meer van de pool zit op het burn-adres. Niemand kan dat deel er ooit uit halen.", "80% or more of the pool is at the burn address. Nobody can ever take that part out.") : until ? t(`80% of meer van de pool staat vast tot ${day(until)}.`, `80% or more of the pool is locked until ${day(until)}.`) + (good ? "" : t(" Dat is minder dan 30 dagen.", " That is less than 30 days."))
     : part ? t(`Maar ${number(part, 0)}% van de pool staat vast: de rest kan er elk moment uit.`, `Only ${number(part, 0)}% of the pool is locked: the rest can be taken out at any moment.`) : t("Pool staat niet vast: de maker kan die leeghalen.", "Pool is not locked: the maker can empty it.");
-  const list = [...good ? [] : [lock], ...large > 20 ? [t(`Eén adres heeft ${number(large, 1)}% van alle ${x.symbol} en kan dat in één keer verkopen.`, `One address has ${number(large, 1)}% of all ${x.symbol} and can sell it at once.`)] : [],
+  const list = [...good ? [] : [lock], ...large > 20 ? [t(`Eén adres heeft ${number(large, 1)}% van alle ${x.symbol}${x.burned > 0 ? " die nog bestaan" : ""} en kan dat in één keer verkopen.`, `One address has ${number(large, 1)}% of all ${x.symbol}${x.burned > 0 ? " that are left" : ""} and can sell it at once.`)] : [],
     ...Date.now() / 1000 - x.time < 7 * 86400 ? [t("Dit token bestaat nog geen 7 dagen.", "This token is less than 7 days old.")] : []];
   return el("section", { className: "risks" }, good ? el("p", { className: "safe" }, lock) : null, list.length ? el("div", { className: "alert" }, el("h2", {}, t("Let op bij dit token", "Mind this with this token")), el("ul", {}, ...list.map(text => el("li", {}, text)))) : null,
     el("p", { className: "mute" }, t("Dit zijn feiten uit de keten, geen oordeel. Ook een token met een vaste pool kan alles van zijn waarde verliezen.", "These are facts from the chain, not a judgement. A token with a locked pool can lose all of its value too.")));

@@ -75,6 +75,8 @@
     const { transactions: list, next } = await api("transactions" + (before ? "?before=" + encodeURIComponent(before) : ""));
     return [el("h1", {}, t("Transacties", "Transactions")), lists("transactions"), totals(), list.length ? moves(list) : el("p", {}, t("In deze blokken staan geen transacties.", "There are no transactions in these blocks.")), next ? more(t("Oudere transacties", "Older transactions"), "#/transactions/" + next) : null];
   }
+  /** Whom to show if there is place for one: the burn address first, because that is what a payment to it is about. */
+  const receiver = to => { const burned = to.find(o => isBurn(o.address)), { address } = burned || to[0]; return link("address", address, burned ? t("burn-adres", "burn address") : shortId(address)); };
   async function block(id, page) {
     const b = await api(`block/${id}?page=${page}`);
     return [el("h1", {}, t("Blok ", "Block ") + number(b.height)), info([
@@ -91,7 +93,7 @@
     const owner = i => i.token.address ? el("div", {}, link("address", i.token.address)) : null;
     const token = i => i.launch
       ? el("span", {}, t("Nieuw token: ", "New token: "), `${i.launch.symbol} (${i.launch.name}) `, el("span", { className: "id" }, i.launch.id))
-      : el("span", {}, tokenAmount(i.token, known), owner(i), untilTag(i.token.until));
+      : el("span", {}, tokenAmount(i.token, known), owner(i), untilTag(i.token.until, i.token.address));
     const ORDER = { buy: t("Koop bij pool van ", "Buy from the pool of "), sell: t("Verkoop aan pool van ", "Sell to the pool of "),
                    add: t("Liquiditeit voor pool van ", "Liquidity for the pool of "), remove: t("Liquiditeit uit pool van ", "Liquidity from the pool of ") };
     const pool = i => i.pool?.token
@@ -165,11 +167,7 @@
       parts.push(el("p", {}, el("strong", {}, !enough ? t("Te weinig stemmers om er iets uit te besluiten.", "Too few voters to conclude anything.") : first ? t("De meeste stemmen: ", "Most votes: ") + both(first) : t("Gelijk aantal stemmen.", "An equal number of votes."))));
       parts.push(el("p", {}, el("strong", {}, t(`Wat ${q.from} ermee doet: `, `What ${q.from} does with it: `)), q.done ? both(q.done) : t("nog geen antwoord.", "no answer yet."), q.done?.txid ? el("span", {}, " ", link("tx", q.done.txid, t("Bekijk de betaling", "See the payment"))) : ""));
     } else parts.push(info([...(q.phase === "before" ? [[t("Stemmen kan vanaf", "You can vote from"), at(q.start)]] : []), ...(q.phase !== "holding" ? [[t("Stemmen kan tot en met", "You can vote until"), at(q.voting_ends)]] : []), [t("Er wordt geteld na", "Votes are counted after"), at(q.count)]]));
-    if (q.phase === "voting") {
-      const ask = el("button", { type: "button", className: "main" }, t("Antwoord met je wallet", "Answer with your wallet"));
-      ask.dataset.vigilum = "ask=vote&question=" + q.id;
-      parts.push(root.dataset.vigilumWallet ? el("p", {}, ask) : el("p", {}, t("Open de Vigilum-extensie in je browser en kies Stemmen.", "Open the Vigilum extension in your browser and choose Vote.")));
-    }
+    if (q.phase === "voting") parts.push(el("p", {}, t("De wallet voor je browser kan nu niet stemmen.", "The wallet for your browser cannot vote at the moment.")));
     parts.push(el("details", {}, el("summary", {}, t("Reken het na", "Check it yourself")), el("p", {}, t("De vingerafdruk van deze vraag. Verandert er één letter of datum, dan is het een andere vraag en tellen deze stemmen niet mee.", "The fingerprint of this question. If one letter or date changes, it is another question and these votes do not count for it.")), el("p", { className: "id" }, q.id),
       el("p", {}, t(`Tellen: alle munten in de eerste uitgang van een betaling met deze vingerafdruk, in blok ${number(q.start)} tot en met ${number(q.voting_ends)}, die niet uitgegeven zijn tot en met blok ${number(q.count)}.`, `Counting: all coins in the first output of a payment with this fingerprint, in blocks ${number(q.start)} up to and with ${number(q.voting_ends)}, that were not spent up to and with block ${number(q.count)}.`))));
     return el("div", { className: "question", id: "question-" + q.id.slice(0, 8) }, ...parts);
@@ -197,9 +195,7 @@
         info([[t("Stemmen kan tot en met", "You can vote until"), at(now.voting_ends)], [t("Er wordt geteld na", "Votes are counted after"), at(now.count)], [t("Een nieuwe kost geldt vanaf", "A new cost starts at"), at(now.change)]]));
     } else parts.push(info([[phase === "before" ? t("De eerste stemming begint in", "The first vote starts in") : t("De volgende stemming begint in", "The next vote starts in"), at(phase === "before" ? now.start : now.next)]]));
     if (open) {
-      const ask = el("button", { type: "button", className: "main" }, t("Stem met je wallet", "Vote with your wallet"));
-      ask.dataset.vigilum = "ask=vote";
-      parts.push(el("h2", { className: "gap" }, t("Zelf stemmen over de tokenkost", "Vote about the token cost yourself")), root.dataset.vigilumWallet ? el("p", {}, ask) : el("p", {}, t("Open de Vigilum-extensie in je browser en kies Stemmen. Deze site hoeft daar niets voor te weten.", "Open the Vigilum extension in your browser and choose Vote. This site does not have to know anything for that.")),
+      parts.push(el("h2", { className: "gap" }, t("Zelf stemmen over de tokenkost", "Vote about the token cost yourself")), el("p", {}, t("Stemmen doe je met de wallet van je eigen node: vigilum-cli vote. De wallet voor je browser kan nu niet stemmen.", "You vote with the wallet of your own node: vigilum-cli vote. The wallet for your browser cannot vote at the moment.")),
         el("p", {}, t("Je munten blijven van jou: je wallet stuurt ze naar jezelf, met je antwoord erbij. Geef ze niet uit tot er geteld is, anders telt je stem niet. Een stem kost alleen de gewone netwerkkost.", "Your coins stay yours: your wallet sends them to yourself, with your answer. Do not spend them until the votes are counted, or your vote does not count. A vote costs only the ordinary network fee.")));
     }
     parts.push(el("h2", { className: "gap" }, t("Eerdere uitslagen over de tokenkost", "Earlier results about the token cost")), v.past.length ? table([[t("Stemming", "Vote")], [t("Uitslag", "Result")], [t("Helft", "Half"), "num wide"], [t("Hetzelfde", "Same"), "num wide"], [t("Dubbel", "Double"), "num wide"], [t("Meegedaan / nodig", "Took part / needed"), "num wide"]],
@@ -218,9 +214,10 @@
     const changes = p => el("div", {}, ...p.tokens.map(i => tokenAmount(i, known, true)), p.change || !p.tokens.length ? change(p.change) : null);
     const rows = [...(page ? [] : a.pending.map(p => [link("tx", p.txid, short(p.txid)), t("wacht", "waiting"), changes(p)])),
       ...a.transactions.map(x => [link("tx", x.txid, short(x.txid)), link("block", x.height, number(x.height)), changes(x)])];
-    return [el("h1", {}, t("Adres", "Address")), info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.ballots.length ? [[t("Hiervan met een stem", "Of this, with a vote"), el("div", {}, ...a.ballots.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`stemming ${b.vote + 1}`, `vote ${b.vote + 1}`)), ", ", ANSWER[b.answer]())))]] : []), ...(a.advice.length ? [[t("Hiervan met een advies", "Of this, with advice"), el("div", {}, ...a.advice.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`antwoord ${b.answer + 1}`, `answer ${b.answer + 1}`)))))]] : []), ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
+    const burn = isBurn(id);
+    return [el("h1", {}, burn ? t("Burn-adres", "Burn address") : t("Adres", "Address")), burn ? el("p", { className: "box" }, t("Wat hier staat, is voor altijd weg. Een gewoon adres wordt berekend uit een sleutel. Dit adres is gewoon het getal nul: niemand heeft er een sleutel voor, ook de makers van Vigilum niet. Projecten sturen hier tokens heen om ze te verbranden. Stuur hier nooit VGLM heen.", "What is here is gone for ever. An ordinary address is calculated from a key. This address is simply the number zero: nobody has a key for it, not even the makers of Vigilum. Projects send tokens here to burn them. Never send VGLM here.")) : null, info([[t("Adres", "Address"), el("span", { className: "id" }, a.address)], [t("Saldo", "Balance"), coins(a.balance)], ...(a.ballots.length ? [[t("Hiervan met een stem", "Of this, with a vote"), el("div", {}, ...a.ballots.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`stemming ${b.vote + 1}`, `vote ${b.vote + 1}`)), ", ", ANSWER[b.answer]())))]] : []), ...(a.advice.length ? [[t("Hiervan met een advies", "Of this, with advice"), el("div", {}, ...a.advice.map(b => el("div", {}, coins(b.value), ": ", el("a", { href: "/dao" }, t(`antwoord ${b.answer + 1}`, `answer ${b.answer + 1}`)))))]] : []), ...(a.tokens.length ? [["Tokens", el("div", {}, ...a.tokens.map(i => tokenAmount(i, known)))]] : []), [t("Ooit ontvangen", "Ever received"), coins(a.received)], ...a.until && !burn ? [[t("Slot", "Lock"), a.until > Date.now() / 1000 ? t(`Vast tot ${when(a.until)}. Niemand kan hier vroeger aan.`, `Locked until ${when(a.until)}. Nobody can touch this earlier.`) : t("Open sinds ", "Open since ") + when(a.until)]] : [],
       ...a.locks.length ? [[t("Vastgezet", "Locked"), el("div", {}, ...a.locks.map(l => el("div", {}, tokenAmount(l, known), t("tot ", "until ") + when(l.until) + " ", link("address", l.address, shortId(l.address)))))]] : []]),
-      el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
+      burn ? null : el("p", {}, t("Alle betalingen zijn openbaar. Gebruik daarom voor elke ontvangst een nieuw adres.", "All payments are public. So use a new address each time you receive coins.")),
       rows.length ? table([[t("Betaling", "Payment")], [t("Blok", "Block")], [t("Verandering", "Change"), "num"]], rows) : el("p", {}, t("Nog geen betalingen.", "No payments yet.")),
       a.transactions.length === 25 ? more(t("Volgende", "Next"), `#/address/${id}/${page + 1}`) : null];
   }
@@ -242,23 +239,25 @@
     if (tab === "transactions") {
       const list = await api(`token/${id}/transactions?page=${page}`);
       part = [table([[t("Betaling", "Payment")], [t("Soort", "Kind")], [t("Tijd", "Time")], [x.symbol, "num"], [t("Naar", "To"), "wide"]], list.transactions.map(m => [link("tx", m.txid, shortId(m.txid)), kind(m), ago(m.time), m.units === "0" ? "–" : amount(m.units),
-          m.kind === "order" ? t("de pool", "the pool") : m.to.length ? el("span", {}, link("address", m.to[0].address, shortId(m.to[0].address)), m.to_count > 1 ? t(` en ${number(m.to_count - 1)} meer`, ` and ${number(m.to_count - 1)} more`) : "") : t("de pool", "the pool")])),
+          m.kind === "order" ? t("de pool", "the pool") : m.to.length ? el("span", {}, receiver(m.to), m.to_count > 1 ? t(` en ${number(m.to_count - 1)} meer`, ` and ${number(m.to_count - 1)} more`) : "") : t("de pool", "the pool")])),
         pages(page, list.count, p => `${base}/transactions/${p}`), el("p", {}, t("Het aantal telt wisselgeld mee dat naar de betaler terugging.", "The amount includes change that went back to the payer."))];
     } else if (tab === "pool") {
       part = !x.pool ? [el("p", {}, t("Dit token heeft nog geen pool. Wie de eerste liquiditeit geeft, bepaalt de eerste prijs.", "This token has no pool yet. Whoever adds the first liquidity sets the first price."))] : [
-        priceBox(), el("h2", { className: "gap" }, t("Wie vulde de pool?", "Who filled the pool?")), table([[t("Eigenaar", "Owner")], [t("Deel van de pool", "Part of the pool"), "num"]], x.share_holders.map(h => [el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until)), percent(h.units, x.pool.shares)])),
+        priceBox(), el("h2", { className: "gap" }, t("Wie vulde de pool?", "Who filled the pool?")), table([[t("Eigenaar", "Owner")], [t("Deel van de pool", "Part of the pool"), "num"]], x.share_holders.map(h => [el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until, h.address)), percent(h.units, x.pool.shares)])),
         el("p", {}, t("Wie een groot deel heeft dat niet vaststaat, kan dat elk moment opnemen. Dan verschuift de prijs sneller bij elke ruil.", "Whoever has a large part that is not locked can take it out at any moment. Then the price moves faster with every swap."))];
     } else {
       const list = await api(`token/${id}/holders?page=${page}`), row = (rank, who, units) => {
         const bar = el("i"); bar.style.width = Number(BigInt(units) * 1000n / BigInt(x.supply)) / 10 + "%";
         return [rank, who, amount(units), el("span", { className: "part" }, percent(units, x.supply), el("span", { className: "track" }, bar))];
       };
-      part = [table([["#"], [t("Adres", "Address")], [t("Aantal", "Amount"), "num"], [t("Deel van alles", "Part of all"), "num"]], [...x.pool && !page ? [row("", el("a", { href: base + "/pool" }, t("De pool", "The pool")), x.pool.units)] : [], ...list.holders.map((h, i) => row(number(page * 25 + i + 1), el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until)), h.units))]),
+      part = [table([["#"], [t("Adres", "Address")], [t("Aantal", "Amount"), "num"], [t("Deel van alles", "Part of all"), "num"]], [...x.pool && !page ? [row("", el("a", { href: base + "/pool" }, t("De pool", "The pool")), x.pool.units)] : [], ...list.holders.map((h, i) => row(number(page * 25 + i + 1), el("span", {}, link("address", h.address, shortId(h.address)), " ", untilTag(h.until, h.address)), h.units))]),
         pages(page, list.count, p => `${base}/holders/${p}`), el("p", {}, t("Een houder is een adres. Eén persoon kan veel adressen hebben, dus het echte deel kan groter zijn en er kunnen minder mensen zijn. Wie veel heeft, kan alles in één keer verkopen.", "A holder is an address. One person can have many addresses, so the real part can be larger and there can be fewer people. Whoever has much can sell it all at once."))];
     }
     const parts = [el("p", {}, el("a", { href: "#/tokens" }, t("Alle tokens", "All tokens"))), el("h1", { className: "token" }, badge(x), el("span", {}, x.symbol + " ", el("small", {}, x.name))),
       facts([[t("Adressen", "Addresses"), number(x.holder_count), t("één persoon kan er meer hebben", "one person can have more than one")], [t("Transacties", "Transactions"), number(x.move_count)], x.pool ? priceFact(x) : ["Pool", t("geen", "none")], [t("In de pool", "In the pool"), x.pool ? coins(x.pool.coins, true) : "–"]]),
-      info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Alle stuks", "All units"), `${amount(x.supply)} ${x.symbol}. ` + t("Bijmaken kan nooit.", "More can never be made.")], [t("Cijfers na de komma", "Decimals"), number(x.decimals)], [t("Gestart", "Launched"), el("span", {}, link("tx", x.txid, shortId(x.txid)), t(" in blok ", " in block "), link("block", x.height, number(x.height)))]]),
+      info([[t("Kenmerk", "Id"), el("span", { className: "id" }, id)], [t("Alle stuks", "All units"), `${amount(x.supply)} ${x.symbol}. ` + t("Bijmaken kan nooit.", "More can never be made.")],
+        [t("Verbrand", "Burned"), el("span", {}, el("strong", {}, x.burned > 0 ? `${amount(x.burned)} ${x.symbol} (${percent(x.burned, x.supply)})` : t("nog niets", "nothing yet")), x.burned > 0 ? t(`. Er blijven ${amount(BigInt(x.supply) - BigInt(x.burned))} over.`, `. ${amount(BigInt(x.supply) - BigInt(x.burned))} are left.`) : ".",
+          x.burn_address ? el("span", {}, " ", link("address", x.burn_address, t("Wat is het burn-adres?", "What is the burn address?"))) : "")], [t("Cijfers na de komma", "Decimals"), number(x.decimals)], [t("Gestart", "Launched"), el("span", {}, link("tx", x.txid, shortId(x.txid)), t(" in blok ", " in block "), link("block", x.height, number(x.height)))]]),
       riskBox(x), sameName(), tabs(tab, [["holders", t("Adressen", "Addresses"), base + "/holders"], ["transactions", t("Transacties", "Transactions"), base + "/transactions"], ["pool", "Pool", base + "/pool"]]), ...part];
     return { parts, after: () => { if (tab === "pool" && x.pool) showPrice(x); } };
   }

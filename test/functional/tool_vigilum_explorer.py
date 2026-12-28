@@ -13,6 +13,7 @@ import sys
 import time
 
 from test_framework.messages import COIN
+from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_approx, assert_equal, assert_raises_rpc_error, p2p_port, rpc_port
 
@@ -287,7 +288,7 @@ class ExplorerTest(BitcoinTestFramework):
         assert_equal(seen, moves)
         assert_equal(list(seen.values()), sorted(seen.values(), reverse=True))
         facts = self.ask(f"/api/token/{token}")
-        assert_equal((facts["holder_count"], facts["move_count"]), (len(owned), len(moves)))
+        assert_equal((facts["holder_count"], facts["move_count"]), (len(set(owned) - {encode_segwit_address("bcrt", 0, bytes(32))}), len(moves)))
 
     def check_treasury(self, node, w):
         self.log.info("Names: the treasury of the swap site, and the fee pot that has no address")
@@ -488,6 +489,24 @@ class ExplorerTest(BitcoinTestFramework):
         self.wait_for_tip()
         self.check_all_coins()
         check_pool([start] + [h for h in (start + 1, start + 2) if len(node.getblock(node.getblockhash(h))["tx"]) > 1])
+
+        self.log.info("Burned tokens and shares: counted, not a holder, and never to be spent")
+        burn, before = encode_segwit_address("bcrt", 0, bytes(32)), self.ask(f"/api/token/{token}")
+        assert_equal((before["burned"], before["burn_address"], before["locks"]), ("0", burn, []))
+        w.sendtoken(burn, token, 1_234)
+        w.sendtoken(burn, before["share"], 300)
+        self.generatetodescriptor(node, 1, HONEST, sync_fun=self.no_op)
+        self.wait_for_tip()
+        facts, held = self.ask(f"/api/token/{token}"), self.ask(f"/api/token/{token}/holders")
+        assert_equal((facts["burned"], facts["supply"], facts["pool"]), ("1234", "100000", before["pool"]))
+        assert_equal((facts["holder_count"], held["count"]), (len(held["holders"]) - 1, len(held["holders"])))
+        assert_equal([(h["units"], h["until"]) for h in held["holders"] if h["address"] == burn], [("1234", 0x7fffffff)])
+        assert_equal(facts["locks"], [{"until": 0x7fffffff, "units": "300", "forever": True}])
+        assert_equal(self.ask("/api/tokens")["tokens"][0]["locks"], facts["locks"])
+        assert_equal([(h["units"], h["until"]) for h in facts["share_holders"] if h["address"] == burn], [("300", 0x7fffffff)])
+        gone = self.ask(f"/api/address/{burn}")
+        assert_equal((gone["balance"], {i["token"]: i["units"] for i in gone["tokens"]}), (0, {token: "1234", facts["share"]: "300"}))
+        self.check_all_coins()
 
         self.log.info("The lists on the first pages of the explorer")
         self.check_overview(node)

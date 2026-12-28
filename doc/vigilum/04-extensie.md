@@ -89,6 +89,22 @@ Ruilen vanuit de extensie zelf heeft geen sitekost.
 
 Bij het starten van een token kun je een tekst erbij schrijven. Alleen de maker kan die later veranderen: open je token en kies **Change the text**. Uitleg staat in `06-ruilsite.md`.
 
+Klopt er iets niet bij het starten, dan zegt de wallet sinds 0.11.2 wat er mis is. Bij te veel tokens staat erbij hoeveel tokens of cijfers na de komma wel kunnen.
+
+### Tokens verbranden
+
+Sinds 0.11.2 heeft elk token een knop **Burn**. Je kiest hoeveel, vinkt aan dat het voor altijd weg is, en ondertekent. De tokens gaan dan naar het burn-adres. Dat werkt ook voor aandelen in een pool: dat deel van de pool blijft er dan voor altijd in.
+
+- Het burn-adres is het getal nul (32 bytes), geschreven als adres: `tvglm1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpamr2k`. Een gewoon adres is de SHA-256 van een script met een sleutel. Niemand kan een script vinden dat precies nul oplevert, en iedereen kan zien dat het adres niet uit een sleutel komt.
+- De regels van de keten zijn niet veranderd. Voor de keten is het een gewoon adres, en alle stuks blijven bestaan. De site telt wat er staat en noemt dat verbrand.
+- Bij elke verbranding gaat 0,00012 VGLM mee, zoals bij elke uitgang met tokens. Dat is ook weg.
+- Bij gewoon versturen weigert de wallet dit adres, ook voor VGLM.
+- Een website kan het scherm om te verbranden niet openen.
+
+### Stemmen zit niet in de extensie
+
+Sinds 0.11.2 kun je met de extensie niet meer stemmen. De regel in de keten is niet veranderd: zie `08-stemmen.md`. Munten die met een andere wallet stemmen, zijn voor de extensie gewone munten. Geef je ze uit, dan trek je die stem in.
+
 **Voor makers van een ruilsite:** geef een knop het attribuut `data-vigilum="ask=buy&token=<kenmerk>&amount=4&site=<adres>&rate=20"`. `rate=20` is 0,20%. Bij `ask=sell` werkt het ook. Zonder `site` en `rate` is er geen kost. Een knop om een token te starten: `ask=launch`, of `ask=launch&site=<adres>&fee=540000000` voor 5,4 VGLM. Is de extensie actief, dan heeft `<html>` het attribuut `data-vigilum-wallet="1"`.
 
 **Grens:** de prijs komt van de server. Een oneerlijke server kan een foute prijs tonen, en dan teken je een te laag minimum. De extensie kan dat niet
@@ -103,7 +119,7 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
   - Kosten: ongeveer 0,0095 VGLM per 25 ontvangsten. Je ziet ze voor je ondertekent.
   - Privacy: daarna kan iedereen zien dat die ontvangsten van dezelfde persoon zijn.
   - Hoogstens 500 ontvangsten per keer, met één keer je wachtwoord. Wacht daarna op een blok. Heb je er meer, doe het dan nog eens.
-  - Munten die stemmen of tokens dragen, blijven staan. Ontvangsten die minder waard zijn dan hun kosten ook.
+  - Munten die tokens dragen, blijven staan. Ontvangsten die minder waard zijn dan hun kosten ook.
 - Gebruik dezelfde 24 woorden liever niet tegelijk in twee wallets: ze kunnen dan hetzelfde adres uitdelen.
 
 ## Testen
@@ -113,10 +129,6 @@ merken, want ze controleert de blokken niet zelf. Gebruik voor grote ruilen je e
 `contrib/vigilum/extension/test-chain.mjs` test de wallet met een echte node (regtest) en explorer; bovenaan het bestand staat hoe. Zestien tests, ook of een snellere betaling vooraan in het blok komt:
 token starten, versturen, elke soort opdracht met precies de berekende uitkomst, andere opdrachten in hetzelfde blok, de kost van een site bij een ruil en bij een tokenstart, een grens die niet
 gehaald wordt, een server die op vijf manieren liegt, vreemde tokengegevens, een slot van begin tot eind, valse sloten, kleine bedragen samenvoegen (ook als dat halverwege stopt), en herstellen met 24 woorden.
-
-`contrib/vigilum/extension/test-votes.mjs` doet dat voor stemmen, op een nieuwe keten. Zeven tests: voor de eerste stemming, stemmen, andere betalingen, vervangen, alles in meer transacties en weer intrekken, een server die liegt, en een uitslag met de nieuwe kost.
-
-`contrib/vigilum/extension/test-advice.mjs` doet dat voor adviesvragen. Vijf tests: voor de start, antwoorden en intrekken, drie stemmingen tegelijk, een server die een andere vraag toont dan je tekent, en na de telling.
 
 Uitgevoerd op 25 december 2026 en aangevuld op 27 december (Edge 159), met echte browsers en een node op dezelfde computer:
 
@@ -135,7 +147,6 @@ Uitgevoerd op 25 december 2026 en aangevuld op 27 december (Edge 159), met echte
 | Kopen uit een losse pool vraagt een vinkje | ja | ja | nee |
 | Saldo onder elk vak, en "Alles" | ja | ja | nee |
 | Meer dan 1%, halve velden, vals siteadres: genegeerd | ja | ja | nee |
-| Stemmen, vervangen, intrekken en de uitslag (26 december) | ja | ja | nee |
 | Adviesvraag beantwoorden, vervangen, intrekken en de uitslag (26 december) | ja | ja | nee |
 | Kleine bedragen samenvoegen | ja | ja | nee |
 

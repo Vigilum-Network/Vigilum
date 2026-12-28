@@ -293,7 +293,7 @@ test("a lock on shares: everybody sees it, nobody can open it early, and afterwa
   assert.deepEqual((await wallet.token(id)).locks, []); // it counts from the block
   await mine();
   let facts = await wallet.token(id), data = await wallet.refresh();
-  assert.deepEqual(facts.locks, [{ until, units: part }]);
+  assert.deepEqual(facts.locks, [{ until, units: part, forever: false }]);
   assert.equal(facts.pool.shares > part, true);
   const [lock] = data.locks;
   assert.deepEqual([data.tokens.get(share), data.locks.length, lock.token, lock.units, lock.until], [all - part, 1, share, part, until]);
@@ -315,7 +315,7 @@ test("a lock on shares: everybody sees it, nobody can open it early, and afterwa
   assert.deepEqual((await ask("token/" + id)).locks, []);
   cli("reconsiderblock", hash);
   for (let i = 0; i < 100 && (await ask("status")).height < tip; ++i) await sleep(50);
-  assert.deepEqual((await wallet.token(id)).locks, [{ until, units: part }]);
+  assert.deepEqual((await wallet.token(id)).locks, [{ until, units: part, forever: false }]);
   while (now() <= until) await sleep(500);
   assert.deepEqual((await ask("token/" + id)).locks, []);
   await mine(12); // the chain looks at the middle of the last 11 blocks
@@ -455,6 +455,47 @@ test("combining stops halfway: a clear message, and nothing is lost", async () =
   try { await assert.rejects(small.pay(plan, PASSWORD), /part-combined/); } finally { globalThis.fetch = real; }
   await mine();
   assert.equal((await small.refresh()).balance, 20n * core.COIN - plan.parts[0].fee);
+});
+test("burning tokens and shares: exactly that much, seen by everybody, and the pool stays", async () => {
+  const facts = { symbol: "BRN", name: "To burn", decimals: 2, supply: 1_000_000n }, launch = await wallet.prepareLaunch(facts), token = launch.token;
+  await wallet.pay(launch, PASSWORD);
+  await mine();
+  await wallet.pay(await wallet.prepareOrder({ kind: "add", token, amount: 400_000n, second: core.COIN / 2n, minimum: 1n }), PASSWORD);
+  await mine();
+  const share = await core.shareId(token), shares = await has(wallet, share), before = await wallet.token(token);
+  assert.deepEqual([before.burned, before.locks], [0n, []]);
+  await assert.rejects(wallet.prepareBurn(token, 600_001n), /not-enough-tokens/);
+  const plan = await wallet.prepareBurn(token, 123_456n);
+  assert.deepEqual([plan.outputs[0].address, plan.outputs[0].token.units, plan.outputs[1].token.units], [core.BURN_ADDRESS, 123_456n, 476_544n]);
+  await wallet.pay(plan, PASSWORD);
+  await mine();
+  await wallet.pay(await wallet.prepareBurn(share, shares), PASSWORD);
+  await mine();
+  const now = await wallet.token(token), state = core.lockState(now.locks, now.pool.shares);
+  assert.deepEqual([await has(wallet, token), await has(wallet, share)], [476_544n, 0n]);
+  assert.deepEqual([now.burned, now.supply, now.pool], [123_456n, 1_000_000n, before.pool]);
+  assert.deepEqual([state.forever, state.good], [true, true]);
+  // The pool still works, and the rest can be burned too.
+  await wallet.pay(await wallet.prepareOrder({ kind: "buy", token, amount: core.COIN / 100n, second: 0n, minimum: 1n }), PASSWORD);
+  await mine();
+  const rest = await has(wallet, token);
+  assert.ok(rest > 476_544n);
+  await wallet.pay(await wallet.prepareBurn(token, rest), PASSWORD);
+  await mine();
+  assert.deepEqual([await has(wallet, token), (await wallet.token(token)).burned], [0n, 123_456n + rest]);
+});
+test("coins that voted with another wallet are not stuck", async () => {
+  const voter = await make(crypto.getRandomValues(new Uint8Array(32)));
+  cli("sendtoaddress", await voter.newAddress(), 2);
+  await mine();
+  const output = { value: core.COIN, ballot: { vote: 0, answer: "keep" } }, plan = { outputs: [output], ...core.fund((await voter.coins()).plain, [], [output]) };
+  await voter.pay(plan, PASSWORD);
+  await mine();
+  const { balance, ready } = await voter.refresh();
+  assert.deepEqual([balance, ready], [2n * core.COIN - plan.fee, balance]);
+  await voter.pay(await voter.prepare(cli("getnewaddress"), 0n, true), PASSWORD);
+  await mine();
+  assert.equal((await voter.refresh()).balance, 0n);
 });
 test("24 words bring back the tokens too", async () => {
   const again = await make(await core.wordsToSeed(await core.seedToWords(seed)), true);

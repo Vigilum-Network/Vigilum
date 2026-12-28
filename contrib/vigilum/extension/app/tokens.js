@@ -67,11 +67,11 @@ async function tokenScreen(id, value) {
     if (!token?.pool) return;
     const part = core.quoteRemove(token.pool, value);
     return show(el("h1", {}, title(known.get(id))), box([...identity(token), [t("Waard nu", "Worth now"), `${coins(part.coins)} + ${units(part.units, token)}`], [t("Deel van de pool", "Part of the pool"), percent(100 * Number(value) / Number(token.pool.shares))]]),
-      el("div", { className: "row" }, button(t("Vastzetten", "Lock"), () => lockTokens(id), true), button(t("Opnemen", "Remove"), () => removeLiquidity(token.id)), button(t("Versturen", "Send"), () => sendTokens(known.get(id))), button(t("Terug", "Back"), go.home)));
+      el("div", { className: "row" }, button(t("Vastzetten", "Lock"), () => lockTokens(id), true), button(t("Opnemen", "Remove"), () => removeLiquidity(token.id)), button(t("Versturen", "Send"), () => sendTokens(known.get(id))), button(t("Verbranden", "Burn"), () => burnTokens(id)), button(t("Terug", "Back"), go.home)));
   }
-  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
+  show(el("h1", {}, facts.symbol), box([...identity(facts), [t("Je hebt", "You have"), units(value, facts)], ...facts.burned ? [[t("Verbrand", "Burned"), `${units(facts.burned, facts)} (${percent(100 * Number(facts.burned) / Number(facts.supply))})`]] : [], ...facts.pool ? [["Pool", `${coins(facts.pool.coins)} + ${units(facts.pool.units, facts)}`]] : []]), facts.bio ? el("p", {}, t("De maker schrijft: ", "The maker writes: "), facts.bio) : null, NAMES(),
     el("div", { className: "row" }, facts.pool ? button(t("Ruilen", "Swap"), () => swap(id, false), true) : null, button(t("Versturen", "Send"), () => sendTokens(facts)),
-      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null,
+      button(facts.pool ? t("Liquiditeit toevoegen", "Add liquidity") : t("Pool starten", "Start a pool"), () => addLiquidity(id)), button(t("Vastzetten", "Lock"), () => lockTokens(id)), button(t("Verbranden", "Burn"), () => burnTokens(id)), wallet.place(facts.founder) ? button(t("Tekst aanpassen", "Change the text"), () => changeBio(id)) : null,
         // Choosing a file closes the small window of the button of the browser, so this gets a window of its own.
         wallet.place(facts.founder) ? button("Logo", () => location.hash.startsWith("#ask=") ? changeLogo(id) : chrome.windows.create({ url: chrome.runtime.getURL("popup.html#ask=logo&token=" + id), type: "popup", width: 420, height: 760 })) : null, button(t("Terug", "Back"), go.home)));
 }
@@ -130,14 +130,14 @@ async function lockScreen(lock) {
 }
 /** What a buyer must know about a token: whether its pool is locked, and what is a risk. */
 function lockLine(facts) {
-  const { part, until, good } = core.lockState(facts.locks, facts.pool.shares);
-  return { good, text: until ? t(`${percent(core.MOSTLY)} of meer van de pool staat vast tot ${moment(until)}`, `${percent(core.MOSTLY)} or more of the pool is locked until ${moment(until)}`) + (good ? "." : t(". Dat is minder dan 30 dagen.", ". That is less than 30 days."))
+  const { part, until, good, forever } = core.lockState(facts.locks, facts.pool.shares);
+  return { good, text: forever ? t(`${percent(core.MOSTLY)} of meer van de pool zit op het burn-adres. Niemand kan dat deel er ooit uit halen.`, `${percent(core.MOSTLY)} or more of the pool is at the burn address. Nobody can ever take that part out.`) : until ? t(`${percent(core.MOSTLY)} of meer van de pool staat vast tot ${moment(until)}`, `${percent(core.MOSTLY)} or more of the pool is locked until ${moment(until)}`) + (good ? "." : t(". Dat is minder dan 30 dagen.", ". That is less than 30 days."))
     : part ? t(`Maar ${percent(part)} van de pool staat vast: de rest kan er elk moment uit.`, `Only ${percent(part)} of the pool is locked: the rest can be taken out at any moment.`)
     : t("Pool staat niet vast: de maker kan die leeghalen.", "Pool is not locked: the maker can empty it.") };
 }
 function risks(facts) {
-  const lock = lockLine(facts), large = 100 * Number(facts.largest) / Number(facts.supply), days = facts.time === null ? 0 : (Date.now() / 1000 - facts.time) / 86400;
-  return [...lock.good ? [] : [lock.text], ...large > 20 ? [t(`Eén adres heeft ${percent(large)} van alle ${facts.symbol} en kan dat in één keer verkopen.`, `One address has ${percent(large)} of all ${facts.symbol} and can sell it at once.`)] : [],
+  const lock = lockLine(facts), large = 100 * Number(facts.largest) / Number(facts.supply - facts.burned), days = facts.time === null ? 0 : (Date.now() / 1000 - facts.time) / 86400;
+  return [...lock.good ? [] : [lock.text], ...large > 20 ? [t(`Eén adres heeft ${percent(large)} van alle ${facts.symbol}${facts.burned ? " die nog bestaan" : ""} en kan dat in één keer verkopen.`, `One address has ${percent(large)} of all ${facts.symbol}${facts.burned ? " that are left" : ""} and can sell it at once.`)] : [],
     ...days < 7 ? [t("Dit token bestaat nog geen 7 dagen.", "This token is less than 7 days old.")] : []];
 }
 const riskBox = facts => {
@@ -157,6 +157,27 @@ async function sendTokens(facts) {
       [el("p", {}, t("Een betaling kan niet ongedaan gemaakt worden. Gebruik alleen een adres van een wallet die tokens kent.", "A payment cannot be undone. Only use an address of a wallet that knows tokens."))],
       t("Gemiddeld staat je betaling na 20 seconden in een blok.", "On average your payment is in a block after 20 seconds."), again);
   }, go.home));
+}
+
+// --- Burning ---
+/** Send tokens, or shares in a pool, to the address that nobody has a key for. id: of what is burned. */
+async function burnTokens(id) {
+  const facts = await loading(() => name(id));
+  const now = facts && await loading(async () => ({ data: await wallet.refresh(), token: await wallet.token(facts.of?.id || id) }));
+  if (!now || facts.of && !now.token.pool) return;
+  const many = field(t("Hoeveel verbrand je?", "How much do you burn?"), { type: "text", inputMode: "decimal" }), { token } = now, { pool } = token;
+  show(el("h1", {}, facts.of ? t("Aandelen verbranden", "Burn shares") : t("Tokens verbranden", "Burn tokens")), box(identity(token)),
+    el("p", {}, facts.of ? t("Je aandelen gaan naar een adres waar niemand een sleutel van heeft. Dat deel van de pool blijft er voor altijd in: ook jij krijgt het nooit terug, en ook niet jouw deel van de 0,30%.", "Your shares go to an address that nobody has a key for. That part stays in the pool for ever: you never get it back either, nor your part of the 0.30%.")
+      : t("Je tokens gaan naar een adres waar niemand een sleutel van heeft. Iedereen kan zien hoeveel er verbrand is.", "Your tokens go to an address that nobody has a key for. Everybody can see how much was burned.")),
+    form([many.label, owned(many.input, () => haveUnits(now.data, facts))], t("Verder", "Next"), async () => {
+      const value = core.parseUnits(many.input.value, facts.decimals);
+      if (!value) throw new Error("bad-units");
+      const plan = await wallet.prepareBurn(id, value);
+      review(plan, [[t("Je verbrandt", "You burn"), units(value, facts), "strong"], ...facts.of ? worth(pool, value, token) : [[t("Deel van alle tokens", "Part of all tokens"), percent(100 * Number(value) / Number(token.supply))]], ...identity(token), [t("Burn-adres", "Burn address"), core.BURN_ADDRESS, "id"],
+        [t("Gaat mee en is ook weg", "Goes along and is gone too"), coins(core.DUST)], [t("Netwerkkost", "Network fee"), coins(plan.fee)]],
+        [accept(t("Dit is voor altijd weg. Niemand kan het terughalen, ook de makers van Vigilum niet.", "This is gone for ever. Nobody can bring it back, not even the makers of Vigilum."))],
+        t("Het is verbrand zodra dit in een blok staat.", "It is burned as soon as this is in a block."), () => burnTokens(id));
+    }, go.home));
 }
 
 // --- Pools ---
@@ -416,14 +437,14 @@ async function changeLogo(id) {
 /** site: {address, fee, from} if a website asks something for a launch. */
 async function launch(site = null) {
   if (site && !core.validLaunchSite(site)) throw new Error("bad-site");
-  const votes = await loading(() => wallet.votes());
-  if (!votes) return;
+  const cost = await loading(() => wallet.launchCost());
+  if (!cost) return;
   const symbol = field(t("Symbool (hoofdletters en cijfers)", "Symbol (capital letters and digits)"), { type: "text", maxLength: 10 }), long = field(t("Naam", "Name"), { type: "text", maxLength: 40 });
   const supply = field(t("Aantal tokens", "Number of tokens"), { type: "text", inputMode: "numeric" }), decimals = choice(t("Cijfers na de komma", "Decimals"), [...Array(9).keys()].map(n => [n, String(n)]));
   decimals.input.value = "2";
   const about = bioField();
   const again = () => show(el("h1", {}, t("Token starten", "Launch a token")), site && el("p", { className: "box" }, t("Gevraagd door ", "Asked by "), el("strong", {}, site.from), t(`. Deze site vraagt ${coins(site.fee)} voor een start, boven op de kost van de keten.`, `. This site asks ${coins(site.fee)} for a launch, on top of the cost of the chain.`)),
-    el("p", {}, t(`Een start kost ${coins(votes.cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Het aantal en de naam kunnen nooit meer veranderen.`, `A launch costs ${coins(votes.cost)} for the chain. All tokens are made at once and are yours. The number and the name can never change.`)),
+    el("p", {}, t(`Een start kost ${coins(cost)} voor de keten. Alle tokens worden meteen gemaakt en zijn van jou. Het aantal en de naam kunnen nooit meer veranderen.`, `A launch costs ${coins(cost)} for the chain. All tokens are made at once and are yours. The number and the name can never change.`)),
     form([symbol.label, long.label, supply.label, decimals.label, about.label], t("Verder", "Next"), async () => {
       const facts = { symbol: symbol.input.value.trim(), name: long.input.value.trim(), decimals: Number(decimals.input.value), supply: core.parseUnits(supply.input.value, Number(decimals.input.value)) || 0n };
       const problem = core.launchProblem(facts, supply.input.value);

@@ -129,6 +129,10 @@ De site toont de tekst als gewone tekst: geen opmaak en geen links. Eronder staa
 - `--review-port` opent een pagina om logo's goed te keuren, alleen op die computer zelf. Zonder deze keuze is er nooit een logo zichtbaar.
 - De naam ArcticOwl is voorlopig. Er is geen merkenonderzoek gedaan.
 
+### Hoeveel je hebt
+
+De site weet niet welke adressen van jou zijn, en de extensie vertelt het haar niet. Onder het bedrag staat daarom een knop die je wallet opent bij dezelfde ruil. Daar zie je hoeveel je hebt, en met **Alles** vul je dat in.
+
 ### Verandering in 24 uur
 
 De lijst met tokens toont hoeveel procent meer of minder VGLM een token kost dan 24 uur geleden: de prijs in de pool nu, tegenover die na het laatste blok van meer dan 24 uur oud. Had het token toen nog geen pool, dan staat er een streepje.

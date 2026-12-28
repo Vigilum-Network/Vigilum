@@ -40,7 +40,9 @@ async function make(seed, restore = false) {
 const mine = async (blocks = 1) => {
   const height = cli("getblockcount") + blocks;
   cli("generatetoaddress", blocks, cli("getnewaddress"));
-  while ((await (await fetch(server + "/api/blocks")).json()).blocks[0].height < height) await new Promise(r => setTimeout(r, 50));
+  // The count comes a moment after the block.
+  for (const heightOf of [async () => (await (await fetch(server + "/api/blocks")).json()).blocks[0].height, async () => (await (await fetch(server + "/api/questions")).json()).height])
+    while (!(await heightOf() >= height)) await new Promise(r => setTimeout(r, 50));
 };
 const until = height => mine(height - 1 - cli("getblockcount")), file = process.env.QUESTIONS; // the next block has this height
 const both = text => ({ nl: text + " (nl)", en: text }), START = 221, ENDS = 228, COUNT = 232; // the vote about the cost is in blocks 221 to 241

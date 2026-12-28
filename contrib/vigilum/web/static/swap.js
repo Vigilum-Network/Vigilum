@@ -65,7 +65,8 @@
     const kind = el("select"), pair = el("div", { className: "pair" }), amount = el("input", { inputMode: "decimal", autocomplete: "off", placeholder: "0" }), result = el("div"), go = ASK(t("Bekijk in je wallet", "Review in your wallet"), "", true);
     const label = (text, input) => el("label", {}, text, input);
     kind.append(el("option", { value: "buy" }, t("Kopen met VGLM", "Buy with VGLM")), el("option", { value: "sell" }, t("Verkopen voor VGLM", "Sell for VGLM")));
-    const give = label("", amount);
+    const give = label("", amount), have = ASK("", ""); // this site does not know your addresses, so only the wallet can tell what you have
+    have.className = "link";
     result.setAttribute("aria-live", "polite");
     let drawn = null; // the pictures only change with the token and the direction
     const draw = (x, buys) => {
@@ -78,9 +79,11 @@
       const x = get(), buys = kind.value === "buy", units = x ? parse(amount.value, buys ? 8 : x.decimals) : 0n;
       draw(x, buys);
       give.firstChild.textContent = t("Je geeft, in ", "You give, in ") + (buys || !x ? "VGLM" : x.symbol);
-      go.disabled = !x?.pool;
+      go.disabled = have.disabled = !x?.pool;
+      have.textContent = buys || !x ? t("Hoeveel VGLM heb ik? Toon het in mijn wallet", "How much VGLM do I have? Show it in my wallet") : t(`Hoeveel ${x.symbol} heb ik? Toon het in mijn wallet`, `How much ${x.symbol} do I have? Show it in my wallet`);
       if (!x?.pool) return result.replaceChildren(el("p", { className: "mute" }, t("Kies een token met een pool.", "Choose a token with a pool.")));
       go.dataset.vigilum = `ask=${kind.value}&token=${x.id}` + (units ? "&amount=" + amount.value.trim() : "") + (site.rate ? `&site=${site.address}&rate=${site.rate}` : "");
+      have.dataset.vigilum = `ask=${kind.value}&token=${x.id}` + (site.rate ? `&site=${site.address}&rate=${site.rate}` : "");
       const lock = buys ? [el("p", {}, lockTag(x))] : [];
       if (!units) return result.replaceChildren(...lock, el("p", { className: "mute" }, amount.value.trim() ? t("Vul een getal in.", "Enter a number.") : t(`Prijs nu: ${priceText(x.pool, x)}`, `Price now: ${priceText(x.pool, x)}`)));
       const net = Number(withoutFee(units)), worse = 100 * net / (net + Number(buys ? x.pool.coins : x.pool.units)), waiting = x.waiting.filter(o => o.kind === "buy" || o.kind === "sell").length;
@@ -92,7 +95,7 @@
         el("p", { className: "mute" }, (waiting ? t(`Wachtende ruilen zijn meegeteld (${waiting}). `, `Waiting swaps are included (${waiting}). `) : "") + t("De netwerkkost komt er nog bij. Je wallet rekent alles na en toont het minimum dat je krijgt.", "The network fee is added to this. Your wallet calculates everything again and shows the least that you get.")));
     };
     kind.oninput = amount.oninput = calculate;
-    return { calculate, box: el("section", { className: "calc" }, el("form", { onsubmit: e => e.preventDefault() }, ...above, label(t("Wat wil je doen?", "What do you want to do?"), kind), pair, give), result, go) };
+    return { calculate, box: el("section", { className: "calc" }, el("form", { onsubmit: e => e.preventDefault() }, ...above, label(t("Wat wil je doen?", "What do you want to do?"), kind), pair, give, have), result, go) };
   }
 
   const band = (...parts) => el("section", { className: "band" }, el("div", { className: "in" }, ...parts));
@@ -108,7 +111,7 @@
     const input = el("input", { maxLength: 64, value: text, autocomplete: "off", spellcheck: false, placeholder: t("Symbool of kenmerk", "Symbol or id") });
     input.setAttribute("aria-label", input.placeholder);
     const search = el("form", { onsubmit: e => { e.preventDefault(); location.hash = "#/search/" + encodeURIComponent(input.value.trim()); } }, input, el("button", {}, t("Zoek", "Search")));
-    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("24 uur", "24 hours"), "num"], [t("Adressen", "Addresses"), "num wide"], [t("Volume 24 uur, VGLM", "Volume 24 hours, VGLM"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? priceText(x.pool, x) : t("nog geen pool", "no pool yet"), moved(x.change), number(x.holder_count), x.pool ? swapped(x.volume) : "–", x.pool ? coins(x.pool.coins, true) : "–"]))
+    const found = [search, tokens.length ? table([["Token"], [t("Prijs", "Price"), "num"], [t("24 uur", "24 hours"), "num wide"], [t("Adressen", "Addresses"), "num wide"], [t("Volume 24 uur, VGLM", "Volume 24 hours, VGLM"), "num wide"], [t("VGLM in de pool", "VGLM in the pool"), "num wide"]], tokens.map(x => [cell(x), x.pool ? el("span", {}, priceText(x.pool, x), typeof x.change === "number" ? el("small", { className: "narrow" }, moved(x.change), t(" in 24 uur", " in 24 hours")) : null) : t("nog geen pool", "no pool yet"), moved(x.change), number(x.holder_count), x.pool ? swapped(x.volume) : "–", x.pool ? coins(x.pool.coins, true) : "–"]))
         : el("p", {}, text ? t("Geen token met dit symbool of kenmerk.", "No token with this symbol or id.") : t("Er zijn nog geen tokens.", "There are no tokens yet.")),
       tokens.length === 25 && !text ? el("p", {}, el("a", { className: "go", href: `#/page/${page + 1}` }, t("Volgende", "Next"))) : null,
       tokens.some(x => typeof x.change === "number") ? el("p", {}, t("24 uur: hoeveel meer of minder VGLM een token nu kost dan 24 uur geleden. Een streepje betekent dat het toen nog geen pool had. Het zegt niets over morgen.", "24 hours: how much more or less VGLM a token costs now than 24 hours ago. A dash means that it had no pool then. It says nothing about tomorrow.")) : null,

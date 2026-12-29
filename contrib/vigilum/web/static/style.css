@@ -45,7 +45,7 @@ html[lang=nl] [lang=en],html[lang=en] [lang=nl]{display:none}
 .points p,.two p{color:#c9dff0;font-size:16px;margin:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 60px}
 #how{padding-top:clamp(30px,4vw,60px);overflow:hidden}#how h2{margin:0}
-.chain{display:block;width:calc(100% + 10vw);max-width:none;margin:-3vw 0 clamp(24px,3vw,48px) -5vw}
+.chain{display:block;pointer-events:none;width:calc(100% + 10vw);max-width:none;margin:-3vw 0 clamp(24px,3vw,48px) -5vw}
 .ice{background:linear-gradient(#f2faff,#bfe1f5);color:#06203a}.ice a{color:#00588a}
 .with{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:30px 60px;align-items:center}
 .with p{font-size:19px}.coin{display:block;width:100%;max-width:560px;justify-self:end;margin-block:-30px}
@@ -106,7 +106,7 @@ html[data-vigilum-wallet] .nowallet{display:none}
 .line{fill:none;stroke:#4cc3a0;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.area{fill:#4cc3a0;opacity:.16}
 .dot{fill:#8df5cd;stroke:var(--panel);stroke-width:2}
 .chart .range{margin:18px 0 0}.chart .range button{min-height:40px;padding:4px 14px;font-size:15px}.plot.candles{margin-top:26px;min-height:270px}
-rect.volume{fill:#2f9fd9}.chart .small.volume{margin-top:-10px}.candle.up{fill:#35ab8a}.candle.down{fill:#e5484d}.candle.flat{fill:var(--mist);opacity:.55}.wick{stroke-width:1.5}.wick.up,.now.up{stroke:#35ab8a}.wick.down,.now.down{stroke:#e5484d}.now{stroke-dasharray:3 4}.plot .tag{fill:#020a18;font-weight:700}.plot .candle.down~.tag{fill:#020a18}
+rect.volume{fill:#2f9fd9}.chart .small:has(+.volume),.chart .small.volume{min-height:0}.candle.up{fill:#35ab8a}.candle.down{fill:#e5484d}.candle.flat{fill:var(--mist);opacity:.55}.wick{stroke-width:1.5}.wick.up,.now.up{stroke:#35ab8a}.wick.down,.now.down{stroke:#e5484d}.now{stroke-dasharray:3 4}.plot .tag{fill:#020a18;font-weight:700}.plot .candle.down~.tag{fill:#020a18}
 .tip{position:absolute;bottom:100%;margin-bottom:-8px;background:#020a18;border:1px solid #47709b;border-radius:10px;padding:6px 12px;font-size:14px;line-height:1.35;pointer-events:none;max-width:100%}
 .tip b,.tip span{display:block}.tip span{color:var(--mist)}
 .chart summary{cursor:pointer;color:var(--cyan);padding:10px 0 0;font-size:15px}.chart .scroll{max-height:260px;overflow:auto}

@@ -309,6 +309,37 @@ test("a new version: only a later one counts, and nothing that is not a version"
   for (const same of ["0.11.3", "0.11.3.0"]) assert.equal(core.newer(same, "0.11.3"), false);
   for (const bad of [undefined, null, 12, ["9.9"], {}, "", "9", "9.9.9.9.9", "99999.1", "9.9 ", "9.9\n", "<b>9.9</b>", "9.9-beta", "https://9.9"]) assert.equal(core.newer(bad, "0.11.3"), false, String(bad));
 });
+test("closing the wallet: after a while, with the button, when the browser closes, and each wallet for itself", async () => {
+  const { CHOICES, Guard, USUAL } = await import(pathToFileURL(path.join(folder, "guard.js")));
+  const area = () => { const box = {}; return { box, get: async k => k in box ? structuredClone({ [k]: box[k] }) : {}, set: async items => { Object.assign(box, structuredClone(items)); }, remove: async k => { delete box[k]; } }; };
+  const local = area(), minute = 60000;
+  let session = area(), time = 1e12;
+  const make = key => new Guard(local, session, () => key, () => time);
+  let one = make("wallet"), two = make("wallet-2");
+  assert.equal(USUAL, 15);
+  assert.equal(await one.open(), false); // also for who had the wallet before this existed
+  assert.equal(await one.use(), false); assert.equal(await one.open(), false); // using it does not open it
+  await one.unlocked();
+  assert.deepEqual([await one.open(), await two.open()], [true, false]); // the other one has another password
+  time += 15 * minute - 1; assert.equal(await one.use(), true); // that starts the time again
+  time += 15 * minute - 1; assert.equal(await one.open(), true);
+  time += 1; assert.equal(await one.open(), false); assert.equal(await one.use(), false); assert.equal(await one.open(), false);
+  await one.unlocked(); time -= 1; assert.equal(await one.open(), false); time += 1; // a clock that goes back
+  for (const minutes of CHOICES.filter(Boolean)) {
+    await one.choose(minutes); assert.equal(await one.minutes(), minutes);
+    time += minutes * minute - 1; assert.equal(await one.open(), true); time += 1; assert.equal(await one.open(), false);
+  }
+  assert.equal(await two.minutes(), USUAL);
+  await one.choose(0); time += 1e10; assert.equal(await one.open(), true);
+  await two.unlocked(); await one.lock(["wallet", "wallet-2"]);
+  assert.deepEqual([await one.open(), await one.use(), await two.open()], [false, false, false]); // the button, also with "never"
+  await one.unlocked(); await two.unlocked();
+  session = area(); one = make("wallet"); two = make("wallet-2"); // the browser was closed
+  assert.deepEqual([await one.open(), await two.open()], [true, false]);
+  for (const bad of [-1, 1, 1.5, NaN, "5", null]) await assert.rejects(one.choose(bad), /bad-minutes/);
+  local.box.autolock.wallet = 1e9; assert.equal(await one.minutes(), USUAL); // damage does not mean "never"
+  await two.choose(5); await two.forget(); assert.deepEqual(Object.keys(local.box.autolock), ["wallet"]); assert.equal(await two.open(), false);
+});
 test("the name of a logo is a part of an address: nothing else fits in it", () => {
   assert.equal(core.logoName("0123456789abcdef"), "0123456789abcdef");
   for (const bad of [undefined, null, true, 5, "", "0123456789abcde", "0123456789ABCDEF", "0123456789abcdef0", "../../../../evil", "0123456789abcde/", "0123456789abcdef\n", ["0123456789abcdef"]]) assert.equal(core.logoName(bad), null);

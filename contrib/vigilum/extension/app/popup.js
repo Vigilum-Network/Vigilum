@@ -4,7 +4,8 @@
 
 // The screens of the wallet itself.
 import * as core from "./core.js";
-import { button, coins, current, el, explain, field, form, go, later, password, review, root, show, speed, speedLine, t, wallet, wallets } from "./ui.js";
+import { button, coins, current, el, explain, field, form, go, guard, later, password, review, root, show, speed, speedLine, t, wallet, wallets } from "./ui.js";
+import { CHOICES } from "./guard.js";
 import { NAME_LENGTH } from "./wallets.js";
 import { addSite, allowedSites, removeSite } from "./sites.js";
 import { questionScreen, voteLine, voteScreen } from "./vote.js";
@@ -61,6 +62,8 @@ function choosePassword(use, back) {
       await wallets.add(wallet, () => use(first.input.value, say));
       await showName();
       history.replaceState(null, "", "#tab");
+      await guard.unlocked();
+      watch();
       home();
     }, back));
 }
@@ -73,6 +76,51 @@ function restore() {
   }, first));
 }
 
+// --- Open and closed ---
+/** Which wallet, and a way to add one. hash: what this window does after that. */
+function choice(hash) {
+  const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
+    if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
+    await wallets.use(which.value);
+    start(hash);
+  } });
+  wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
+  return which;
+}
+/** then: where this window was going. */
+function closed(then) {
+  const secret = password(t("Wachtwoord", "Password"));
+  show(choice(location.hash), el("h1", {}, t("Je wallet is vergrendeld", "Your wallet is locked")), form([secret.label], t("Openen", "Unlock"), async () => {
+    const seed = await core.unlock(wallet.state.vault, secret.input.value);
+    if (!seed) throw new Error("wrong-password");
+    seed.fill(0);
+    await guard.unlocked();
+    watch();
+    then();
+  }), el("p", { className: "soft" }, t("Wachtwoord vergeten? Niemand kan het voor je terugvinden. Met je 24 woorden kun je je wallet herstellen in een ander browserprofiel.", "Forgot your password? Nobody can find it for you. With your 24 words you can restore your wallet in another browser profile.")));
+}
+let watching = false;
+/** From now on this window closes the wallet when nobody uses it. Loading again takes everything off the screen and out of the memory. Never while it is signing or sending. */
+function watch() {
+  const lock = document.getElementById("lock");
+  lock.hidden = false;
+  if (watching) return;
+  watching = true;
+  let used = Date.now();
+  const look = async () => { if (!go.busy && !await guard.open()) location.reload(); };
+  const use = async () => {
+    if (Date.now() - used < 5000 && Date.now() >= used) return;
+    used = Date.now();
+    if (!await guard.use()) look();
+  };
+  for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) addEventListener(event, use, { passive: true, capture: true });
+  addEventListener("visibilitychange", look);
+  chrome.storage.session.onChanged.addListener(look); // the button in another window
+  setInterval(look, 5000);
+  lock.textContent = t("Vergrendelen", "Lock now");
+  lock.onclick = async () => { if (!go.busy) await guard.lock((await wallets.list()).map(w => w.key)); };
+}
+
 // --- Daily use ---
 const VERSION = chrome.runtime.getManifest().version;
 function home() {
@@ -82,12 +130,7 @@ function home() {
   // A new version is never fetched by the wallet itself. The address is that of your own server, not one from its answer.
   const update = el("p", { className: "box", id: "update" });
   update.hidden = true;
-  const which = el("select", { id: "wallets", ariaLabel: "Wallet", onchange: async () => {
-    if (!which.value) { which.value = wallets.mine.key; return addWallet(); }
-    await wallets.use(which.value);
-    start(root.classList.contains("tab") ? "#tab" : "");
-  } });
-  wallets.list().then(list => which.append(...list.map(w => el("option", { value: w.key, selected: w.key === wallets.mine.key }, w.name)), el("option", { value: "" }, t("+ Nog een wallet", "+ Add a wallet"))));
+  const which = choice(root.classList.contains("tab") ? "#tab" : "");
   show(update, which, el("div", { className: "soft" }, t("Saldo", "Balance")), balance, ready, waiting, votes,
     el("div", { className: "row" }, button(t("Versturen", "Send"), send, true), button(t("Ontvangen", "Receive"), receive), button(t("Ruilen", "Swap"), () => pickToken()), vote, button(t("Instellingen", "Settings"), settings), button(t("Kleine bedragen samenvoegen", "Combine small amounts"), combine)),
     error, tokens, el("h2", {}, t("Betalingen", "Payments")), list);
@@ -161,6 +204,9 @@ function confirm(plan) {
 }
 function settings() {
   const server = field(t("Adres van de server", "Address of the server"), { type: "url", value: wallet.server }), name = field(t("Naam, alleen op dit toestel", "Name, only on this device"), { type: "text", maxLength: NAME_LENGTH, value: wallets.mine.name });
+  const lasts = n => n === 0 ? t("Nooit", "Never") : n === 60 ? t("Na 1 uur", "After 1 hour") : t(`Na ${n} minuten`, `After ${n} minutes`);
+  const after = el("select", { id: "autolock" }, ...CHOICES.map(n => el("option", { value: String(n) }, lasts(n))));
+  guard.minutes().then(n => { after.value = String(n); });
   show(el("h1", {}, t("Instellingen", "Settings")), el("p", {}, t("De server zoekt je munten op. Hij ziet je adressen, maar nooit je sleutels. Gebruik voor de meeste privacy je eigen node.", "The server looks up your coins. It sees your addresses, but never your keys. For the most privacy, use your own node.")),
     form([server.label], t("Bewaren", "Save"), async () => {
       let url;
@@ -171,6 +217,8 @@ function settings() {
       home();
     }, home),
     el("h2", {}, t("Deze wallet", "This wallet")), form([name.label], t("Naam bewaren", "Save name"), async () => { await wallets.rename(name.input.value); await showName(); home(); }),
+    el("h2", {}, t("Automatisch vergrendelen", "Lock automatically")), el("p", {}, t("Als je de wallet niet gebruikt, en als je de browser sluit. Dan ziet niemand op dit toestel zomaar je saldo. Voor een betaling is je wachtwoord altijd nodig.", "When you do not use the wallet, and when you close the browser. Then nobody at this device simply sees your balance. A payment always needs your password.")),
+    form([el("label", {}, t("Vergrendelen", "Lock"), after)], t("Keuze bewaren", "Save choice"), async () => { await guard.choose(Number(after.value)); home(); }),
     el("h2", {}, t("Meer wallets", "More wallets")), button(t("Nog een wallet", "Add a wallet"), addWallet),
     el("h2", {}, t("Ruilsites", "Swap sites")), button(t("Toegestane sites", "Allowed sites"), sites),
     el("h2", {}, t("Je 24 woorden", "Your 24 words")), button(t("Woorden tonen", "Show words"), showWords),
@@ -214,6 +262,7 @@ function remove() {
       const seed = await core.unlock(wallet.state.vault, secret.input.value);
       if (!seed) throw new Error("wrong-password");
       seed.fill(0);
+      await guard.forget();
       await wallets.remove();
       start(root.classList.contains("tab") ? "#tab" : "");
     }, settings));
@@ -234,7 +283,9 @@ if (location.hash.startsWith("#ask=")) {
 await core.loadLibrary(await (await fetch("mldsa.wasm")).arrayBuffer());
 await wallets.open();
 await showName();
-if (!await wallet.load()) { adding = false; welcome(); } else if (adding) another(); else {
+if (!await wallet.load()) { adding = false; welcome(); } else if (adding) another(); else if (await guard.open()) { watch(); begin(); } else closed(begin);
+/** What this window is for. */
+function begin() {
   const request = new URLSearchParams(location.hash.slice(1));
   if (request.get("ask") === "vote" && request.get("question")) questionScreen(request.get("question"), request.get("from"));
   else if (request.get("ask") === "vote") voteScreen(request.get("answer"), request.get("from")); else if (!openRequest(request)) home();

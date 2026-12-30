@@ -5,7 +5,7 @@
 // The screens for tokens, pools and swaps. A website can only ask to open one of these with some fields filled in. What is
 // signed is always calculated here, and shown first.
 import * as core from "./core.js";
-import { amount, button, coins, current, el, explain, field, form, go, password, review, root, show, speed, speedLine, t, wallet } from "./ui.js";
+import { amount, brief, button, coins, current, el, explain, field, form, go, password, review, root, show, speed, speedLine, t, wallet } from "./ui.js";
 
 const short = id => id.slice(0, 6) + "…" + id.slice(-6);
 const known = new Map(); // names and decimals never change
@@ -63,9 +63,9 @@ export function tokenList({ tokens, orders, locks }, names) {
   return [
     ...orders.map(o => el("p", { className: "box" }, t("Wacht op een blok: ", "Waiting for a block: ") + `${KINDS[o.kind]()} ${names.get(o.token).symbol}`)),
     ...mine.length ? [el("h2", {}, "Tokens"), ...mine.map(([id, value]) => el("button", { type: "button", className: "token", onclick: () => tokenScreen(id, value) }, picture(names.get(id)),
-      el("span", {}, title(names.get(id)), el("small", {}, short(names.get(id).sharesOf || id))), el("span", {}, amount(value, names.get(id).decimals))))] : [],
+      el("span", {}, title(names.get(id)), el("small", {}, short(names.get(id).sharesOf || id))), el("span", {}, brief(value, names.get(id).decimals))))] : [],
     ...locks.length ? [el("h2", {}, t("Vastgezet", "Locked")), ...locks.map(lock => el("button", { type: "button", className: "token", onclick: () => lockScreen(lock) }, picture(names.get(lock.token)),
-      el("span", {}, title(names.get(lock.token)), el("small", {}, open(lock) ? t("het slot is open", "the lock is open") : t("vast tot ", "locked until ") + moment(lock.until))), el("span", {}, amount(lock.units, names.get(lock.token).decimals))))] : []];
+      el("span", {}, title(names.get(lock.token)), el("small", {}, open(lock) ? t("het slot is open", "the lock is open") : t("vast tot ", "locked until ") + moment(lock.until))), el("span", {}, brief(lock.units, names.get(lock.token).decimals))))] : []];
 }
 
 // --- One token ---

@@ -101,6 +101,18 @@ Sinds 0.11.2 heeft elk token een knop **Burn**. Je kiest hoeveel, vinkt aan dat 
 - Bij gewoon versturen weigert de wallet dit adres, ook voor VGLM.
 - Een website kan het scherm om te verbranden niet openen.
 
+### Automatisch vergrendelen
+
+Sinds 0.11.4 gaat de wallet op slot als je hem niet gebruikt, en als je de browser sluit. Daarna heb je je wachtwoord nodig om je saldo, adressen en betalingen te zien. Ook na het bijwerken vraagt ze het een keer.
+
+- Bij Settings kies je per wallet: na 5 minuten, 15 minuten (standaard), 1 uur of nooit.
+- **Lock now** bovenaan sluit meteen al je wallets, in alle vensters. Staat een wallet op "nooit", dan is ze na het herstarten van de browser weer open.
+- Elke wallet heeft een eigen slot, want elke wallet heeft een eigen wachtwoord.
+- Een venster gaat nooit op slot terwijl het ondertekent of verstuurt.
+- Voor een betaling blijft je wachtwoord altijd nodig. Je sleutels zijn dus nooit open tussen twee betalingen door.
+
+**Grens:** dit slot houdt meekijkers tegen, niet iemand die de bestanden van je browser kan lezen. Je sleutels staan daar versleuteld, maar je adressen niet, en met je adressen is je saldo op te zoeken. Vergrendel daarom ook je computer als je weggaat.
+
 ### Een nieuwe versie
 
 Chrome werkt een extensie van buiten de winkel op Windows en Mac niet vanzelf bij. Sinds 0.11.3 staat er een melding op het eerste scherm als de server een nieuwere wallet aanbiedt.

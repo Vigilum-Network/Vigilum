@@ -5,6 +5,7 @@
 // The parts of all screens. Text from outside is only shown as text, never as HTML.
 import * as core from "./core.js";
 import { Wallet } from "./wallet.js";
+import { Guard } from "./guard.js";
 import { NAME_LENGTH, Wallets } from "./wallets.js";
 
 export const root = document.documentElement;
@@ -12,6 +13,7 @@ export const view = document.getElementById("view");
 export const area = chrome.storage.local;
 export const wallets = new Wallets(area);
 export const wallet = new Wallet(wallets);
+export const guard = new Guard(area, chrome.storage.session, () => wallets.mine.key);
 let timer = 0;
 let screen = 0;
 export const current = () => screen; // changes with every screen
@@ -43,6 +45,8 @@ export const amount = (units, decimals, keep = 0) => {
   const rest = digits.slice(at).replace(/0+$/, "").padEnd(keep, "0");
   return (units < 0n ? "−" : "") + digits.slice(0, at).replace(/\B(?=(\d{3})+$)/g, "\u00a0") + (rest ? (root.lang === "nl" ? "," : ".") + rest : "");
 };
+/** For a list: a large amount without decimals, so that it fits. Never more than there is. */
+export const brief = (units, decimals) => { const one = 10n ** BigInt(decimals); return units >= 1000n * one ? amount(units / one, 0) : amount(units, decimals); };
 export const coins = units => amount(units, 8, 2) + " VGLM";
 const ERRORS = {
   "no-server": ["Geen verbinding met de server. Controleer je internet of het serveradres bij Instellingen.", "No connection to the server. Check your internet or the server address in Settings."],

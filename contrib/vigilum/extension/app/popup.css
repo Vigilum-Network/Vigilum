@@ -3,7 +3,7 @@
 body{margin:0 auto;width:380px;max-width:100%;min-height:500px;background:#030b1a;color:#e9f6ff;font:16px/1.5 "Segoe UI",system-ui,Roboto,sans-serif}
 html.tab body{width:560px;padding-top:24px}
 header{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid #1c3a5c}
-header strong{font-size:18px}header span{color:#a9c4dc}header button{margin-left:auto}#which{margin-left:auto;color:inherit;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wallets{margin:0 0 14px}
+header strong{font-size:18px}header span{color:#a9c4dc}header button{flex:none}#which{margin-left:auto;color:inherit;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#wallets{margin:0 0 14px}
 .warn{margin:0;background:#ffd166;color:#241a00;padding:7px 18px;font-size:14px;font-weight:600}
 main{padding:18px}
 h1{font-size:24px;line-height:1.2;margin:0 0 12px}h2{font-size:17px;margin:24px 0 6px}p{margin:0 0 12px}

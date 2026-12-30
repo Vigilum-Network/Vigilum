@@ -286,7 +286,7 @@ test("a limit that is not reached: everything comes back", async () => {
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Math.floor(Date.now() / 1000), ask = async path => (await fetch(server + "/api/" + path)).json();
 test("a lock on shares: everybody sees it, nobody can open it early, and afterwards everything comes back", async () => {
-  const share = await core.shareId(id), before = await wallet.refresh(), all = before.tokens.get(share), part = all / 2n, until = now() + 90; // long enough for a wallet with many addresses, that has to wait for the server
+  const share = await core.shareId(id), before = await wallet.refresh(), all = before.tokens.get(share), part = all / 2n, until = now() + 240; // long enough for a wallet with many addresses, that has to wait for the server
   for (const bad of [now() - 5, 0x80000000, 1.5]) await assert.rejects(wallet.prepareLock(share, part, bad), /bad-lock/);
   await assert.rejects(wallet.prepareLock(share, all + 1n, until), /not-enough-tokens/);
   await wallet.pay(await wallet.prepareLock(share, part, until), PASSWORD);

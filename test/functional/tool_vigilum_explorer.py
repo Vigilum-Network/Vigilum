@@ -8,6 +8,7 @@ import json
 import os
 import random
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -72,7 +73,39 @@ class ExplorerTest(BitcoinTestFramework):
         assert status["hashrate"] > 0
         assert_equal(type(status["hashrate_at_most"]), bool)
 
+    def check_hardest(self):
+        """The highest difficulty so far, also when blocks are replaced."""
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE blocks (height INTEGER PRIMARY KEY, hash TEXT, time INTEGER)")
+        db.execute("CREATE TABLE stats (height INTEGER PRIMARY KEY, work TEXT)")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("server", os.path.join(self.config["environment"]["SRCDIR"], "contrib", "vigilum", "web", "server.py"))
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        explorer = server.Explorer.__new__(server.Explorer)
+        explorer.hardest = explorer.looked_at = None
+        def chain(start, works, name):
+            for table in ("blocks", "stats"):
+                db.execute(f"DELETE FROM {table} WHERE height >= ?", (start,))
+            total = int(db.execute("SELECT work FROM stats WHERE height = ?", (start - 1,)).fetchone()["work"], 16) if start else 0
+            for height, work in enumerate(works, start):
+                total += work
+                db.execute("INSERT INTO blocks VALUES (?, ?, ?)", (height, f"{name}{height}", 1000 + height))
+                db.execute("INSERT INTO stats VALUES (?, ?)", (height, f"{total:064x}"))
+            explorer.find_hardest(db)
+            return explorer.hardest and (explorer.hardest["height"], explorer.hardest["work"], explorer.hardest["time"])
+        assert_equal(chain(0, [], "a"), None)
+        assert_equal(chain(0, [900], "a"), None) # the first block of all was not mined on this chain
+        assert_equal(chain(1, [5, 9, 9, 4], "a"), (2, 9, 1002))
+        assert_equal(chain(5, [3], "a"), (2, 9, 1002))
+        assert_equal(chain(6, [12], "a"), (6, 12, 1006))
+        assert_equal(chain(6, [7], "b"), (2, 9, 1002)) # replaced: it does not count any more
+        assert_equal(chain(1, [6, 1, 8], "c"), (3, 8, 1003))
+        db.close()
+
     def check_stats(self, node):
+        self.check_hardest()
         self.check_power_now(node)
         stats = self.ask("/api/stats")
         tip = node.getblockcount()
@@ -86,6 +119,8 @@ class ExplorerTest(BitcoinTestFramework):
         chainwork = {h: int(node.getblockheader(node.getblockhash(h))["chainwork"], 16) for h in range(tip + 1)}
         assert_equal(stats["start_work"], chainwork[1] - chainwork[0])
         assert_equal(stats["schedule"], [{"height": h, "lead": 20 * (h - 1) - (times[h] - times[1]), "work": chainwork[h] - chainwork[h - 1]} for h in range(2, tip + 1)])
+        most = max(range(1, tip + 1), key=lambda h: chainwork[h] - chainwork[h - 1]) # the first one, if there are more
+        assert_equal(stats["hardest"], {"height": most, "time": times[most], "work": chainwork[most] - chainwork[most - 1]})
         # The same over time: every block and every payment is in one point, and the work is that of all blocks together.
         blocks = [node.getblock(node.getblockhash(h), 2) for h in range(1, tip + 1)]
         paid = {b["height"]: sum(tx["version"] != 56 for tx in b["tx"][1:]) for b in blocks}
@@ -99,6 +134,7 @@ class ExplorerTest(BitcoinTestFramework):
                 assert_equal(len(inside), tip)
             assert_equal((sum(p["blocks"] for p in points), sum(p["payments"] for p in points)), (len(inside), sum(paid[b["height"]] for b in inside)))
             assert_equal(answer["start_work"], stats["start_work"])
+            assert_equal(answer["hardest"], stats["hardest"])
             for p in points[:-1]:
                 end = p["time"] + step
                 last = max((h for h in times if times[h] < end), default=0)

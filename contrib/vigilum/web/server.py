@@ -427,6 +427,8 @@ class Explorer:
         self.arrived = {} # when the node saw each waiting payment
         self.stats_cache = (0, None)
         self.network_cache = {}
+        self.hardest = None # the block that needed the most attempts so far: {height, time, work}
+        self.looked_at = None # up to which block that is known: (height, hash, work of the whole chain)
         self.overview_cache = (0, None, None)
         self.chain = None # its name
         self.names_file = None # names of other miners, for example a second computer
@@ -490,6 +492,7 @@ class Explorer:
                         if kept and not waits: # of an older index
                             waits = [kept["waited"] / kept["measured"]] * kept["measured"]
                         db.execute("INSERT INTO stats VALUES (?, ?, ?, ?, ?)", (height, block["chainwork"], sum(waits), len(waits), sum(tx["version"] != SETTLEMENT for tx in block["tx"][1:])))
+                self.find_hardest(db)
                 self.sync_mempool()
             finally:
                 db.close()
@@ -619,6 +622,19 @@ class Explorer:
             return None, None
         return first["time"], int(first["work"], 16) - int(db.execute("SELECT work FROM stats WHERE height = 0").fetchone()["work"], 16)
 
+    def find_hardest(self, db):
+        """Look at the blocks that are new since the last time. If blocks were replaced, look at all of them again."""
+        if self.looked_at and not db.execute("SELECT 1 FROM blocks WHERE height = ? AND hash = ?", self.looked_at[:2]).fetchone():
+            self.looked_at = None
+        height, before, best = (self.looked_at[0], self.looked_at[2], self.hardest) if self.looked_at else (-1, None, None)
+        for row in db.execute("SELECT height, hash, time, work FROM blocks JOIN stats USING (height) WHERE height > ? ORDER BY height", (height,)):
+            total = int(row["work"], 16)
+            if before is not None and (best is None or total - before > best["work"]):
+                best = {"height": row["height"], "time": row["time"], "work": total - before}
+            before = total
+            self.looked_at = (row["height"], row["hash"], total)
+        self.hardest = best
+
     def stats(self):
         """The numbers of the charts: seconds per block, how long payments waited, and hashes per second."""
         when, answer = self.stats_cache
@@ -640,7 +656,7 @@ class Explorer:
             rates.append({"height": last["height"], "rate": work / max(1, last["time"] - first["time"])})
         # Miners write the time in their block, so a block can seem older than the one before it.
         intervals = [{"height": b["height"], "seconds": max(0, b["time"] - a["time"])} for a, b in zip(rows, rows[1:])][-CHART_BLOCKS:]
-        answer = {"target": TARGET, "start_work": start_work, "schedule": ahead, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates, "transactions": [{"height": row["height"], "count": row["payments"]} for row in rows[-CHART_BLOCKS:]]}
+        answer = {"target": TARGET, "start_work": start_work, "hardest": self.hardest, "schedule": ahead, "intervals": intervals, "payments": [dict(row) for row in paid], "hashrate": rates, "transactions": [{"height": row["height"], "count": row["payments"]} for row in rows[-CHART_BLOCKS:]]}
         self.stats_cache = (time.time(), answer)
         return answer
 
@@ -681,7 +697,7 @@ class Explorer:
                 done = work
         finally:
             db.close()
-        answer = {"target": TARGET, "start_work": start_work, "step": step, "points": points}
+        answer = {"target": TARGET, "start_work": start_work, "hardest": self.hardest, "step": step, "points": points}
         self.network_cache[name] = (time.time(), answer, supply)
         return answer
 

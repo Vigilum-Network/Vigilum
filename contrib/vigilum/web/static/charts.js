@@ -29,6 +29,8 @@
   const ahead = { line: true, signed: true, format: lead, axis: leadAxis, column: () => t("Voor of achter", "Ahead or behind") };
   const attempts = value => number(value, value < 100 && value % 1 ? 1 : 0);
   const harder = (now, first) => { const ratio = now / first; return ratio >= 1 ? t(`pogingen per blok; ${number(ratio, ratio < 10 ? 1 : 0)} keer zo moeilijk als blok 1`, `attempts per block; ${number(ratio, ratio < 10 ? 1 : 0)} times as hard as block 1`) : t("pogingen per blok; makkelijker dan blok 1", "attempts per block; easier than block 1"); };
+  /** Of all blocks, not only those in the chart. One block can be higher than the average in a bar. */
+  const hardest = s => s.hardest ? "\n" + t("Hoogste ooit: ", "Highest ever: ") + attempts(s.hardest.work) + t(", blok ", ", block ") + number(s.hardest.height) + ", " + new Date(s.hardest.time * 1000).toLocaleDateString(root.lang === "nl" ? "nl-BE" : "en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
   const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
   const step = (max, seconds) => {
     if (seconds) return [5, 10, 20, 30, 60, 120, 180, 300].find(s => max / s <= 4) || 600;
@@ -68,7 +70,7 @@
     difficulty: {
       format: attempts, column: () => t("Pogingen per blok", "Attempts per block"),
       points: s => s.points.map(p => ({ time: p.time, value: p.blocks ? p.work / p.blocks : null, none: t("geen blokken", "no blocks") })),
-      headline: (p, s) => { const now = p.findLast(x => x.value !== null).value; return [attempts(now), harder(now, s.start_work)]; },
+      headline: (p, s) => { const now = p.findLast(x => x.value !== null).value; return [attempts(now), harder(now, s.start_work) + hardest(s)]; },
     },
   };
   const charts = {
@@ -104,7 +106,7 @@
     difficulty: {
       line: true, format: attempts, column: () => t("Pogingen", "Attempts"),
       points: s => s.schedule.map(b => ({ height: b.height, value: b.work })),
-      headline: (p, s) => [attempts(p.at(-1).value), harder(p.at(-1).value, s.start_work)],
+      headline: (p, s) => [attempts(p.at(-1).value), harder(p.at(-1).value, s.start_work) + hardest(s)],
     },
   };
 
